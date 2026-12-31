@@ -107,7 +107,7 @@ pub(crate) const CHECK_BORDER: u8 = CHECK_HEAD | CHECK_TAIL;
 pub(crate) const CHECK_ALL: u8 = CHECK_BORDER | CHECK_INSIDE;
 
 fn composition_symbol() -> Value {
-    cached_symbol!("composition").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("composition").with(|symbol| Value::Symbol(*symbol))
 }
 
 /// intervals.c:get_property_and_range of `composition' at POS of OBJECT
@@ -912,7 +912,7 @@ fn remove_auto_composed(
     to: usize,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let auto_composed = cached_symbol!("auto-composed").with(|symbol| Value::Symbol(*symbol));
+    let auto_composed = symbol_key!("auto-composed").with(|symbol| Value::Symbol(*symbol));
     {
         let buffer = interp.buffer.borrow();
         let in_range = buffer.point_min() <= from && to <= buffer.point_max();
@@ -939,9 +939,9 @@ fn remove_auto_composed(
         }
     }
     let bindings = [
-        cached_symbol!("inhibit-read-only"),
-        cached_symbol!("inhibit-modification-hooks"),
-        cached_symbol!("inhibit-point-motion-hooks"),
+        symbol_key!("inhibit-read-only"),
+        symbol_key!("inhibit-modification-hooks"),
+        symbol_key!("inhibit-point-motion-hooks"),
     ];
     let mut restores = Vec::with_capacity(bindings.len());
     let mut result = Ok(());
@@ -1102,7 +1102,7 @@ fn char_composable_p(interp: &Interpreter, c: char) -> bool {
             || c == ZERO_WIDTH_JOINER
             || (TAG_SPACE..=CANCEL_TAG).contains(&c)
             || matches!(
-                char_table_id_from_var(interp, slot_key!("unicode-category-table"))
+                char_table_id_from_var(interp, cached_symbol!("unicode-category-table"))
                     .and_then(|id| interp.char_table_get(id, c)).map(|v| v.kind()),
                 Some(Kind::Integer(category)) if category <= UNICODE_CATEGORY_ZS
             ))
@@ -1112,7 +1112,7 @@ fn char_composable_p(interp: &Interpreter, c: char) -> bool {
 /// turns automatic composition off entirely; a string value turns it off
 /// only on the terminal type it names.
 fn inhibit_auto_composition(interp: &Interpreter) -> bool {
-    let Some(mode) = interp.symbol_value_key(slot_key!("auto-composition-mode")) else {
+    let Some(mode) = interp.symbol_value_key(cached_symbol!("auto-composition-mode")) else {
         return true;
     };
     if mode.is_nil() {
@@ -1138,7 +1138,8 @@ fn target_char_at(interp: &Interpreter, string: &Value, pos: usize) -> Option<ch
 /// [PATTERN LOOKBACK FUNC] rules.  The C walks only a proper cons chain
 /// (`for (...; CONSP (val); val = XCDR (val))'); a bare vector is ignored.
 fn composition_rules_for_char(interp: &Interpreter, c: char) -> Vec<Value> {
-    let Some(table_id) = char_table_id_from_var(interp, slot_key!("composition-function-table"))
+    let Some(table_id) =
+        char_table_id_from_var(interp, cached_symbol!("composition-function-table"))
     else {
         return Vec::new();
     };
@@ -1233,7 +1234,7 @@ fn autocmp_chars_inner(
         return Ok(lgstring);
     }
     let function = interp
-        .symbol_value_key(slot_key!("auto-composition-function"))
+        .symbol_value_key(cached_symbol!("auto-composition-function"))
         .unwrap_or(Value::Nil);
     let call = interp.call_function_value(
         function,
@@ -1660,7 +1661,7 @@ fn fill_gstring_body(interp: &Interpreter, gstring: &Value, codes: &[i64]) {
             glyph = nil_vector(10);
             aset(gstring, i + 2, glyph);
         }
-        let width = char_table_id_from_var(interp, slot_key!("char-width-table"))
+        let width = char_table_id_from_var(interp, cached_symbol!("char-width-table"))
             .and_then(|id| interp.char_table_get(id, *code as u32))
             .and_then(|value| value.integer_value())
             .unwrap_or(0);

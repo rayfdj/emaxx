@@ -146,22 +146,22 @@ const SVG_FORMAT: &[ImageKeyword] = &[
 /// image.c's image_types of the X build (librsvg, libpng, giflib,
 /// libtiff, libjpeg, libXpm and libwebp), in their order.
 const IMAGE_TYPES: &[(crate::lisp::types::symbols::SymbolKey, &[ImageKeyword])] = &[
-    (cached_symbol!("svg"), SVG_FORMAT),
-    (cached_symbol!("png"), PNG_FORMAT),
-    (cached_symbol!("gif"), GIF_FORMAT),
-    (cached_symbol!("tiff"), TIFF_FORMAT),
-    (cached_symbol!("jpeg"), JPEG_FORMAT),
-    (cached_symbol!("xpm"), XPM_FORMAT),
-    (cached_symbol!("webp"), GIF_FORMAT),
-    (cached_symbol!("xbm"), XBM_FORMAT),
-    (cached_symbol!("pbm"), PBM_FORMAT),
+    (symbol_key!("svg"), SVG_FORMAT),
+    (symbol_key!("png"), PNG_FORMAT),
+    (symbol_key!("gif"), GIF_FORMAT),
+    (symbol_key!("tiff"), TIFF_FORMAT),
+    (symbol_key!("jpeg"), JPEG_FORMAT),
+    (symbol_key!("xpm"), XPM_FORMAT),
+    (symbol_key!("webp"), GIF_FORMAT),
+    (symbol_key!("xbm"), XBM_FORMAT),
+    (symbol_key!("pbm"), PBM_FORMAT),
 ];
 
 /// IMAGEP: a list headed by `image'.
 fn imagep(object: &Value) -> bool {
     object
         .cons_values()
-        .is_some_and(|(head, _)| head.is_key(cached_symbol!("image")))
+        .is_some_and(|(head, _)| head.is_key(symbol_key!("image")))
 }
 
 /// RANGED_FIXNUMP (LO, VALUE, HI).
@@ -219,7 +219,7 @@ fn parse_image_spec(
                                 && ranged_fixnum(&cdr, 0, i32::MAX.into())
                         })
                 }
-                Ascent => value.is_key(cached_symbol!("center")) || ranged_fixnum(&value, 0, 100),
+                Ascent => value.is_key(symbol_key!("center")) || ranged_fixnum(&value, 0, 100),
                 NonNegativeInteger => matches!(value.kind(), Kind::Integer(number) if number >= 0),
                 Integer => ranged_fixnum(&value, i32::MIN.into(), i32::MAX.into()),
                 DontCheck => true,
@@ -227,7 +227,7 @@ fn parse_image_spec(
             if !valid {
                 return None;
             }
-            if key.is_key(cached_symbol!(":type")) && !value.is_key(image_type) {
+            if key.is_key(symbol_key!(":type")) && !value.is_key(image_type) {
                 return None;
             }
         }
@@ -425,7 +425,7 @@ fn check_image_size(interp: &Interpreter, width: i32, height: i32) -> bool {
         return false;
     }
     match interp
-        .symbol_value_key(slot_key!("max-image-size"))
+        .symbol_value_key(cached_symbol!("max-image-size"))
         .map(|value| value.kind())
     {
         Some(Kind::Integer(limit)) => i64::from(width) <= limit && i64::from(height) <= limit,
@@ -492,7 +492,7 @@ fn xbm_image_p(interp: &Interpreter, object: &Value) -> bool {
     const DATA: usize = 5;
     const WIDTH: usize = 14;
     const HEIGHT: usize = 15;
-    let Some(kw) = parse_image_spec(object, XBM_FORMAT, cached_symbol!("xbm")) else {
+    let Some(kw) = parse_image_spec(object, XBM_FORMAT, symbol_key!("xbm")) else {
         return false;
     };
     if kw[FILE].is_some() {
@@ -571,7 +571,7 @@ pub(crate) fn valid_image_p(interp: &Interpreter, object: &Value) -> bool {
     let mut tortoise = tail;
     let (mut steps, mut power) = (0usize, 2usize);
     while let Some((key, rest)) = tail.cons_values() {
-        if key.is_key(cached_symbol!(":type")) {
+        if key.is_key(symbol_key!(":type")) {
             let Some((type_value, _)) = rest.cons_values() else {
                 return false;
             };

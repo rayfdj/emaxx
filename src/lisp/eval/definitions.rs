@@ -171,7 +171,7 @@ impl Interpreter {
             let doc = crate::lisp::primitives::purecopy_value(self, &doc, env)?;
             self.put_symbol_property_on(
                 symbol,
-                cached_symbol!("variable-documentation").symbol(),
+                symbol_key!("variable-documentation").symbol(),
                 doc,
             );
         }
@@ -195,7 +195,7 @@ impl Interpreter {
         crate::lisp::primitives::call(self, "set-default", &[Value::Symbol(*symbol), value], env)?;
         self.put_symbol_property_on(
             symbol,
-            cached_symbol!("risky-local-variable").symbol(),
+            symbol_key!("risky-local-variable").symbol(),
             Value::T,
         );
         Ok(())
@@ -258,7 +258,7 @@ impl Interpreter {
             let length = self.eval_list_length(*args, env)?;
             return Err(LispError::WrongNumberOfArgs("function".into(), length));
         }
-        if !form_head_is(quoted, cached_symbol!("lambda")) {
+        if !form_head_is(quoted, symbol_key!("lambda")) {
             return Ok(quoted);
         }
         let tail = quoted.cdr()?;
@@ -273,7 +273,7 @@ impl Interpreter {
                     documentation = first;
                     body = rest;
                 }
-            } else if form_head_is(first, cached_symbol!(":documentation")) {
+            } else if form_head_is(first, symbol_key!(":documentation")) {
                 documentation = self.eval(&first.cdr()?.car()?, env)?;
                 // Re-read after evaluation: dynamic documentation can mutate
                 // the source cell whose cdr GNU reads here.
@@ -283,7 +283,7 @@ impl Interpreter {
         let mut iform = Value::Nil;
         if let Kind::Cons(cell) = body.kind() {
             let first = cell.car.get();
-            if form_head_is(first, cached_symbol!("interactive")) {
+            if form_head_is(first, symbol_key!("interactive")) {
                 iform = first;
                 body = cell.cdr.get();
             }
@@ -298,7 +298,7 @@ impl Interpreter {
             *environment
         } else if capture_override == Some(true)
             || self
-                .symbol_value_key(cached_symbol!("lexical-binding"))
+                .symbol_value_key(symbol_key!("lexical-binding"))
                 .is_some_and(|value| value.is_truthy())
         {
             Value::list([Value::T])
@@ -308,7 +308,7 @@ impl Interpreter {
         // Environment filtering is owned by the unchanged GNU cconv.el.
         if !closure_env.is_nil()
             && let Some(filter) = self
-                .symbol_value_key(slot_key!("internal-make-interpreted-closure-function"))
+                .symbol_value_key(cached_symbol!("internal-make-interpreted-closure-function"))
                 .filter(Value::is_truthy)
         {
             return self.call_function_value(

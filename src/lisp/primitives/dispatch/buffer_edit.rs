@@ -16,7 +16,7 @@ fn restore_buffer_modified_p(
     let current = interp.current_buffer_id();
     let base = interp.root_buffer_id(current);
     if !interp
-        .symbol_value_key(cached_symbol!("inhibit-modification-hooks"))
+        .symbol_value_key(symbol_key!("inhibit-modification-hooks"))
         .is_some_and(|value| value.is_truthy())
     {
         // `!NILP (fn) && !NILP (BVAR (b, filename))', FN the truename.
@@ -37,7 +37,7 @@ fn restore_buffer_modified_p(
         interp.buffer.borrow_mut().set_unmodified();
     } else {
         interp.buffer.borrow_mut().set_modified();
-        if flag.is_key(cached_symbol!("autosaved")) {
+        if flag.is_key(symbol_key!("autosaved")) {
             let modiff = interp.current_buffer().modiff();
             if let Some(mut buffer) = interp.get_buffer_by_id_mut(base) {
                 buffer.set_autosave_modiff(modiff);
@@ -56,7 +56,7 @@ fn restore_buffer_modified_p(
 fn call_undo_auto_amalgamate(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
     // call0 (Qundo_auto_amalgamate), the symbol in hand; before simple.el
     // defines it there is nothing to call.
-    let symbol = cached_symbol!("undo-auto-amalgamate").with(Clone::clone);
+    let symbol = symbol_key!("undo-auto-amalgamate").with(Clone::clone);
     if interp.lookup_function_symbol(&symbol, env).is_ok() {
         interp.call_function_value(Value::Symbol(symbol), None, &[], env)?;
     }
@@ -78,11 +78,11 @@ fn self_insert_command(
     };
     let c = match args.get(1).filter(|value| !value.is_nil()) {
         Some(c) => {
-            interp.set_symbol_value_key(slot_key!("last-command-event"), *c);
+            interp.set_symbol_value_key(cached_symbol!("last-command-event"), *c);
             *c
         }
         None => interp
-            .symbol_value_key(slot_key!("last-command-event"))
+            .symbol_value_key(cached_symbol!("last-command-event"))
             .unwrap_or(Value::Nil),
     };
     if n < 0 {
@@ -96,12 +96,12 @@ fn self_insert_command(
     match c.kind() {
         Kind::Integer(code) if (0..=0x3F_FFFF).contains(&code) => {
             let table = interp
-                .symbol_value_key(slot_key!("translation-table-for-input"))
+                .symbol_value_key(cached_symbol!("translation-table-for-input"))
                 .unwrap_or(Value::Nil);
             let character = translate_char(interp, &table, code as u32);
             if internal_self_insert(interp, character, n, env)? == 2 {
                 interp.set_symbol_value_key(
-                    cached_symbol!("undo-auto--this-command-amalgamating"),
+                    symbol_key!("undo-auto--this-command-amalgamating"),
                     Value::Nil,
                 );
             }
@@ -129,10 +129,10 @@ fn internal_self_insert(
     }
     let mut hairy = 0;
     let overwrite = interp
-        .symbol_value_key(cached_symbol!("overwrite-mode"))
+        .symbol_value_key(symbol_key!("overwrite-mode"))
         .unwrap_or(Value::Nil);
-    if truthy(interp, cached_symbol!("before-change-functions"))
-        || truthy(interp, cached_symbol!("after-change-functions"))
+    if truthy(interp, symbol_key!("before-change-functions"))
+        || truthy(interp, symbol_key!("after-change-functions"))
     {
         hairy = 1;
     }
@@ -149,7 +149,7 @@ fn internal_self_insert(
         // deleted for a wider one, so that the rest of the line keeps
         // its columns.
         let c2 = public_buffer_char_code_at(interp, pt).unwrap_or(0);
-        if overwrite.is_key(cached_symbol!("overwrite-mode-binary")) {
+        if overwrite.is_key(symbol_key!("overwrite-mode-binary")) {
             chars_to_delete = n;
         } else if c != u32::from(b'\n') && c2 != i64::from(b'\n') {
             let cwidth = super::call(interp, "char-width", &[Value::Integer(c.into())], env)?
@@ -187,9 +187,9 @@ fn internal_self_insert(
         syntax::syntax_entry_for_code(interp, interp.current_syntax_table_id(), code).class
     };
     let point = interp.current_buffer().pt();
-    if truthy(interp, slot_key!("abbrev-mode"))
+    if truthy(interp, cached_symbol!("abbrev-mode"))
         && syntax_class(interp, c) != syntax::SyntaxClass::Word
-        && !truthy(interp, cached_symbol!("buffer-read-only"))
+        && !truthy(interp, symbol_key!("buffer-read-only"))
         && point > interp.current_buffer().begv()
         && syntax_class(interp, {
             // Fprevious_char, a unibyte buffer's byte as UNIBYTE_TO_CHAR.
@@ -257,7 +257,7 @@ fn internal_self_insert(
     }
 
     let auto_fill_character = match interp
-        .symbol_value_key(cached_symbol!("auto-fill-chars"))
+        .symbol_value_key(symbol_key!("auto-fill-chars"))
         .map(|value| value.kind())
     {
         Some(Kind::CharTable(table)) => interp
@@ -265,7 +265,7 @@ fn internal_self_insert(
             .is_some_and(|value| value.is_truthy()),
         _ => c == u32::from(b' ') || c == u32::from(b'\n'),
     };
-    if auto_fill_character && truthy(interp, slot_key!("auto-fill-function")) {
+    if auto_fill_character && truthy(interp, cached_symbol!("auto-fill-function")) {
         // After a newline, fill the line it ends, with the newline in
         // place already.
         if c == u32::from(b'\n') {
@@ -289,11 +289,7 @@ fn internal_self_insert(
         }
     }
 
-    run_hook(
-        interp,
-        &cached_symbol!("post-self-insert-hook").symbol(),
-        env,
-    )?;
+    run_hook(interp, &symbol_key!("post-self-insert-hook").symbol(), env)?;
     Ok(hairy)
 }
 
@@ -811,13 +807,13 @@ define_dispatch!(
                     Kind::Integer(position) if position >= 0 => get_char_property(
                         interp,
                         &args[0],
-                        PropertyName::key(cached_symbol!("invisible")),
+                        PropertyName::key(symbol_key!("invisible")),
                         Value::Nil,
                     )?,
                     Kind::Marker(_) => get_char_property(
                         interp,
                         &args[0],
-                        PropertyName::key(cached_symbol!("invisible")),
+                        PropertyName::key(symbol_key!("invisible")),
                         Value::Nil,
                     )?,
                     _ => args[0],
@@ -1039,8 +1035,8 @@ define_dispatch!(
                 interp.fetch_family_positions(&related);
                 if !matches!(old_undo.kind(), Kind::T) {
                     let entry = Value::list([
-                        Value::Symbol(cached_symbol!("apply").with(Clone::clone)),
-                        Value::Symbol(cached_symbol!("set-buffer-multibyte").with(Clone::clone)),
+                        Value::Symbol(symbol_key!("apply").with(Clone::clone)),
+                        Value::Symbol(symbol_key!("set-buffer-multibyte").with(Clone::clone)),
                         if enabled { Value::Nil } else { Value::T },
                     ]);
                     interp
@@ -1142,7 +1138,7 @@ define_dispatch!(
                     call_undo_auto_amalgamate(interp, env)?;
                 }
                 if args.get(1).is_some_and(Value::is_truthy) {
-                    let function = cached_symbol!("kill-forward-chars").with(Clone::clone);
+                    let function = symbol_key!("kill-forward-chars").with(Clone::clone);
                     interp.call_function_value(
                         Value::Symbol(function),
                         None,
@@ -1184,7 +1180,7 @@ define_dispatch!(
                 let buffer_id = interp.current_buffer_id();
                 interp.set_buffer_local_value_symbol(
                     buffer_id,
-                    &slot_key!("buffer-saved-size").with(Clone::clone),
+                    &cached_symbol!("buffer-saved-size").with(Clone::clone),
                     Value::Integer(0),
                 );
                 Ok(Value::Nil)
@@ -1204,7 +1200,7 @@ define_dispatch!(
                 };
                 if args.get(2).is_some_and(Value::is_truthy) {
                     let extractor = interp
-                        .symbol_value_key(slot_key!("region-extract-function"))
+                        .symbol_value_key(cached_symbol!("region-extract-function"))
                         .ok_or_else(|| LispError::Void(Value::symbol("region-extract-function")))?;
                     let bounds = call_function_value(
                         interp,
@@ -1700,16 +1696,14 @@ fn display_spec_width(interp: &mut Interpreter, spec: &Value) -> i64 {
         Kind::Cons(_) => {
             let Ok(items) = spec.to_vec() else { return 0 };
             match items.first().map(|v| v.kind()) {
-                Some(Kind::Symbol(op))
-                    if op.is(cached_symbol!("-")) || op.is(cached_symbol!("+")) =>
-                {
+                Some(Kind::Symbol(op)) if op.is(symbol_key!("-")) || op.is(symbol_key!("+")) => {
                     let mut acc = items
                         .get(1)
                         .map(|item| display_spec_width(interp, item))
                         .unwrap_or(0);
                     for item in items.iter().skip(2) {
                         let value = display_spec_width(interp, item);
-                        if op.is(cached_symbol!("-")) {
+                        if op.is(symbol_key!("-")) {
                             acc -= value;
                         } else {
                             acc += value;
@@ -1732,11 +1726,11 @@ fn prefix_property_width(interp: &mut Interpreter, prop: Option<Value>) -> usize
         return text.text.chars().count();
     }
     if let Ok(items) = prop.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("space")))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(symbol_key!("space")))
     {
         let mut cursor = 1;
         while cursor + 1 < items.len() {
-            if items[cursor].is_key(cached_symbol!(":width")) {
+            if items[cursor].is_key(symbol_key!(":width")) {
                 return display_spec_width(interp, &items[cursor + 1]).max(0) as usize;
             }
             cursor += 2;
@@ -1761,14 +1755,14 @@ pub(crate) fn visual_char_widths(
         let display = interp
             .buffer
             .borrow()
-            .text_property_at(pos, cached_symbol!("display"));
+            .text_property_at(pos, symbol_key!("display"));
         if let Some(display_value) = display.filter(|value| !value.is_nil()) {
             let mut end = pos;
             while end < eol
                 && interp
                     .buffer
                     .borrow()
-                    .text_property_at(end, cached_symbol!("display"))
+                    .text_property_at(end, symbol_key!("display"))
                     == display
             {
                 end += 1;
@@ -1786,7 +1780,7 @@ pub(crate) fn visual_char_widths(
         if interp
             .buffer
             .borrow()
-            .text_property_at(pos, cached_symbol!("invisible"))
+            .text_property_at(pos, symbol_key!("invisible"))
             .is_some_and(|value| value.is_truthy())
         {
             widths.push((0, false));
@@ -1826,8 +1820,8 @@ pub(crate) fn window_line_number_columns(
 ) -> usize {
     let buffer_id = interp.current_buffer_id();
     let enabled = interp
-        .buffer_local_value_key(buffer_id, cached_symbol!("display-line-numbers"))
-        .or_else(|| interp.symbol_value_key(cached_symbol!("display-line-numbers")))
+        .buffer_local_value_key(buffer_id, symbol_key!("display-line-numbers"))
+        .or_else(|| interp.symbol_value_key(symbol_key!("display-line-numbers")))
         .unwrap_or(Value::Nil);
     if enabled.is_nil() {
         return 0;
@@ -1898,7 +1892,7 @@ fn auto_hscrolls_current_line(interp: &Interpreter) -> bool {
     interp
         .buffer_local_value(interp.current_buffer_id(), "auto-hscroll-mode")
         .or_else(|| interp.default_value("auto-hscroll-mode"))
-        .is_some_and(|mode| mode.is_key(cached_symbol!("current-line")))
+        .is_some_and(|mode| mode.is_key(symbol_key!("current-line")))
 }
 
 /// init_iterator's first_visible_x for WINDOW, which shows the current
@@ -1922,7 +1916,7 @@ pub(crate) fn iterator_first_visible(
 /// than the batch model: Fvertical_motion's `noninteractive' test.
 pub(crate) fn interactive_motion(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(slot_key!("noninteractive"))
+        .symbol_value_key(cached_symbol!("noninteractive"))
         .is_some_and(|value| value.is_nil())
 }
 
@@ -2310,7 +2304,7 @@ pub(crate) fn visual_segment_starts(
 ) -> Vec<usize> {
     let mut starts = vec![bol];
     if interp
-        .symbol_value_key(slot_key!("truncate-lines"))
+        .symbol_value_key(cached_symbol!("truncate-lines"))
         .is_some_and(|value| value.is_truthy())
     {
         return starts;
@@ -2328,14 +2322,14 @@ pub(crate) fn visual_segment_starts(
         let prop = interp
             .buffer
             .borrow()
-            .text_property_at(bol, cached_symbol!("line-prefix"));
+            .text_property_at(bol, symbol_key!("line-prefix"));
         prefix_property_width(interp, prop)
     };
     let wrap_prefix_width = {
         let prop = interp
             .buffer
             .borrow()
-            .text_property_at(bol, cached_symbol!("wrap-prefix"));
+            .text_property_at(bol, symbol_key!("wrap-prefix"));
         prefix_property_width(interp, prop)
     };
     let widths = visual_char_widths(interp, env, bol, eol);
@@ -2483,14 +2477,14 @@ fn display_motion_width(
     if let Some(display) = interp
         .buffer
         .borrow()
-        .text_property_at(position, cached_symbol!("display"))
+        .text_property_at(position, symbol_key!("display"))
         .filter(|value| !value.is_nil())
     {
         let begins_run = position == interp.current_buffer().begv()
             || interp
                 .buffer
                 .borrow()
-                .text_property_at(position - 1, cached_symbol!("display"))
+                .text_property_at(position - 1, symbol_key!("display"))
                 != Some(display);
         if !begins_run {
             return 0;
@@ -2507,7 +2501,7 @@ fn display_motion_width(
     }
     if character == '\t' {
         let tab_width = interp
-            .symbol_value_key(slot_key!("tab-width"))
+            .symbol_value_key(cached_symbol!("tab-width"))
             .and_then(|value| value.integer_value())
             .unwrap_or(8)
             .max(1);
@@ -2516,7 +2510,7 @@ fn display_motion_width(
     }
     if character.is_control() {
         return if interp
-            .symbol_value_key(slot_key!("ctl-arrow"))
+            .symbol_value_key(cached_symbol!("ctl-arrow"))
             .is_some_and(|value| value.is_truthy())
         {
             2
@@ -2687,7 +2681,7 @@ pub(super) fn display_motion(
     // canonical display cell.
     width = width.max(1);
     let truncates_partial_window = match interp
-        .symbol_value_key(slot_key!("truncate-partial-width-windows"))
+        .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
         .map(|v| v.kind())
     {
         Some(Kind::Integer(threshold)) => width + 1 < interp.frame_width() && width + 1 < threshold,
@@ -2697,7 +2691,7 @@ pub(super) fn display_motion(
     let truncates = hscroll > 0
         || truncates_partial_window
         || interp
-            .symbol_value_key(slot_key!("truncate-lines"))
+            .symbol_value_key(cached_symbol!("truncate-lines"))
             .is_some_and(|value| value.is_truthy());
     let left_margin = if hscroll > 0 { 1 - hscroll } else { 0 };
 
@@ -2799,7 +2793,7 @@ fn line_number_display_width_value(
     pixelwise: Option<&Value>,
 ) -> Result<Value, LispError> {
     let none = || {
-        if matches!(pixelwise.map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("columns")))
+        if matches!(pixelwise.map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(symbol_key!("columns")))
         {
             Value::float(0.0)
         } else {
@@ -2809,7 +2803,7 @@ fn line_number_display_width_value(
     // indent.c:line_number_display_width tests Vdisplay_line_numbers in
     // the current buffer, before it makes the window's buffer current.
     if interp
-        .symbol_value_key(cached_symbol!("display-line-numbers"))
+        .symbol_value_key(symbol_key!("display-line-numbers"))
         .unwrap_or(Value::Nil)
         .is_nil()
     {
@@ -2833,7 +2827,7 @@ fn line_number_display_width_value(
         // The iterator lays out line numbers by the window's buffer's
         // value: none while it is nil there.
         let mode = interp
-            .symbol_value_key(cached_symbol!("display-line-numbers"))
+            .symbol_value_key(symbol_key!("display-line-numbers"))
             .unwrap_or(Value::Nil);
         if mode.is_nil() {
             return Ok(none());
@@ -2852,7 +2846,7 @@ fn line_number_display_width_value(
         let displayed_maximum = if matches!(
             mode.kind(),
             Kind::Symbol(ref name)
-                if name.is(cached_symbol!("relative")) || name.is(cached_symbol!("visual"))
+                if name.is(symbol_key!("relative")) || name.is(symbol_key!("visual"))
         ) {
             let point_line = interp
                 .buffer
@@ -2866,7 +2860,7 @@ fn line_number_display_width_value(
         };
         let computed_width = displayed_maximum.max(1).to_string().len().max(2) as i64;
         let requested_width = interp
-            .symbol_value_key(cached_symbol!("display-line-numbers-width"))
+            .symbol_value_key(symbol_key!("display-line-numbers-width"))
             .and_then(|value| value.integer_value())
             .unwrap_or(0)
             .max(0);
@@ -2875,7 +2869,7 @@ fn line_number_display_width_value(
         // left/right padding in GNU's headless terminal display.
         let pixels = columns + 2;
         Ok(match pixelwise.map(|v| v.kind()) {
-            Some(Kind::Symbol(name)) if name.is(cached_symbol!("columns")) => {
+            Some(Kind::Symbol(name)) if name.is(symbol_key!("columns")) => {
                 Value::float(pixels as f64)
             }
             Some(value) if value.value().is_truthy() => Value::Integer(pixels),
@@ -3538,7 +3532,7 @@ pub(crate) fn current_column(
     // from the line's start, an approximation, which is not recorded.
     if interp.buffer.borrow().long_line_optimizations_p()
         && let Some(Kind::Integer(threshold)) = interp
-            .symbol_value_key(slot_key!("long-line-threshold"))
+            .symbol_value_key(cached_symbol!("long-line-threshold"))
             .map(|value| value.kind())
         && (point - bol) as i64 > threshold
     {
@@ -3568,15 +3562,15 @@ fn plain_current_column(interp: &Interpreter, bol: usize, point: usize) -> Optio
     }
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(slot_key!("tab-width"))
+        .symbol_value_key(cached_symbol!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
     let ctl_arrow = interp
-        .symbol_value_key(slot_key!("ctl-arrow"))
+        .symbol_value_key(cached_symbol!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy());
     let selective_display = interp
-        .symbol_value_key(slot_key!("selective-display"))
+        .symbol_value_key(cached_symbol!("selective-display"))
         .is_some_and(|value| matches!(value.kind(), Kind::T));
     let display_table = crate::lisp::primitives::buffer_display_table(interp);
     let buffer = interp.buffer.borrow();
@@ -3669,12 +3663,12 @@ pub(super) fn indent_to(
     }
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(slot_key!("tab-width"))
+        .symbol_value_key(cached_symbol!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8);
     if interp
-        .symbol_value_key(slot_key!("indent-tabs-mode"))
+        .symbol_value_key(cached_symbol!("indent-tabs-mode"))
         .is_some_and(|value| value.is_truthy())
     {
         let tabs = min_col / tab_width - from_col / tab_width;

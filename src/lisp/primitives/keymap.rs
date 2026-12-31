@@ -18,28 +18,28 @@ const MAX_CHAR: i64 = 0x3f_ffff;
 /// Qkeymap.
 #[inline]
 fn qkeymap() -> Value {
-    cached_symbol!("keymap").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("keymap").with(|symbol| Value::Symbol(*symbol))
 }
 
 #[inline]
 fn qautoload() -> Value {
-    cached_symbol!("autoload").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("autoload").with(|symbol| Value::Symbol(*symbol))
 }
 
 #[inline]
 fn qmenu_item() -> Value {
-    cached_symbol!("menu-item").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("menu-item").with(|symbol| Value::Symbol(*symbol))
 }
 
 #[inline]
 fn qcfilter() -> Value {
-    cached_symbol!(":filter").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!(":filter").with(|symbol| Value::Symbol(*symbol))
 }
 
 /// `meta-prefix-char', as C reads it.
 fn meta_prefix_char(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(slot_key!("meta-prefix-char"))
+        .symbol_value_key(cached_symbol!("meta-prefix-char"))
         .unwrap_or(Value::Integer(KEY_DESCRIPTION_META_PREFIX))
 }
 
@@ -206,7 +206,7 @@ pub(crate) fn parse_modifiers(
     symbol: Value,
 ) -> Result<(Value, i64), LispError> {
     symbol.check_symbol()?;
-    let element_mask = cached_symbol!("event-symbol-element-mask");
+    let element_mask = symbol_key!("event-symbol-element-mask");
     if let Some((base, rest)) = symbol_get(interp, symbol, element_mask).cons_values() {
         let mask = rest.car_if_list().unwrap_or(Value::Nil);
         return Ok((base, mask.as_integer().unwrap_or(0)));
@@ -259,7 +259,7 @@ pub(crate) fn apply_modifiers(
     }
     const CLICK: i64 = 1 << 3;
     let base_symbol = base.as_symbol_object()?;
-    let cache = symbol_get(interp, base, cached_symbol!("modifier-cache"));
+    let cache = symbol_get(interp, base, symbol_key!("modifier-cache"));
     let index = Value::Integer(modifiers & !CLICK);
     let mut tail = cache;
     let mut cached = None;
@@ -281,14 +281,14 @@ pub(crate) fn apply_modifiers(
             symbol_put(
                 interp,
                 base,
-                cached_symbol!("modifier-cache"),
+                symbol_key!("modifier-cache"),
                 Value::cons(Value::cons(index, symbol), cache),
             );
             symbol
         }
     };
     new_symbol.check_symbol()?;
-    let event_kind = cached_symbol!("event-kind");
+    let event_kind = symbol_key!("event-kind");
     if symbol_get(interp, new_symbol, event_kind).is_nil() {
         let kind = symbol_get(interp, base, event_kind);
         if !kind.is_nil() {
@@ -392,7 +392,7 @@ pub(crate) fn access_keymap_1(
         // recursion.
         if meta_prefix_char.as_integer()? & CHAR_META != 0 {
             meta_prefix_char = Value::Integer(KEY_DESCRIPTION_META_PREFIX);
-            interp.set_global_binding_key(slot_key!("meta-prefix-char"), meta_prefix_char);
+            interp.set_global_binding_key(cached_symbol!("meta-prefix-char"), meta_prefix_char);
         }
         let roots = RootedVec::from_vec(vec![map]);
         let event_meta_binding = access_keymap_1(
@@ -606,7 +606,7 @@ pub(crate) fn possibly_translate_key_sequence(
         return Ok(key);
     };
     if interp
-        .lookup_function_key(cached_symbol!("key-valid-p"), env)
+        .lookup_function_key(symbol_key!("key-valid-p"), env)
         .is_err()
     {
         return Err(LispError::SignalValue(Value::list([
@@ -1002,7 +1002,7 @@ pub(crate) fn store_in_keymap(
                 // has no char-table: insert one.
                 let table = interp
                     .make_char_table_for_purpose(
-                        Value::Symbol(cached_symbol!("keymap").symbol()),
+                        Value::Symbol(symbol_key!("keymap").symbol()),
                         Value::Nil,
                     )
                     .expect("internal character table purpose");
@@ -1447,21 +1447,21 @@ pub(crate) fn shadow_lookup(
 fn mouse_event_p(symbol: Value) -> bool {
     // The six with DEFSYMs, then the five intern_c_string made.
     [
-        cached_symbol!("menu-bar"),
-        cached_symbol!("tab-bar"),
-        cached_symbol!("tool-bar"),
-        cached_symbol!("tab-line"),
-        cached_symbol!("header-line"),
-        cached_symbol!("mode-line"),
+        symbol_key!("menu-bar"),
+        symbol_key!("tab-bar"),
+        symbol_key!("tool-bar"),
+        symbol_key!("tab-line"),
+        symbol_key!("header-line"),
+        symbol_key!("mode-line"),
     ]
     .into_iter()
     .any(|key| symbol.is_key(key))
         || [
-            slot_key!("mouse-1"),
-            slot_key!("mouse-2"),
-            slot_key!("mouse-3"),
-            slot_key!("mouse-4"),
-            slot_key!("mouse-5"),
+            cached_symbol!("mouse-1"),
+            cached_symbol!("mouse-2"),
+            cached_symbol!("mouse-3"),
+            cached_symbol!("mouse-4"),
+            cached_symbol!("mouse-5"),
         ]
         .into_iter()
         .any(|key| symbol.is_key(key))
@@ -1615,11 +1615,11 @@ pub(crate) fn where_is_internal_command(
     no_remap: bool,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let non_ascii = firstonly.is_key(cached_symbol!("non-ascii"));
+    let non_ascii = firstonly.is_key(symbol_key!("non-ascii"));
     // Ignore all menu bindings entirely.
     let nomenus = !firstonly.is_nil() && !non_ascii;
     let preferred = interp
-        .symbol_value_key(slot_key!("where-is-preferred-modifier"))
+        .symbol_value_key(cached_symbol!("where-is-preferred-modifier"))
         .map_or(0, |symbol| super::keys::solitary_modifier_of(&symbol));
 
     // The keymaps in which to search.
@@ -1664,7 +1664,7 @@ pub(crate) fn where_is_internal_command(
     {
         // Fget (definition, QCadvertised_binding) of XSYMBOL's cell.
         let mut tem = interp
-            .get_property_of_symbol_value(symbol, cached_symbol!(":advertised-binding"))
+            .get_property_of_symbol_value(symbol, symbol_key!(":advertised-binding"))
             .unwrap_or(Value::Nil);
         if !tem.is_nil() {
             // A list of advertised bindings.
@@ -1720,7 +1720,7 @@ pub(crate) fn where_is_internal_command(
             && vector.len() == 2
             && vector
                 .get(0)
-                .is_some_and(|head| head.is_key(cached_symbol!("remap")))
+                .is_some_and(|head| head.is_key(symbol_key!("remap")))
             && let Some(function) = vector.get(1).filter(Value::is_symbol)
         {
             let seqs = where_is_internal(interp, function, keymaps, noindirect, nomenus, env)?;
@@ -1757,7 +1757,7 @@ pub(crate) fn where_is_internal_command(
             && let Some(event) = vector.get(0).filter(Value::is_symbol)
         {
             interp
-                .get_property_of_symbol_value(event, cached_symbol!("non-key-event"))
+                .get_property_of_symbol_value(event, symbol_key!("non-key-event"))
                 .is_some_and(|value| !value.is_nil())
         } else {
             false

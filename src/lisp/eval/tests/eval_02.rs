@@ -1841,7 +1841,7 @@ fn byte_compile_file_uses_dynamic_log_buffer_across_helper_call() {
 fn bytecomp_tests_suppression_helper_matches_prefixless_defvar() {
     run_with_large_stack(|| {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_global_binding_key(slot_key!("noninteractive"), Value::T);
+        interp.set_global_binding_key(cached_symbol!("noninteractive"), Value::T);
         let path = upstream_emacs_repo().join("test/lisp/emacs-lisp/bytecomp-tests.el");
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         assert_eq!(
@@ -1863,7 +1863,7 @@ fn bytecomp_tests_suppression_helper_matches_prefixless_defvar() {
 fn bytecomp_tests_suppression_case_passes_in_default_ert_run() {
     run_with_large_stack(|| {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_global_binding_key(slot_key!("noninteractive"), Value::T);
+        interp.set_global_binding_key(cached_symbol!("noninteractive"), Value::T);
         let path = upstream_emacs_repo().join("test/lisp/emacs-lisp/bytecomp-tests.el");
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         let selector =
@@ -6724,7 +6724,7 @@ fn membership_checks_quit_after_the_same_traversals_as_gnu() {
                 .expect("FOR_EACH_TAIL returns a second-element match before checking quit");
         assert_eq!(found.word(), list.cdr().expect("second cell").word());
         assert_eq!(
-            interp.symbol_value_key(slot_key!("quit-flag")),
+            interp.symbol_value_key(cached_symbol!("quit-flag")),
             Some(Value::T)
         );
         let error =
@@ -6735,7 +6735,7 @@ fn membership_checks_quit_after_the_same_traversals_as_gnu() {
             Value::list([Value::symbol("quit")])
         );
         assert_eq!(
-            interp.symbol_value_key(slot_key!("quit-flag")),
+            interp.symbol_value_key(cached_symbol!("quit-flag")),
             Some(Value::Nil)
         );
     }
@@ -6824,8 +6824,8 @@ fn cl_defmacro_autoloads_and_expands_in_batch_runtime() {
         let load_path = crate::compat::emaxx_upstream_load_path(&emacs_repo).unwrap();
         let mut interp = Interpreter::new();
         interp.set_load_path(load_path);
-        interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
-        interp.set_symbol_value_key(slot_key!("command-line-args-left"), Value::Nil);
+        interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+        interp.set_symbol_value_key(cached_symbol!("command-line-args-left"), Value::Nil);
         let _ = interp.load_target("backquote");
         load_gnu_batch_runtime(&mut interp);
         assert_eq!(
@@ -7124,7 +7124,7 @@ fn selected_gnu_elc_never_falls_back_to_its_sibling_source() {
         let mut source_interp = Interpreter::new();
         source_interp.set_load_path(vec![root.clone()]);
         source_interp.set_symbol_value_key(
-            slot_key!("load-suffixes"),
+            cached_symbol!("load-suffixes"),
             Value::list([Value::string(".el")]),
         );
         assert_eq!(source_interp.load_target("sample").unwrap(), source);
@@ -7205,7 +7205,7 @@ fn load_file_strict_scopes_lexical_binding_to_the_loaded_file() {
         let mut interp = Interpreter::new();
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("lexical-binding")),
+            interp.symbol_value_key(symbol_key!("lexical-binding")),
             Some(Value::Nil)
         );
 
@@ -7321,7 +7321,7 @@ fn load_file_strict_prebinds_current_load_list() {
             &path.display().to_string(),
         );
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("current-load-list")),
+            interp.symbol_value_key(symbol_key!("current-load-list")),
             Some(Value::Nil)
         );
 
@@ -7563,7 +7563,7 @@ fn load_in_progress_is_truthy_while_loading_files() {
             Some(Value::T)
         );
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("load-in-progress")),
+            interp.symbol_value_key(symbol_key!("load-in-progress")),
             Some(Value::Nil)
         );
 
@@ -8371,8 +8371,8 @@ fn mouse_wheel_mode_binds_scroll_command() {
         let load_path = crate::compat::emaxx_upstream_load_path(&emacs_repo).unwrap();
         let mut interp = Interpreter::new();
         interp.set_load_path(load_path);
-        interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
-        interp.set_symbol_value_key(slot_key!("command-line-args-left"), Value::Nil);
+        interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+        interp.set_symbol_value_key(cached_symbol!("command-line-args-left"), Value::Nil);
         let _ = interp.load_target("backquote");
         load_gnu_batch_runtime(&mut interp);
 
@@ -8721,7 +8721,7 @@ fn cl_assert_signals_condition_with_asserted_form() {
         .read()
         .unwrap()
         .unwrap();
-    interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::Nil);
     let error = interp
         .eval(&form, &mut crate::lisp::types::Env::new())
         .unwrap_err();
@@ -8821,7 +8821,7 @@ fn load_file_strict_preserves_outer_lexical_binding_and_restores_default() {
         .unwrap();
 
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::Nil);
+        interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::Nil);
         let mut load_path = interp.configured_load_path().to_vec();
         load_path.insert(0, root.clone());
         interp.set_load_path(load_path);
@@ -8829,7 +8829,7 @@ fn load_file_strict_preserves_outer_lexical_binding_and_restores_default() {
         let _ = std::fs::remove_dir_all(&root);
         result.unwrap();
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("lexical-binding")),
+            interp.symbol_value_key(symbol_key!("lexical-binding")),
             Some(Value::Nil)
         );
     });
@@ -8841,7 +8841,7 @@ fn lexical_ert_body_keeps_macro_context_in_its_temporary_buffer() {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
         eval_str_with(&mut interp, "(require 'cl-macs)");
         eval_str_with(&mut interp, "(require 'ert)");
-        interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
+        interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::T);
         eval_str_with(
             &mut interp,
             r#"(eval

@@ -1279,7 +1279,7 @@ pub(crate) mod tests {
             let [Kind::Symbol(head), name_form, object_form] = kinds.as_slice() else {
                 continue;
             };
-            if !head.is(slot_key!("defalias")) {
+            if !head.is(cached_symbol!("defalias")) {
                 continue;
             }
             let Ok(name_items) = name_form.value().to_vec() else {
@@ -1289,7 +1289,7 @@ pub(crate) mod tests {
             let [Kind::Symbol(quote), Kind::Symbol(name)] = name_kinds.as_slice() else {
                 continue;
             };
-            if !quote.is(cached_symbol!("quote")) {
+            if !quote.is(symbol_key!("quote")) {
                 continue;
             }
             let mut slot_lists = Vec::new();

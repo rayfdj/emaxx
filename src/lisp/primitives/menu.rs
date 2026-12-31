@@ -166,7 +166,7 @@ fn set_item_prop(interp: &Interpreter, index: usize, value: Value) {
 /// Whether `enable-disabled-menus-and-buttons' is non-nil.
 fn enable_disabled_menus_and_buttons(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(slot_key!("enable-disabled-menus-and-buttons"))
+        .symbol_value_key(cached_symbol!("enable-disabled-menus-and-buttons"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -185,7 +185,7 @@ pub(crate) fn help_echo_substitute_command_keys(
             "get-text-property",
             &[
                 Value::Integer(0),
-                sym(cached_symbol!("help-echo-inhibit-substitution")),
+                sym(symbol_key!("help-echo-inhibit-substitution")),
                 help,
             ],
             env,
@@ -195,7 +195,7 @@ pub(crate) fn help_echo_substitute_command_keys(
         return Ok(help);
     }
     interp.call_function_value(
-        sym(cached_symbol!("substitute-command-keys")),
+        sym(symbol_key!("substitute-command-keys")),
         None,
         &[help],
         env,
@@ -250,14 +250,14 @@ pub(crate) fn parse_menu_item(
         set_item_prop(interp, ITEM_PROPERTY_DEF, item);
         // Get enable property, if any.
         if item.is_symbol() {
-            let tem = super::symbol_get(interp, item, cached_symbol!("menu-enable"));
+            let tem = super::symbol_get(interp, item, symbol_key!("menu-enable"));
             if enable_disabled_menus_and_buttons(interp) {
                 set_item_prop(interp, ITEM_PROPERTY_ENABLE, Value::T);
             } else if !tem.is_nil() {
                 set_item_prop(interp, ITEM_PROPERTY_ENABLE, tem);
             }
         }
-    } else if crate::lisp::types::eq(item_string, sym(cached_symbol!("menu-item")))
+    } else if crate::lisp::types::eq(item_string, sym(symbol_key!("menu-item")))
         && let Some((name, start)) = item.cons_values()
     {
         // New format menu item.
@@ -279,27 +279,27 @@ pub(crate) fn parse_menu_item(
                 let Some((value, _)) = item.cons_values() else {
                     break;
                 };
-                if crate::lisp::types::eq(tem, sym(cached_symbol!(":enable"))) {
+                if crate::lisp::types::eq(tem, sym(symbol_key!(":enable"))) {
                     if enable_disabled_menus_and_buttons(interp) {
                         set_item_prop(interp, ITEM_PROPERTY_ENABLE, Value::T);
                     } else {
                         set_item_prop(interp, ITEM_PROPERTY_ENABLE, value);
                     }
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":visible"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":visible"))) {
                     // If got a visible property and that evaluates to nil
                     // then ignore this item.
                     if interp.menu_item_eval_property(value, env)?.is_nil() {
                         return Ok(false);
                     }
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":help"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":help"))) {
                     let mut help = value;
                     if help.is_string() {
                         help = help_echo_substitute_command_keys(interp, help, env)?;
                     }
                     set_item_prop(interp, ITEM_PROPERTY_HELP, help);
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":filter"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":filter"))) {
                     filter = item;
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":key-sequence"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":key-sequence"))) {
                     if value.is_symbol()
                         || value.is_string()
                         || matches!(value.kind(), Kind::Vector(_))
@@ -308,17 +308,17 @@ pub(crate) fn parse_menu_item(
                         // of tem.
                         keyhint = item;
                     }
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":keys"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":keys"))) {
                     if super::function_value_p(interp, &value, env) {
                         let keyeq = interp.call_function_value(value, None, &[], env)?;
                         set_item_prop(interp, ITEM_PROPERTY_KEYEQ, keyeq);
                     } else if value.is_cons() || value.is_string() {
                         set_item_prop(interp, ITEM_PROPERTY_KEYEQ, value);
                     }
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!(":button")))
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!(":button")))
                     && let Some((kind, selected)) = value.cons_values()
-                    && (crate::lisp::types::eq(kind, sym(cached_symbol!(":toggle")))
-                        || crate::lisp::types::eq(kind, sym(cached_symbol!(":radio"))))
+                    && (crate::lisp::types::eq(kind, sym(symbol_key!(":toggle")))
+                        || crate::lisp::types::eq(kind, sym(symbol_key!(":radio"))))
                 {
                     set_item_prop(interp, ITEM_PROPERTY_SELECTED, selected);
                     set_item_prop(interp, ITEM_PROPERTY_TYPE, kind);
@@ -351,7 +351,7 @@ pub(crate) fn parse_menu_item(
     // If got a filter apply it on definition.
     let mut def = item_prop(interp, ITEM_PROPERTY_DEF);
     if let Some((filter, _)) = filter.cons_values() {
-        let form = Value::list([filter, Value::list([sym(cached_symbol!("quote")), def])]);
+        let form = Value::list([filter, Value::list([sym(symbol_key!("quote")), def])]);
         def = interp.menu_item_eval_property(form, env)?;
         set_item_prop(interp, ITEM_PROPERTY_DEF, def);
     }
@@ -397,7 +397,7 @@ pub(crate) fn parse_menu_item(
     // preserve this behavior.
     if keyeq.is_string() && !keyhint.is_cons() {
         let substituted = interp.call_function_value(
-            sym(cached_symbol!("substitute-command-keys")),
+            sym(symbol_key!("substitute-command-keys")),
             None,
             &[keyeq],
             env,
@@ -488,7 +488,7 @@ fn map_keymap_canonical(
     fun: &mut super::KeymapEntryCallback<'_>,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let map = interp.safe_funcall(sym(cached_symbol!("keymap-canonicalize")), &[map], env)?;
+    let map = interp.safe_funcall(sym(symbol_key!("keymap-canonicalize")), &[map], env)?;
     super::map_keymap_own_entries(interp, map, fun, env)?;
     Ok(())
 }
@@ -530,13 +530,13 @@ fn menu_bar_items_1(
     // Build our list of keymaps.
     let mut maps = RootedVec::<Value>::new();
     let otlm = interp
-        .symbol_value_key(cached_symbol!("overriding-terminal-local-map"))
+        .symbol_value_key(symbol_key!("overriding-terminal-local-map"))
         .unwrap_or(Value::Nil);
     let olm = interp
-        .symbol_value_key(cached_symbol!("overriding-local-map"))
+        .symbol_value_key(symbol_key!("overriding-local-map"))
         .unwrap_or(Value::Nil);
     let menu_flag = interp
-        .symbol_value_key(slot_key!("overriding-local-map-menu-flag"))
+        .symbol_value_key(cached_symbol!("overriding-local-map-menu-flag"))
         .is_some_and(|value| value.is_truthy());
     if menu_flag && !olm.is_nil() {
         // Yes, use them (if non-nil) as well as the global map.
@@ -552,18 +552,14 @@ fn menu_bar_items_1(
             maps.push(otlm);
         }
         let pt = interp.current_buffer().pt() as i64;
-        let tem = super::get_local_map(interp, pt, cached_symbol!("keymap"))?;
+        let tem = super::get_local_map(interp, pt, symbol_key!("keymap"))?;
         if !tem.is_nil() {
             maps.push(tem);
         }
         for (_, map) in super::current_minor_maps(interp, env)? {
             maps.push(map);
         }
-        maps.push(super::get_local_map(
-            interp,
-            pt,
-            cached_symbol!("local-map"),
-        )?);
+        maps.push(super::get_local_map(interp, pt, symbol_key!("local-map"))?);
     }
     maps.push(interp.current_global_map_value());
 
@@ -575,7 +571,7 @@ fn menu_bar_items_1(
         let def = super::access_keymap(
             interp,
             maps[mapno],
-            sym(cached_symbol!("menu-bar")),
+            sym(symbol_key!("menu-bar")),
             true,
             false,
             true,
@@ -595,7 +591,7 @@ fn menu_bar_items_1(
 
     // Move to the end those items that should be at the end.
     let mut tail = interp
-        .symbol_value_key(slot_key!("menu-bar-final-items"))
+        .symbol_value_key(cached_symbol!("menu-bar-final-items"))
         .unwrap_or(Value::Nil);
     let mut cycle = super::values::ForEachTail::new(tail);
     while let Some((head, next)) = tail.cons_values() {
@@ -650,7 +646,7 @@ fn menu_bar_item(
     item: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    if crate::lisp::types::eq(item, sym(cached_symbol!("undefined"))) {
+    if crate::lisp::types::eq(item, sym(symbol_key!("undefined"))) {
         // If a map has an explicit `undefined' as definition, discard any
         // previously made menu bar item.
         let vector = interp.menu.menu_bar_items_vector;
@@ -732,7 +728,7 @@ pub(crate) fn show_help_echo(
         help = if super::function_value_p(interp, &help, env) {
             interp.safe_funcall(help, &[window, object, pos], env)?
         } else {
-            interp.safe_funcall(sym(cached_symbol!("eval")), &[help, Value::T], env)?
+            interp.safe_funcall(sym(symbol_key!("eval")), &[help, Value::T], env)?
         };
         if !help.is_string() {
             return Ok(());
@@ -743,7 +739,7 @@ pub(crate) fn show_help_echo(
         .is_some_and(|value| value.is_truthy());
     if !noninteractive && help.is_string() {
         help = interp.call_function_value(
-            sym(cached_symbol!("mouse-fixup-help-message")),
+            sym(symbol_key!("mouse-fixup-help-message")),
             None,
             &[help],
             env,
@@ -751,7 +747,7 @@ pub(crate) fn show_help_echo(
     }
     if help.is_string() || help.is_nil() {
         let function = interp
-            .symbol_value_key(slot_key!("show-help-function"))
+            .symbol_value_key(cached_symbol!("show-help-function"))
             .unwrap_or(Value::Nil);
         if !function.is_nil() {
             let help = help_echo_substitute_command_keys(interp, help, env)?;
@@ -814,7 +810,7 @@ fn push_slot(interp: &mut Interpreter, value: Value) {
 /// menu.c:push_left_right_boundary.
 fn push_left_right_boundary(interp: &mut Interpreter) {
     ensure_menu_items(interp, 1);
-    push_slot(interp, sym(cached_symbol!("quote")));
+    push_slot(interp, sym(symbol_key!("quote")));
 }
 
 /// menu.c:push_menu_pane: a new pane NAME with prefix key PREFIX_VEC.
@@ -890,7 +886,7 @@ fn frame_initial_p(frame: Value) -> bool {
 
 fn menu_updating_frame(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(slot_key!("menu-updating-frame"))
+        .symbol_value_key(cached_symbol!("menu-updating-frame"))
         .unwrap_or(Value::Nil)
 }
 
@@ -986,14 +982,14 @@ fn single_menu_item(
                     idx += 1;
                     // Skip sub menu.
                     submenu += 1;
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!("lambda"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!("lambda"))) {
                     idx += 1;
                     // End sub menu.
                     submenu -= 1;
                 } else if crate::lisp::types::eq(tem, Value::T) {
                     // Skip new pane marker.
                     idx += 3;
-                } else if crate::lisp::types::eq(tem, sym(cached_symbol!("quote"))) {
+                } else if crate::lisp::types::eq(tem, sym(symbol_key!("quote"))) {
                     // Skip a left, right divider.
                     idx += 1;
                 } else {
@@ -1007,9 +1003,9 @@ fn single_menu_item(
             skp.notbuttons = 0;
         }
         // Calculate prefix, if any, for this item.
-        if crate::lisp::types::eq(type_, sym(cached_symbol!(":toggle"))) {
+        if crate::lisp::types::eq(type_, sym(symbol_key!(":toggle"))) {
             prefix = Some(if selected.is_nil() { "[ ] " } else { "[X] " });
-        } else if crate::lisp::types::eq(type_, sym(cached_symbol!(":radio"))) {
+        } else if crate::lisp::types::eq(type_, sym(symbol_key!(":radio"))) {
             prefix = Some(if selected.is_nil() { "( ) " } else { "(*) " });
         }
     } else if skp.notbuttons == 0 && sref0(&item_string) != 0 && sref0(&item_string) != b'-' {
@@ -1172,15 +1168,15 @@ pub(crate) fn x_popup_menu_1(
     let head = position.car_if_list().unwrap_or(Value::Nil);
     let mut get_current_pos_p = crate::lisp::types::eq(position, Value::T)
         || (position.is_cons()
-            && (crate::lisp::types::eq(head, sym(cached_symbol!("menu-bar")))
-                || crate::lisp::types::eq(head, sym(cached_symbol!("tab-bar")))
+            && (crate::lisp::types::eq(head, sym(symbol_key!("menu-bar")))
+                || crate::lisp::types::eq(head, sym(symbol_key!("tab-bar")))
                 || position
                     .cdr_if_list()
                     .and_then(|rest| rest.car_if_list())
                     .is_some_and(|second| {
-                        crate::lisp::types::eq(second, sym(cached_symbol!("tab-bar")))
+                        crate::lisp::types::eq(second, sym(symbol_key!("tab-bar")))
                     })
-                || crate::lisp::types::eq(head, sym(cached_symbol!("tool-bar")))));
+                || crate::lisp::types::eq(head, sym(symbol_key!("tool-bar")))));
     if !get_current_pos_p {
         let tem = car_of(interp, position, env)?;
         if let Some((tx, rest)) = tem.cons_values() {
@@ -1211,12 +1207,12 @@ pub(crate) fn x_popup_menu_1(
                     .unwrap_or(Value::Nil)
             };
             let last = interp
-                .symbol_value_key(cached_symbol!("last-nonmenu-event"))
+                .symbol_value_key(symbol_key!("last-nonmenu-event"))
                 .unwrap_or(Value::Nil);
             if !crate::lisp::types::eq(posn_posn(last), posn_posn(position))
-                && tem2.car_if_list().is_some_and(|head| {
-                    crate::lisp::types::eq(head, sym(cached_symbol!("menu-bar")))
-                })
+                && tem2
+                    .car_if_list()
+                    .is_some_and(|head| crate::lisp::types::eq(head, sym(symbol_key!("menu-bar"))))
             {
                 menuflags |= MENU_KBD_NAVIGATION;
             }
@@ -1300,7 +1296,7 @@ pub(crate) fn x_popup_menu_1(
     let result = (|| {
         super::run_hook(
             interp,
-            &cached_symbol!("x-pre-popup-menu-hook").with(|symbol| *symbol),
+            &symbol_key!("x-pre-popup-menu-hook").with(|symbol| *symbol),
             env,
         )?;
         // Display them in a menu, but not if F is the initial frame that
@@ -1623,7 +1619,7 @@ pub(crate) fn tty_menu_help_callback(
     let first = aref(interp.menu.menu_items, 0);
     let pane_name = if crate::lisp::types::eq(first, Value::T) {
         aref(interp.menu.menu_items, MENU_ITEMS_PANE_NAME)
-    } else if crate::lisp::types::eq(first, sym(cached_symbol!("quote"))) {
+    } else if crate::lisp::types::eq(first, sym(symbol_key!("quote"))) {
         // This shouldn't happen, see xmenu_show.
         Value::string("")
     } else {
@@ -1631,7 +1627,7 @@ pub(crate) fn tty_menu_help_callback(
     };
     // (menu-item MENU-NAME PANE-NUMBER)
     let menu_object = Value::list([
-        sym(cached_symbol!("menu-item")),
+        sym(symbol_key!("menu-item")),
         pane_name,
         Value::Integer(i64::from(pane)),
     ]);
@@ -1742,7 +1738,7 @@ fn build_tty_menu(interp: &Interpreter, menuflags: u32) -> Result<TtyMenu, &'sta
                 maxwidth = maxwidth.max(sbytes(&item));
                 j += MENU_ITEMS_ITEM_LENGTH;
             }
-        } else if crate::lisp::types::eq(aref(items, i), sym(cached_symbol!("quote"))) {
+        } else if crate::lisp::types::eq(aref(items, i), sym(symbol_key!("quote"))) {
             // Ignore a nil in the item list.  It's meaningful only for
             // dialog boxes.
             i += 1;
@@ -1893,11 +1889,11 @@ fn tty_menu_show_1(
     // tty_menu_activate's redisplay switches at will.
     let buffer = interp.current_buffer_id();
     let navigation = interp
-        .symbol_value_key(cached_symbol!("tty-menu-navigation-map"))
+        .symbol_value_key(symbol_key!("tty-menu-navigation-map"))
         .unwrap_or(Value::Nil);
     let count = interp.specpdl_index();
     interp.specbind_symbol(
-        &cached_symbol!("overriding-terminal-local-map").with(|symbol| *symbol),
+        &symbol_key!("overriding-terminal-local-map").with(|symbol| *symbol),
         navigation,
         env,
     )?;
@@ -1997,7 +1993,7 @@ pub(crate) fn update_menu_bar(
     // happen when, for instance, an activate-menubar-hook causes a
     // redisplay.
     if interp
-        .symbol_value_key(cached_symbol!("inhibit-menubar-update"))
+        .symbol_value_key(symbol_key!("inhibit-menubar-update"))
         .is_some_and(|value| value.is_truthy())
     {
         return Ok(hooks_run);
@@ -2018,7 +2014,7 @@ pub(crate) fn update_menu_bar(
     let count = interp.specpdl_index();
     let result = (|| {
         interp.specbind_symbol(
-            &cached_symbol!("inhibit-menubar-update").with(|symbol| *symbol),
+            &symbol_key!("inhibit-menubar-update").with(|symbol| *symbol),
             Value::T,
             env,
         )?;
@@ -2026,16 +2022,16 @@ pub(crate) fn update_menu_bar(
             interp.set_current_buffer_id(buffer)?;
         }
         if !interp
-            .symbol_value_key(slot_key!("overriding-local-map-menu-flag"))
+            .symbol_value_key(cached_symbol!("overriding-local-map-menu-flag"))
             .is_some_and(|value| value.is_truthy())
         {
             interp.specbind_symbol(
-                &cached_symbol!("overriding-terminal-local-map").with(|symbol| *symbol),
+                &symbol_key!("overriding-terminal-local-map").with(|symbol| *symbol),
                 Value::Nil,
                 env,
             )?;
             interp.specbind_symbol(
-                &cached_symbol!("overriding-local-map").with(|symbol| *symbol),
+                &symbol_key!("overriding-local-map").with(|symbol| *symbol),
                 Value::Nil,
                 env,
             )?;
@@ -2045,14 +2041,14 @@ pub(crate) fn update_menu_bar(
             // Run the Lucid hook.
             super::safe_run_hooks(
                 interp,
-                &cached_symbol!("activate-menubar-hook").with(|symbol| *symbol),
+                &symbol_key!("activate-menubar-hook").with(|symbol| *symbol),
                 env,
             )?;
             // If it has changed current-menubar from previous value,
             // really recompute the menu-bar from the value.
             super::safe_run_hooks(
                 interp,
-                &cached_symbol!("menu-bar-update-hook").with(|symbol| *symbol),
+                &symbol_key!("menu-bar-update-hook").with(|symbol| *symbol),
                 env,
             )?;
             hooks_run = true;
@@ -2172,9 +2168,9 @@ pub(crate) fn x_popup_dialog(
     let head = position.car_if_list().unwrap_or(Value::Nil);
     let window = if crate::lisp::types::eq(position, Value::T)
         || (position.is_cons()
-            && (crate::lisp::types::eq(head, sym(cached_symbol!("menu-bar")))
-                || crate::lisp::types::eq(head, sym(cached_symbol!("tab-bar")))
-                || crate::lisp::types::eq(head, sym(cached_symbol!("tool-bar")))))
+            && (crate::lisp::types::eq(head, sym(symbol_key!("menu-bar")))
+                || crate::lisp::types::eq(head, sym(symbol_key!("tab-bar")))
+                || crate::lisp::types::eq(head, sym(symbol_key!("tool-bar")))))
     {
         interp.selected_window_value()
     } else if let Some((tem, rest)) = position.cons_values() {
@@ -2222,7 +2218,7 @@ fn event_has_parameters(event: Value) -> bool {
 
 fn menu_prompting(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(slot_key!("menu-prompting"))
+        .symbol_value_key(cached_symbol!("menu-prompting"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -2240,7 +2236,7 @@ fn record_menu_key(interp: &mut Interpreter, c: Value, env: &mut Env) -> Result<
     super::add_read_event_to_command_keys(interp, c, env)?;
     super::echo_update(interp, env)?;
     // Re-reading in the middle of a command.
-    interp.set_symbol_value_key(slot_key!("last-input-event"), c);
+    interp.set_symbol_value_key(cached_symbol!("last-input-event"), c);
     Ok(())
 }
 
@@ -2264,9 +2260,9 @@ pub(crate) fn read_char_x_menu_prompt(
     // mouse selection.
     let head = prev_event.car_if_list().unwrap_or(Value::Nil);
     if event_has_parameters(prev_event)
-        && !crate::lisp::types::eq(head, sym(cached_symbol!("menu-bar")))
-        && !crate::lisp::types::eq(head, sym(cached_symbol!("tab-bar")))
-        && !crate::lisp::types::eq(head, sym(cached_symbol!("tool-bar")))
+        && !crate::lisp::types::eq(head, sym(symbol_key!("menu-bar")))
+        && !crate::lisp::types::eq(head, sym(symbol_key!("tab-bar")))
+        && !crate::lisp::types::eq(head, sym(symbol_key!("tool-bar")))
     {
         // Display the menu and get the selection.
         let keymap = super::get_keymap(interp, map, false, true, env)?;
@@ -2283,17 +2279,17 @@ pub(crate) fn read_char_x_menu_prompt(
             while let Some((event, next)) = tem.cons_values() {
                 record_menu_key(interp, event, env)?;
                 if event.is_symbol() || event.is_integer() {
-                    tem.set_car(Value::cons(event, sym(cached_symbol!("disabled"))))?;
+                    tem.set_car(Value::cons(event, sym(symbol_key!("disabled"))))?;
                 }
                 tem = next;
             }
             // If we got more than one event, put all but the first onto
             // this list to be read later.  Return just the first event now.
             let unread = interp
-                .symbol_value_key(slot_key!("unread-command-events"))
+                .symbol_value_key(cached_symbol!("unread-command-events"))
                 .unwrap_or(Value::Nil);
             let combined = super::call(interp, "nconc", &[rest, unread], env)?;
-            interp.set_symbol_value_key(slot_key!("unread-command-events"), combined);
+            interp.set_symbol_value_key(cached_symbol!("unread-command-events"), combined);
             value = first;
         } else if value.is_nil() {
             value = Value::T;
@@ -2384,12 +2380,12 @@ pub(crate) fn read_char_minibuf_menu_prompt(
                     super::call(interp, "single-key-description", &[event, Value::Nil], env)?
                 };
                 let type_ = item_prop(interp, ITEM_PROPERTY_TYPE);
-                if crate::lisp::types::eq(type_, sym(cached_symbol!(":radio")))
-                    || crate::lisp::types::eq(type_, sym(cached_symbol!(":toggle")))
+                if crate::lisp::types::eq(type_, sym(symbol_key!(":radio")))
+                    || crate::lisp::types::eq(type_, sym(symbol_key!(":toggle")))
                 {
                     // Insert button prefix.
                     let selected = item_prop(interp, ITEM_PROPERTY_SELECTED);
-                    let prefix = if crate::lisp::types::eq(type_, sym(cached_symbol!(":radio"))) {
+                    let prefix = if crate::lisp::types::eq(type_, sym(symbol_key!(":radio"))) {
                         if selected.is_nil() { "(*) " } else { "( ) " }
                     } else if selected.is_nil() {
                         "[X] "
@@ -2472,9 +2468,9 @@ pub(crate) fn read_char_minibuf_menu_prompt(
         // pressed.  Help characters are not recorded because menu
         // prompting is not used on replay.
         let orig_defn_macro = interp
-            .symbol_value_key(slot_key!("defining-kbd-macro"))
+            .symbol_value_key(cached_symbol!("defining-kbd-macro"))
             .unwrap_or(Value::Nil);
-        interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), Value::Nil);
+        interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::Nil);
         // That read_char records the key (record_char, with no macro being
         // defined) and adds it to this-command-keys (add_command_key and
         // echo_update), where the read_char that prompts adds nothing.
@@ -2483,10 +2479,10 @@ pub(crate) fn read_char_minibuf_menu_prompt(
                 super::record_unrecorded_event(interp, &obj);
                 super::add_read_event_to_command_keys(interp, obj, env).map(|()| obj)
             });
-        interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), orig_defn_macro);
+        interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), orig_defn_macro);
         let obj = obj?;
         let more = interp
-            .symbol_value_key(slot_key!("menu-prompt-more-char"))
+            .symbol_value_key(cached_symbol!("menu-prompt-more-char"))
             .unwrap_or(Value::Nil);
         let is_more = crate::lisp::types::eq(obj, more)
             || more

@@ -6231,7 +6231,7 @@ fn gnu_batch_runtime_macroexp_file_name_does_not_leak_ert_source() {
     let test_file = "/tmp/emaxx-batch-runtime-resource-tests.el";
     interp.set_current_load_file(Some(test_file.into()));
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::from_host_str(test_file))]),
     );
     eval_str_with(
@@ -6239,7 +6239,7 @@ fn gnu_batch_runtime_macroexp_file_name_does_not_leak_ert_source() {
         "(ert-deftest batch-runtime-does-not-leak-ert-source ()
            (should-not (macroexp-file-name)))",
     );
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), Value::Nil);
     interp.set_current_load_file(None);
 
     assert_eq!(interp.run_ert_tests(), (1, 0, 1));
@@ -6597,7 +6597,7 @@ fn batch_startup_preloads_the_gnu_european_coding_owner() {
     let mut interp =
         crate::batch::initialize_batch_interpreter(&options).expect("initialize batch interpreter");
     interp.set_symbol_value_key(
-        slot_key!("data-directory"),
+        cached_symbol!("data-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&upstream_emacs_repo().join("etc")),
         )),
@@ -6814,18 +6814,18 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     // Source-aware upstream tests must not accidentally inspect the Emaxx
     // workspace just because this faster in-process harness started there.
     interp.set_symbol_value_key(
-        slot_key!("source-directory"),
+        cached_symbol!("source-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&emacs_repo),
         )),
     );
     let data_directory = crate::lisp::primitives::path_to_directory_string(&emacs_repo.join("etc"));
     interp.set_symbol_value_key(
-        slot_key!("data-directory"),
+        cached_symbol!("data-directory"),
         Value::String(SharedText::new(data_directory.clone())),
     );
     interp.set_symbol_value_key(
-        slot_key!("doc-directory"),
+        cached_symbol!("doc-directory"),
         Value::String(SharedText::new(data_directory)),
     );
     // GNU's test driver and the compat harness's isolated checkout both run
@@ -6844,7 +6844,7 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     ));
     std::fs::create_dir_all(&scratch_directory).expect("create upstream test scratch directory");
     interp.set_symbol_value_key(
-        cached_symbol!("default-directory"),
+        symbol_key!("default-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&scratch_directory),
         )),
@@ -7774,7 +7774,7 @@ fn gv_child_process_diagnostics_decode_as_multibyte_text() {
         // parallel Rust tests.
         let oracle = upstream_emacs_repo().join("src/emacs");
         interp.set_global_binding_key(
-            slot_key!("invocation-name"),
+            cached_symbol!("invocation-name"),
             Value::String(SharedText::new(
                 oracle
                     .file_name()
@@ -7784,7 +7784,7 @@ fn gv_child_process_diagnostics_decode_as_multibyte_text() {
             )),
         );
         interp.set_global_binding_key(
-            slot_key!("invocation-directory"),
+            cached_symbol!("invocation-directory"),
             Value::String(SharedText::new(format!(
                 "{}/",
                 oracle
@@ -8128,7 +8128,7 @@ fn todo_month_edits_observe_dynamic_prefix_argument() {
     // `current-load-list'.  Keep this direct (non-ERT-runner) probe in the
     // same macro-expansion context as the loaded upstream test body.
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::new(test_file))]),
     );
     let value = eval_str_with(
@@ -9374,7 +9374,7 @@ fn c_reads_and_stores_of_a_variable_pass_over_the_lexical_environment() {
         Some(Value::Integer(2))
     );
     assert_eq!(
-        interp.symbol_value_key(slot_key!("tab-width")),
+        interp.symbol_value_key(cached_symbol!("tab-width")),
         Some(Value::Integer(8))
     );
     assert_eq!(interp.symbol_value("tab-width"), Some(Value::Integer(8)));
@@ -9389,7 +9389,7 @@ fn c_reads_and_stores_of_a_variable_pass_over_the_lexical_environment() {
         .ok(),
         Some(Value::Integer(8))
     );
-    interp.set_symbol_value_key(slot_key!("tab-width"), Value::Integer(4));
+    interp.set_symbol_value_key(cached_symbol!("tab-width"), Value::Integer(4));
     interp.set_symbol_value_cell("zz-lexical-only", Value::Integer(9));
     assert_eq!(
         interp.eval(&Value::symbol("tab-width"), &mut env).ok(),

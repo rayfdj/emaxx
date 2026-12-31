@@ -12,7 +12,7 @@ mod tests;
 
 pub(crate) fn autoload_parts(value: &Value) -> Option<(String, Value, Value)> {
     let items = value.to_vec().ok()?;
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("autoload")))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(symbol_key!("autoload")))
     {
         return None;
     }
@@ -31,7 +31,7 @@ pub(crate) fn autoload_is_macro(
 ) -> bool {
     autoload_parts(value).is_some_and(|(_, _, kind)| {
         matches!(kind.kind(), Kind::T)
-            || matches!(kind.kind(), Kind::Symbol(name) if name.is(cached_symbol!("macro")))
+            || matches!(kind.kind(), Kind::Symbol(name) if name.is(symbol_key!("macro")))
     }) || symbol.is_some_and(|symbol| {
         // A name GNU's startup does not intern: the symbol interned now
         // under it, as (get SYMBOL 'autoload-macro) in Lisp reads it.
@@ -80,7 +80,7 @@ fn fix_command(
         return Ok(());
     }
     let reps = interp
-        .get_property_of_symbol_value(*function, cached_symbol!("interactive-args"))
+        .get_property_of_symbol_value(*function, symbol_key!("interactive-args"))
         .unwrap_or(Value::Nil);
     if reps.is_cons() {
         let mut vals = values;
@@ -265,7 +265,7 @@ fn call_interactively_checked(
     ]
     .map(|name| (name, interp.symbol_value(name).unwrap_or(Value::Nil)));
     let mut minibuffer_command = Some(interp.bind_special_key(
-        cached_symbol!("current-minibuffer-command"),
+        symbol_key!("current-minibuffer-command"),
         saved_command_state[0].1,
         env,
     )?);
@@ -318,12 +318,12 @@ fn call_interactively_bound(
                 && interp
                     .get_property_of_symbol_value(
                         args[0],
-                        cached_symbol!("enable-recursive-minibuffers"),
+                        symbol_key!("enable-recursive-minibuffers"),
                     )
                     .is_some_and(|value| value.is_truthy()) =>
         {
             Some(interp.bind_special_key(
-                cached_symbol!("enable-recursive-minibuffers"),
+                symbol_key!("enable-recursive-minibuffers"),
                 Value::T,
                 env,
             )?)
@@ -366,7 +366,7 @@ fn call_interactively_bound(
     // A string spec's command runs with `command-debug-status' bound to
     // nil.
     let debug_status = if string_spec {
-        Some(interp.bind_special_key(cached_symbol!("command-debug-status"), Value::Nil, env)?)
+        Some(interp.bind_special_key(symbol_key!("command-debug-status"), Value::Nil, env)?)
     } else {
         None
     };
@@ -507,15 +507,14 @@ pub(crate) fn eval_buffer_impl(
         printflag
     };
     let eval_buffer_list = interp
-        .symbol_value_key(cached_symbol!("eval-buffer-list"))
+        .symbol_value_key(symbol_key!("eval-buffer-list"))
         .unwrap_or(Value::Nil);
     let previous_eval_buffer_list = interp.bind_special_key(
-        cached_symbol!("eval-buffer-list"),
+        symbol_key!("eval-buffer-list"),
         Value::cons(readcharfun, eval_buffer_list),
         env,
     )?;
-    let previous_output =
-        interp.bind_special_key(cached_symbol!("standard-output"), output, env)?;
+    let previous_output = interp.bind_special_key(symbol_key!("standard-output"), output, env)?;
     // Feval_buffer's record_unwind_protect_excursion.
     let excursion = interp.specpdl_index();
     interp.record_unwind_protect_excursion();
@@ -536,7 +535,7 @@ pub(crate) fn eval_buffer_impl(
         .and_then(|text| lisp_file_lexical_cookie(&text))
         .unwrap_or(false);
     let previous_lexical_binding = interp.bind_special_key(
-        cached_symbol!("lexical-binding"),
+        symbol_key!("lexical-binding"),
         if cookie_lexical { Value::T } else { Value::Nil },
         env,
     )?;
@@ -544,14 +543,14 @@ pub(crate) fn eval_buffer_impl(
     // `macroexp--dynvars' to its value, so that the forms' declarations go
     // with the loop, and then `current-load-list' (loadhist_initialize).
     let previous_input =
-        interp.bind_special_key(cached_symbol!("standard-input"), readcharfun, env)?;
+        interp.bind_special_key(symbol_key!("standard-input"), readcharfun, env)?;
     let dynvars = interp
-        .symbol_value_key(cached_symbol!("macroexp--dynvars"))
+        .symbol_value_key(symbol_key!("macroexp--dynvars"))
         .unwrap_or(Value::Nil);
     let previous_dynvars =
-        interp.bind_special_key(cached_symbol!("macroexp--dynvars"), dynvars, env)?;
+        interp.bind_special_key(symbol_key!("macroexp--dynvars"), dynvars, env)?;
     let previous_load_list = interp.bind_special_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([source_file]),
         env,
     )?;
@@ -560,7 +559,7 @@ pub(crate) fn eval_buffer_impl(
         .map(|_| Value::Nil);
     if result.is_ok() {
         let current = interp
-            .symbol_value_key(cached_symbol!("current-load-list"))
+            .symbol_value_key(symbol_key!("current-load-list"))
             .unwrap_or(Value::Nil);
         interp.commit_entire_load_history(&source_file, current);
     }
@@ -616,12 +615,11 @@ pub(crate) fn eval_region_impl(
     // `load-read-function'; only the built-in `read' takes the native
     // reading path.
     let explicit_reader = args.get(3).filter(|value| !value.is_nil()).copied();
-    let read_function =
-        explicit_reader.or_else(|| {
-            interp.symbol_value_key(slot_key!("load-read-function")).filter(
-            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))),
+    let read_function = explicit_reader.or_else(|| {
+        interp.symbol_value_key(cached_symbol!("load-read-function")).filter(
+            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(symbol_key!("read"))),
         )
-        });
+    });
     let buffer_id = interp.current_buffer_id();
     let source_file = interp.buffer.borrow().file_name();
     let readcharfun = interp.buffer_value(buffer_id).expect("live buffer object");
@@ -635,29 +633,25 @@ pub(crate) fn eval_region_impl(
     } else {
         print_flag
     };
-    restores.push(interp.bind_special_key(
-        cached_symbol!("standard-output"),
-        standard_output,
-        env,
-    )?);
+    restores.push(interp.bind_special_key(symbol_key!("standard-output"), standard_output, env)?);
     let eval_buffer_list = interp
-        .symbol_value_key(cached_symbol!("eval-buffer-list"))
+        .symbol_value_key(symbol_key!("eval-buffer-list"))
         .unwrap_or(Value::Nil);
     restores.push(interp.bind_special_key(
-        cached_symbol!("eval-buffer-list"),
+        symbol_key!("eval-buffer-list"),
         Value::cons(readcharfun, eval_buffer_list),
         env,
     )?);
     // readevalloop reads from `standard-input', bound to the buffer, binds
     // `macroexp--dynvars' to its value and `current-load-list' to a list
     // of the buffer's file name (loadhist_initialize), nil if it has none.
-    restores.push(interp.bind_special_key(cached_symbol!("standard-input"), readcharfun, env)?);
+    restores.push(interp.bind_special_key(symbol_key!("standard-input"), readcharfun, env)?);
     let dynvars = interp
-        .symbol_value_key(cached_symbol!("macroexp--dynvars"))
+        .symbol_value_key(symbol_key!("macroexp--dynvars"))
         .unwrap_or(Value::Nil);
-    restores.push(interp.bind_special_key(cached_symbol!("macroexp--dynvars"), dynvars, env)?);
+    restores.push(interp.bind_special_key(symbol_key!("macroexp--dynvars"), dynvars, env)?);
     restores.push(interp.bind_special_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([source_file]),
         env,
     )?);
@@ -666,7 +660,7 @@ pub(crate) fn eval_region_impl(
     // forms in a fresh interpreter environment — the caller's lexical
     // frames never leak into the evaluated region's top level.
     let lexical = interp
-        .symbol_value_key(cached_symbol!("lexical-binding"))
+        .symbol_value_key(symbol_key!("lexical-binding"))
         .is_some_and(|value| value.is_truthy());
     let print = !print_flag.is_nil();
     let mut result = with_fresh_eval_environment(interp, lexical, |interp, eval_env| {
@@ -714,11 +708,11 @@ fn readevalloop_print(
     env: &mut Env,
 ) -> Result<(), LispError> {
     let values = interp
-        .symbol_value_key(slot_key!("values"))
+        .symbol_value_key(cached_symbol!("values"))
         .unwrap_or(Value::Nil);
-    interp.set_symbol_value_key(slot_key!("values"), Value::cons(value, values));
+    interp.set_symbol_value_key(cached_symbol!("values"), Value::cons(value, values));
     let printer = match interp
-        .symbol_value_key(cached_symbol!("standard-output"))
+        .symbol_value_key(symbol_key!("standard-output"))
         .map(|v| v.kind())
     {
         Some(Kind::T) => "prin1",
@@ -930,7 +924,7 @@ fn eval_buffer_forms(
     print: bool,
 ) -> Result<Value, LispError> {
     let load_read = interp
-        .symbol_value_key(slot_key!("load-read-function"))
+        .symbol_value_key(cached_symbol!("load-read-function"))
         .unwrap_or_else(|| Value::Symbol("read".into()));
     let text = interp
         .get_buffer_by_id(buffer_id)
@@ -956,7 +950,7 @@ fn eval_buffer_forms(
         Ok(value)
     };
     with_fresh_eval_environment(interp, lexical, |interp, eval_env| {
-        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))) {
+        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is(symbol_key!("read"))) {
             read_eval_buffer_forms(interp, buffer_id, None, eval_env, evaluate)
         } else {
             // A customized reader (like `edebug--read') reads from the
@@ -1213,7 +1207,7 @@ fn eager_expand_eval_inner(
 ) -> Result<Value, LispError> {
     let expanded = call_internal_macroexpand_for_load(interp, form, Value::Nil, env)?;
     if let Ok(items) = expanded.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("progn")))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(symbol_key!("progn")))
     {
         // A top-level progn is expanded form by form so a macro defined by
         // one subform is live while expanding the rest.
@@ -1238,7 +1232,7 @@ fn call_internal_macroexpand_for_load(
     full: Value,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let owner = interp.lookup_function_key(cached_symbol!("internal-macroexpand-for-load"), env)?;
+    let owner = interp.lookup_function_key(symbol_key!("internal-macroexpand-for-load"), env)?;
     if std::env::var_os("EMAXX_DEBUG_EAGER_MACROEXPAND").is_some() {
         let head = match form.kind() {
             Kind::Cons(cell) => format!("{}", cell.car.get().clone()),
@@ -1398,7 +1392,7 @@ pub(crate) fn maybe_swap_for_native(
             .extension()
             .is_none_or(|extension| extension != "elc")
         || interp
-            .symbol_value_key(slot_key!("load-no-native"))
+            .symbol_value_key(cached_symbol!("load-no-native"))
             .is_some_and(|value| value.is_truthy())
     {
         return Ok(resolved.to_path_buf());
@@ -1424,17 +1418,17 @@ pub(crate) fn maybe_swap_for_native(
         &mut filename_env,
     )?;
     let version = interp
-        .symbol_value_key(slot_key!("comp-native-version-dir"))
+        .symbol_value_key(cached_symbol!("comp-native-version-dir"))
         .and_then(|value| string_like(&value).map(|string| string.text));
     let Some(version) = version else {
         return Ok(resolved.to_path_buf());
     };
     let load_paths = interp
-        .symbol_value_key(slot_key!("native-comp-eln-load-path"))
+        .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
         .and_then(|value| value.to_vec().ok())
         .unwrap_or_default();
     let invocation_directory = interp
-        .symbol_value_key(slot_key!("invocation-directory"))
+        .symbol_value_key(cached_symbol!("invocation-directory"))
         .and_then(|value| string_like(&value).map(|string| PathBuf::from(string.text)));
     let resolved_mtime = fs::metadata(host_file_name(interp, &resolved.to_string_lossy())?)
         .and_then(|metadata| metadata.modified())
@@ -1498,7 +1492,7 @@ fn record_native_source(
     source: &Path,
     env: &Env,
 ) -> Result<(), LispError> {
-    let Some(table) = interp.symbol_value_key(slot_key!("comp-eln-to-el-h")) else {
+    let Some(table) = interp.symbol_value_key(cached_symbol!("comp-eln-to-el-h")) else {
         return Ok(());
     };
     let Some(basename) = native.file_name() else {
@@ -1530,7 +1524,7 @@ pub(crate) fn note_unescaped_character_literal(
     env: &mut Env,
 ) -> Result<(), LispError> {
     let literals = interp
-        .symbol_value_key(cached_symbol!("lread--unescaped-character-literals"))
+        .symbol_value_key(symbol_key!("lread--unescaped-character-literals"))
         .unwrap_or(Value::Nil);
     if !literals.is_nil() && !literals.is_cons() {
         return Err(LispError::WrongTypeArgument("listp".into(), literals));
@@ -1548,7 +1542,7 @@ pub(crate) fn note_unescaped_character_literal(
 pub(crate) fn read_symbol_shorthands(
     interp: &Interpreter,
 ) -> Result<Vec<(String, String)>, LispError> {
-    let Some(raw) = interp.symbol_value_key(slot_key!("read-symbol-shorthands")) else {
+    let Some(raw) = interp.symbol_value_key(cached_symbol!("read-symbol-shorthands")) else {
         return Ok(Vec::new());
     };
     let mut shorthands = Vec::new();

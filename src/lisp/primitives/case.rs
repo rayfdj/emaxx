@@ -176,16 +176,16 @@ impl CasingContext {
         };
         Self {
             titlecase: capitalizing
-                .then(|| table(interp, cached_symbol!("titlecase"), env))
+                .then(|| table(interp, symbol_key!("titlecase"), env))
                 .flatten(),
             special_upcase: (!matches!(action, CaseAction::Down))
-                .then(|| table(interp, cached_symbol!("special-uppercase"), env))
+                .then(|| table(interp, symbol_key!("special-uppercase"), env))
                 .flatten(),
             special_downcase: (!matches!(action, CaseAction::Up))
-                .then(|| table(interp, cached_symbol!("special-lowercase"), env))
+                .then(|| table(interp, symbol_key!("special-lowercase"), env))
                 .flatten(),
             special_titlecase: capitalizing
-                .then(|| table(interp, cached_symbol!("special-titlecase"), env))
+                .then(|| table(interp, symbol_key!("special-titlecase"), env))
                 .flatten(),
         }
     }
@@ -246,7 +246,7 @@ pub(crate) fn current_case_classes(interp: &Interpreter, code: u32) -> (bool, bo
 /// casefiddle.c's DEFVAR_BOOL case_symbols_as_words.
 pub(crate) fn case_symbols_as_words_enabled(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("case-symbols-as-words"))
+        .symbol_value_key(symbol_key!("case-symbols-as-words"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -662,9 +662,9 @@ pub(crate) fn casify_value(
                     };
                 if code < 128 && mapped >= 256 {
                     let property = if flag == CaseAction::Down {
-                        cached_symbol!("lowercase")
+                        symbol_key!("lowercase")
                     } else {
-                        cached_symbol!("uppercase")
+                        symbol_key!("uppercase")
                     }
                     .with(|symbol| Value::Symbol(*symbol));
                     mapped = dispatch::strings::uniprop_table_id(interp, property, env)

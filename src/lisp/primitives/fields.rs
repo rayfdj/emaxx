@@ -5,7 +5,7 @@ use super::*;
 use crate::lisp::types::PropertyName;
 
 fn field_name() -> PropertyName {
-    PropertyName::new(Value::Symbol(cached_symbol!("field").with(Clone::clone)))
+    PropertyName::new(Value::Symbol(symbol_key!("field").with(Clone::clone)))
 }
 
 fn eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
@@ -55,7 +55,7 @@ pub(crate) fn find_field(
             at_field_end = false;
         }
     }
-    let boundary = Value::Symbol(cached_symbol!("boundary").symbol());
+    let boundary = Value::Symbol(symbol_key!("boundary").symbol());
     let field_symbol = field.value();
     let mut beg = 0;
     if want_beg {
@@ -180,7 +180,7 @@ pub(crate) fn constrain_to_field(
         get_char_property(interp, &Value::Integer(pos), prop, Value::Nil).map(|v| !v.is_nil())
     };
     let inhibit_motion = interp
-        .symbol_value_key(slot_key!("inhibit-field-text-motion"))
+        .symbol_value_key(cached_symbol!("inhibit-field-text-motion"))
         .is_some_and(|value| !value.is_nil());
     let near = !inhibit_motion
         && new_pos != old_pos

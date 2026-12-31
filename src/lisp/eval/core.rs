@@ -470,7 +470,7 @@ impl Interpreter {
     #[cold]
     fn lisp_eval_depth_exceeded_slow(&mut self, depth: i64) -> bool {
         if self.max_lisp_eval_depth_value() < 100 {
-            if self.forwarded_variable_detached(&slot_key!("max-lisp-eval-depth").symbol()) {
+            if self.forwarded_variable_detached(&cached_symbol!("max-lisp-eval-depth").symbol()) {
                 self.set_max_lisp_eval_depth_in_place(100);
             } else {
                 self.set_symbol_value_cell("max-lisp-eval-depth", Value::Integer(100));
@@ -1792,7 +1792,7 @@ impl Interpreter {
         self.clear_debug_on_next_call();
         self.set_frame_debug_on_exit(depth, true);
         let code = if funcall {
-            Value::Symbol(cached_symbol!("lambda").symbol())
+            Value::Symbol(symbol_key!("lambda").symbol())
         } else {
             Value::T
         };
@@ -1827,7 +1827,7 @@ impl Interpreter {
     /// max-lisp-eval-depth and lisp-eval-depth-reserve stored as the C
     /// core's assignments do.
     fn store_stack_limits(&mut self, depth: i64, reserve: i64) {
-        if self.forwarded_variable_detached(&slot_key!("max-lisp-eval-depth").symbol()) {
+        if self.forwarded_variable_detached(&cached_symbol!("max-lisp-eval-depth").symbol()) {
             self.set_max_lisp_eval_depth_in_place(depth);
         } else {
             self.set_symbol_value_cell("max-lisp-eval-depth", Value::Integer(depth));
@@ -1847,9 +1847,9 @@ impl Interpreter {
     fn call_debugger_with_room(&mut self, arg: Value, env: &mut Env) -> Result<Value, LispError> {
         self.clear_debug_on_next_call();
         let events = self
-            .symbol_value_key(slot_key!("num-nonmacro-input-events"))
+            .symbol_value_key(cached_symbol!("num-nonmacro-input-events"))
             .unwrap_or(Value::Integer(0));
-        self.set_symbol_value_key(cached_symbol!("internal-when-entered-debugger"), events);
+        self.set_symbol_value_key(symbol_key!("internal-when-entered-debugger"), events);
         let mut restores = Vec::with_capacity(4);
         for (name, value) in [
             ("debugger-may-continue", Value::T),
@@ -1869,7 +1869,7 @@ impl Interpreter {
         }
 
         let debugger = self
-            .symbol_value_key(cached_symbol!("debugger"))
+            .symbol_value_key(symbol_key!("debugger"))
             .unwrap_or(Value::Nil);
         // apply1 (Vdebugger, arg): ARG's elements are the debugger's
         // arguments, as debug.el's (debug &rest ARGS) reads them.
@@ -2005,7 +2005,7 @@ impl Interpreter {
     /// binding of `quit-flag' is in place, not a detached plain Lisp
     /// binding with the same name.
     pub(crate) fn clear_quit_flag_in_place(&mut self) {
-        if self.forwarded_variable_detached(&slot_key!("quit-flag").symbol()) {
+        if self.forwarded_variable_detached(&cached_symbol!("quit-flag").symbol()) {
             self.c_variables.quit_flag.set(Value::Nil);
             self.refresh_call_depth_gate();
         } else {
@@ -2019,7 +2019,7 @@ impl Interpreter {
     fn process_quit_flag(&mut self, env: &mut Env) -> Result<(), LispError> {
         let flag = self.quit_flag_value();
         self.clear_quit_flag_in_place();
-        if flag.is_key(cached_symbol!("kill-emacs")) {
+        if flag.is_key(symbol_key!("kill-emacs")) {
             return primitives::call(self, "kill-emacs", &[Value::Nil, Value::Nil], env).map(drop);
         }
 
@@ -2550,7 +2550,7 @@ impl Interpreter {
                         // Fautoload_do_load; anything else would make a
                         // broken .el invisible for every native-armed name.
                         Err(error) => {
-                            if error.condition_symbol().is(cached_symbol!("file-missing"))
+                            if error.condition_symbol().is(symbol_key!("file-missing"))
                                 && let Some(name) = call_name.subr_name()
                                 && crate::lisp::primitives::is_builtin(&name)
                             {
@@ -2650,13 +2650,13 @@ impl Interpreter {
                     return Err(invalid_function(function));
                 };
                 // BASE_EQ (next, Qand_rest) and (next, Qand_optional).
-                if cached_symbol!("&rest").with(|key| Value::Symbol(*key).word() == next.word()) {
+                if symbol_key!("&rest").with(|key| Value::Symbol(*key).word() == next.word()) {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
                     }
                     rest = true;
                     previous_rest = true;
-                } else if cached_symbol!("&optional")
+                } else if symbol_key!("&optional")
                     .with(|key| Value::Symbol(*key).word() == next.word())
                 {
                     if optional || rest || previous_rest {
@@ -2932,11 +2932,11 @@ fn function_head(funcar: Value) -> FunctionHead {
     let Kind::Symbol(name) = crate::lisp::types::eq_dispatch(funcar).kind() else {
         return FunctionHead::Other;
     };
-    if name.is(cached_symbol!("lambda")) {
+    if name.is(symbol_key!("lambda")) {
         FunctionHead::Lambda
-    } else if name.is(cached_symbol!("autoload")) {
+    } else if name.is(symbol_key!("autoload")) {
         FunctionHead::Autoload
-    } else if name.is(cached_symbol!("macro")) {
+    } else if name.is(symbol_key!("macro")) {
         FunctionHead::Macro
     } else {
         FunctionHead::Other
@@ -3048,7 +3048,11 @@ mod eval_value_buffer_tests {
 
         let first_buffer = interpreter.current_buffer_id();
         let (second_buffer, _) = interpreter.create_buffer(" *load-path forwarding*");
-        interpreter.set_buffer_local_value_key(first_buffer, slot_key!("load-path"), temporary);
+        interpreter.set_buffer_local_value_key(
+            first_buffer,
+            cached_symbol!("load-path"),
+            temporary,
+        );
         assert!(primitives::values_eq_in_env(
             &interpreter,
             &interpreter.c_variables.load_path.get(),
@@ -3238,7 +3242,7 @@ mod eval_value_buffer_tests {
         assert!(source.is_file(), "unchanged GNU fixture must exist");
         interpreter.set_load_path(vec![root]);
         interpreter.set_symbol_value_key(
-            slot_key!("load-suffixes"),
+            cached_symbol!("load-suffixes"),
             Value::list([Value::string(".el")]),
         );
         for detached in [false, true] {
@@ -3419,7 +3423,7 @@ mod eval_value_buffer_tests {
 
         interpreter.set_buffer_local_value_key(
             original_buffer,
-            cached_symbol!("debug-on-next-call"),
+            symbol_key!("debug-on-next-call"),
             Value::symbol("non-nil"),
         );
         assert!(interpreter.debug_on_next_call());
@@ -3502,7 +3506,7 @@ mod eval_value_buffer_tests {
         assert!(!relocated_value(), "the other buffer selects the default");
         interpreter.set_buffer_local_value_key(
             original,
-            cached_symbol!("symbols-with-pos-enabled"),
+            symbol_key!("symbols-with-pos-enabled"),
             Value::Nil,
         );
         assert!(

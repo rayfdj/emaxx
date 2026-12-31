@@ -137,7 +137,7 @@ pub(super) fn openp_search(
                 interp,
                 env,
                 &text,
-                cached_symbol!("file-exists-p").with(|symbol| Value::Symbol(*symbol)),
+                symbol_key!("file-exists-p").with(|symbol| Value::Symbol(*symbol)),
             )?;
             let mask = match predicate.kind() {
                 Kind::Integer(mask) if mask >= 0 => Some(mask),

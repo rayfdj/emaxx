@@ -437,13 +437,13 @@ pub(super) fn finish_garbage_collection(
     // GNU inhibits collection, including explicit garbage-collect, for the
     // hook's dynamic extent. Hook errors follow the existing safe-run path.
     if interpreter
-        .symbol_value_key(cached_symbol!("post-gc-hook"))
+        .symbol_value_key(symbol_key!("post-gc-hook"))
         .is_some_and(|hook| hook.is_truthy())
     {
         interpreter.inhibit_garbage_collection();
         let result = crate::lisp::primitives::safe_run_hooks(
             interpreter,
-            &cached_symbol!("post-gc-hook").symbol(),
+            &symbol_key!("post-gc-hook").symbol(),
             environment,
         );
         interpreter.allow_garbage_collection();

@@ -48,7 +48,7 @@ fn errno() -> i32 {
 /// lisp.h's will_dump_p: this is the `--temacs' process that dumps.
 fn will_dump_p(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(slot_key!("dump-mode"))
+        .symbol_value_key(cached_symbol!("dump-mode"))
         .and_then(|mode| string_like(&mode).map(|mode| mode.text))
         .is_some_and(|mode| mode == "pdump" || mode == "pbootstrap")
 }
@@ -601,7 +601,7 @@ fn lock_file(interp: &mut Interpreter, env: &mut Env, file: Value) -> Result<(),
     }
     let mut lfname = None;
     if interp
-        .symbol_value_key(slot_key!("create-lockfiles"))
+        .symbol_value_key(cached_symbol!("create-lockfiles"))
         .is_some_and(|value| value.is_truthy())
     {
         lfname = make_lock_file_name(interp, env, file)?;
@@ -719,7 +719,7 @@ pub(crate) fn unlock_file_primitive(
                 && interp
                     .error_condition_names(&error.condition_type())
                     .iter()
-                    .any(|name| name.is(cached_symbol!("file-error"))) =>
+                    .any(|name| name.is(symbol_key!("file-error"))) =>
         {
             let error = crate::lisp::eval::error_condition_value(&error);
             call_named_function(interp, "userlock--handle-unlock-error", &[error], env)?;

@@ -81,7 +81,7 @@ impl AfterChange {
 /// Whether `inhibit-modification-hooks' is non-nil: no change hooks run.
 pub(crate) fn modification_hooks_inhibited(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("inhibit-modification-hooks"))
+        .symbol_value_key(symbol_key!("inhibit-modification-hooks"))
         .is_some_and(|value| !value.is_nil())
 }
 
@@ -163,7 +163,7 @@ pub(crate) fn prepare_to_modify_buffer(
     )?;
     set_internal_symbol(
         interp,
-        &cached_symbol!("deactivate-mark").with(Clone::clone),
+        &symbol_key!("deactivate-mark").with(Clone::clone),
         Value::T,
         env,
     )?;
@@ -177,7 +177,7 @@ pub(crate) fn barf_if_buffer_read_only(interp: &Interpreter, pos: usize) -> Resu
         && textget(
             interp,
             interp.buffer.borrow().text_plist_at(pos),
-            cached_symbol!("inhibit-read-only"),
+            symbol_key!("inhibit-read-only"),
         )?
         .is_nil()
     {
@@ -193,7 +193,7 @@ fn run_undoable_change(interp: &mut Interpreter, env: &mut Env) {
     if interp.buffer.borrow().undo_recording_disabled() {
         return;
     }
-    let symbol = cached_symbol!("undo-auto--undoable-change").with(Clone::clone);
+    let symbol = symbol_key!("undo-auto--undoable-change").with(Clone::clone);
     if interp.is_fbound_symbol(&symbol) {
         // The callee names its own frame (a name given here was interned
         // again per call).
@@ -296,13 +296,13 @@ fn lock_file_on_first_change(interp: &mut Interpreter, env: &mut Env) -> Result<
         return Ok(());
     }
     let Some(truename) = interp
-        .symbol_value_key(slot_key!("buffer-file-truename"))
+        .symbol_value_key(cached_symbol!("buffer-file-truename"))
         .filter(|value| value.is_truthy())
     else {
         return Ok(());
     };
     if !interp
-        .symbol_value_key(cached_symbol!("buffer-file-name"))
+        .symbol_value_key(symbol_key!("buffer-file-name"))
         .is_some_and(|value| value.is_truthy())
     {
         return Ok(());
@@ -344,7 +344,7 @@ fn signal_before_change(
     // MODIFF <= SAVE_MODIFF && !NILP (Vfirst_change_hook).
     let first_change = !interp.buffer.borrow().is_modified()
         && interp
-            .symbol_value_key(cached_symbol!("first-change-hook"))
+            .symbol_value_key(symbol_key!("first-change-hook"))
             .is_some_and(|value| !value.is_nil());
     let before_change = has_change_functions(interp, ChangeHook::Before);
     let overlays = !interp.buffer.borrow().overlays.is_empty();
@@ -373,7 +373,7 @@ fn signal_before_change(
             None => (start, end),
         };
         if first_change {
-            run_hook(interp, &cached_symbol!("first-change-hook").symbol(), env)?;
+            run_hook(interp, &symbol_key!("first-change-hook").symbol(), env)?;
         }
         if has_change_functions(interp, ChangeHook::Before) {
             let (start, end) = fetch(interp);
@@ -472,14 +472,14 @@ fn defer_after_change(
     env: &mut Env,
 ) -> Result<bool, LispError> {
     if !interp
-        .symbol_value_key(slot_key!("combine-after-change-calls"))
+        .symbol_value_key(cached_symbol!("combine-after-change-calls"))
         .is_some_and(|value| !value.is_nil())
         || !interp.buffer.borrow().overlays.is_empty()
     {
         return Ok(false);
     }
     let before = interp
-        .symbol_value_key(cached_symbol!("before-change-functions"))
+        .symbol_value_key(symbol_key!("before-change-functions"))
         .unwrap_or(Value::Nil);
     if !before.is_nil() && !syntax_ppss_flush_cache_alone(interp, before) {
         return Ok(false);
@@ -521,9 +521,9 @@ fn syntax_ppss_flush_cache_alone(interp: &Interpreter, before: Value) -> bool {
     };
     matches!(first.kind(), Kind::T)
         && tail.is_nil()
-        && function.is_key(cached_symbol!("syntax-ppss-flush-cache"))
+        && function.is_key(symbol_key!("syntax-ppss-flush-cache"))
         && interp
-            .default_value_symbol(&cached_symbol!("before-change-functions").with(Clone::clone))
+            .default_value_symbol(&symbol_key!("before-change-functions").with(Clone::clone))
             .ok()
             .flatten()
             .is_none_or(|value| value.is_nil())
@@ -560,11 +560,11 @@ fn check_modified_intervals(
     }
     let mut previous = Value::Nil;
     buffer.try_for_each_interval(from, to, |_, _, props| {
-        let read_only = textget(interp, props, cached_symbol!("read-only"))?;
+        let read_only = textget(interp, props, symbol_key!("read-only"))?;
         // intervals.h INTERVAL_GENERALLY_WRITABLE_P and
         // INTERVAL_EXPRESSLY_WRITABLE_P.
         let implied = read_only.is_nil() || (!inhibit.is_nil() && !is_cons(&inhibit));
-        let express = !textget(interp, props, cached_symbol!("inhibit-read-only"))?.is_nil()
+        let express = !textget(interp, props, symbol_key!("inhibit-read-only"))?.is_nil()
             || (!read_only.is_nil()
                 && is_cons(&inhibit)
                 && memq(PropertyName::new(read_only), inhibit));
@@ -574,7 +574,7 @@ fn check_modified_intervals(
         if !express && buffer_read_only {
             return Err(buffer_read_only_signal(interp));
         }
-        let mod_hooks = textget(interp, props, cached_symbol!("modification-hooks"))?;
+        let mod_hooks = textget(interp, props, symbol_key!("modification-hooks"))?;
         if !mod_hooks.is_nil() && !crate::lisp::types::eq(mod_hooks, previous) {
             hooks.push(mod_hooks);
             previous = mod_hooks;
@@ -606,10 +606,10 @@ fn check_insertion_intervals(interp: &Interpreter, pos: usize) -> Result<[Value;
     }
     Ok([
         before.map_or(Ok(Value::Nil), |(_, props)| {
-            textget(interp, props, cached_symbol!("insert-behind-hooks"))
+            textget(interp, props, symbol_key!("insert-behind-hooks"))
         })?,
         after.map_or(Ok(Value::Nil), |(_, props)| {
-            textget(interp, props, cached_symbol!("insert-in-front-hooks"))
+            textget(interp, props, symbol_key!("insert-in-front-hooks"))
         })?,
     ])
 }
@@ -621,7 +621,7 @@ fn check_insertion_stickiness(
     before: Option<(usize, Value)>,
 ) -> Result<(), LispError> {
     let read_only_unless_inhibited = |props: Value| -> Result<Option<Value>, LispError> {
-        let value = textget(interp, props, cached_symbol!("read-only"))?;
+        let value = textget(interp, props, symbol_key!("read-only"))?;
         Ok((!value.is_nil() && !memq(PropertyName::new(value), inhibit)).then_some(value))
     };
     // The read-only property sticks to text inserted after it unless it
@@ -629,16 +629,16 @@ fn check_insertion_stickiness(
     // interval has no read-only property of its own), and before it when
     // it is front-sticky.
     let sticks_behind = |props: Value| -> Result<bool, LispError> {
-        let tem = textget(interp, props, cached_symbol!("rear-nonsticky"))?;
-        Ok(!tmem(cached_symbol!("read-only"), tem)
-            && (!plist_get(props, cached_symbol!("read-only")).is_nil()
-                || !tmem(cached_symbol!("category"), tem)))
+        let tem = textget(interp, props, symbol_key!("rear-nonsticky"))?;
+        Ok(!tmem(symbol_key!("read-only"), tem)
+            && (!plist_get(props, symbol_key!("read-only")).is_nil()
+                || !tmem(symbol_key!("category"), tem)))
     };
     let sticks_ahead = |props: Value| -> Result<bool, LispError> {
-        let tem = textget(interp, props, cached_symbol!("front-sticky"))?;
-        Ok(tmem(cached_symbol!("read-only"), tem)
-            || (plist_get(props, cached_symbol!("read-only")).is_nil()
-                && tmem(cached_symbol!("category"), tem)))
+        let tem = textget(interp, props, symbol_key!("front-sticky"))?;
+        Ok(tmem(symbol_key!("read-only"), tem)
+            || (plist_get(props, symbol_key!("read-only")).is_nil()
+                && tmem(symbol_key!("category"), tem)))
     };
     match (after, before) {
         (Some((after_index, after)), Some((before_index, _))) if after_index == before_index => {

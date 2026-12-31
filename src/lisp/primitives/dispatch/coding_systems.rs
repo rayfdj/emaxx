@@ -88,16 +88,16 @@ pub(crate) fn check_coding_system(
     let bare = crate::lisp::primitives::check_symbol(interp, *coding_system)?;
     let symbol = symbol_object(interp, &bare).expect("a symbol CHECK_SYMBOL passed");
     let define_form = interp
-        .get_property_of_symbol_value(bare, cached_symbol!("coding-system-define-form"))
+        .get_property_of_symbol_value(bare, symbol_key!("coding-system-define-form"))
         .unwrap_or(Value::Nil);
     if !define_form.is_nil() {
         interp.put_symbol_property_on(
             &symbol,
-            cached_symbol!("coding-system-define-form").symbol(),
+            symbol_key!("coding-system-define-form").symbol(),
             Value::Nil,
         );
         interp.safe_funcall(
-            Value::Symbol(cached_symbol!("eval").symbol()),
+            Value::Symbol(symbol_key!("eval").symbol()),
             &[define_form],
             env,
         )?;
@@ -352,12 +352,12 @@ pub(crate) fn define_coding_system_internal(
             // The symbols `iso-2022' and `emacs-mule' stand for those
             // lists of charset ids; any other symbol (nil included) has
             // no elements.
-            let list = if symbol.is(cached_symbol!("iso-2022")) {
+            let list = if symbol.is(symbol_key!("iso-2022")) {
                 if coding_type != "iso-2022" {
                     return Err(invalid_charset_list());
                 }
                 interp.iso_2022_charset_list_value()
-            } else if symbol.is(cached_symbol!("emacs-mule")) {
+            } else if symbol.is(symbol_key!("emacs-mule")) {
                 if coding_type != "emacs-mule" {
                     return Err(invalid_charset_list());
                 }
@@ -470,9 +470,9 @@ pub(crate) fn define_coding_system_internal(
             let endian_value = args[14];
             let endian = symbol_object(interp, &endian_value)
                 .ok_or_else(|| wrong_type_argument("symbolp", endian_value))?;
-            let big = if endian_value.is_nil() || endian.is(cached_symbol!("big")) {
+            let big = if endian_value.is_nil() || endian.is(symbol_key!("big")) {
                 true
-            } else if endian.is(cached_symbol!("little")) {
+            } else if endian.is(symbol_key!("little")) {
                 false
             } else {
                 let endian = endian.name_text();
@@ -482,9 +482,9 @@ pub(crate) fn define_coding_system_internal(
                 coding_attr::UTF_16_ENDIAN,
                 Value::Symbol(
                     if big {
-                        cached_symbol!("big")
+                        symbol_key!("big")
                     } else {
-                        cached_symbol!("little")
+                        symbol_key!("little")
                     }
                     .symbol(),
                 ),
@@ -545,7 +545,7 @@ pub(crate) fn define_coding_system_internal(
             let Some(flags) = flags.integer_value().filter(|flags| *flags >= 0) else {
                 return Err(wrong_type_argument("wholenump", flags));
             };
-            let full_support = charset_arg.is_key(cached_symbol!("iso-2022"));
+            let full_support = charset_arg.is_key(symbol_key!("iso-2022"));
             let flags = (flags & i64::from(i32::MAX)) as u32
                 | if full_support {
                     ISO_FLAG_FULL_SUPPORT
@@ -584,7 +584,7 @@ pub(crate) fn define_coding_system_internal(
             category
         }
         "emacs-mule" => {
-            if charset_arg.is_key(cached_symbol!("emacs-mule")) {
+            if charset_arg.is_key(symbol_key!("emacs-mule")) {
                 attrs.set(coding_attr::EMACS_MULE_FULL, Value::T);
             }
             attrs.set(coding_attr::ASCII_COMPAT, Value::T);
@@ -682,9 +682,9 @@ pub(crate) fn define_coding_system_internal(
     );
     let eol_type = args[ARG_EOL_TYPE];
     if !(eol_type.is_nil()
-        || eol_type.is_key(cached_symbol!("unix"))
-        || eol_type.is_key(cached_symbol!("dos"))
-        || eol_type.is_key(cached_symbol!("mac")))
+        || eol_type.is_key(symbol_key!("unix"))
+        || eol_type.is_key(symbol_key!("dos"))
+        || eol_type.is_key(symbol_key!("mac")))
     {
         return Err(LispError::Signal("Invalid eol-type".into()));
     }
@@ -754,29 +754,29 @@ pub(crate) fn coding_system_put(
     let spec = checked_coding_spec(interp, coding_system, env)?;
     let attrs = spec.attrs();
     let mut val = *val;
-    if prop.is_key(cached_symbol!(":mnemonic")) {
+    if prop.is_key(symbol_key!(":mnemonic")) {
         val = Value::Integer(check_mnemonic(&val)?);
         attrs.set(coding_attr::MNEMONIC, val);
-    } else if prop.is_key(cached_symbol!(":default-char")) {
+    } else if prop.is_key(symbol_key!(":default-char")) {
         if val.is_nil() {
             val = Value::Integer(i64::from(b' '));
         } else {
             check_character(&val)?;
         }
         attrs.set(coding_attr::DEFAULT_CHAR, val);
-    } else if prop.is_key(cached_symbol!(":decode-translation-table")) {
+    } else if prop.is_key(symbol_key!(":decode-translation-table")) {
         check_translation_table(interp, &val)?;
         attrs.set(coding_attr::DECODE_TBL, val);
-    } else if prop.is_key(cached_symbol!(":encode-translation-table")) {
+    } else if prop.is_key(symbol_key!(":encode-translation-table")) {
         check_translation_table(interp, &val)?;
         attrs.set(coding_attr::ENCODE_TBL, val);
-    } else if prop.is_key(cached_symbol!(":post-read-conversion")) {
+    } else if prop.is_key(symbol_key!(":post-read-conversion")) {
         check_symbol(interp, &val)?;
         attrs.set(coding_attr::POST_READ, val);
-    } else if prop.is_key(cached_symbol!(":pre-write-conversion")) {
+    } else if prop.is_key(symbol_key!(":pre-write-conversion")) {
         check_symbol(interp, &val)?;
         attrs.set(coding_attr::PRE_WRITE, val);
-    } else if prop.is_key(cached_symbol!(":ascii-compatible-p")) {
+    } else if prop.is_key(symbol_key!(":ascii-compatible-p")) {
         attrs.set(coding_attr::ASCII_COMPAT, val);
     }
     let plist = attrs.get(coding_attr::PLIST);

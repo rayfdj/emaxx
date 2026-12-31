@@ -178,14 +178,14 @@ pub(crate) fn sort_overlays(
     let mut items = Vec::with_capacity(overlays.len());
     for &overlay in overlays.iter() {
         if let Some(window) = w
-            && overlay_property_with_category(interp, &overlay, cached_symbol!("window"))?
+            && overlay_property_with_category(interp, &overlay, symbol_key!("window"))?
                 .and_then(|value| super::window::WindowRef::from_value(&value))
                 .is_some_and(|owner| owner != window)
         {
             continue;
         }
         let (priority, secondary) =
-            match overlay_property_with_category(interp, &overlay, cached_symbol!("priority"))?
+            match overlay_property_with_category(interp, &overlay, symbol_key!("priority"))?
                 .map(|v| v.kind())
             {
                 Some(Kind::Integer(value)) => (value, 0),
@@ -825,65 +825,65 @@ pub(crate) fn cl_type_value(value: &Value) -> Result<Value, LispError> {
     // values. Wide Integer values cross the native ABI as bignums; an
     // explicitly allocated BigInteger already has that object subtype.
     let name = match value.kind() {
-        Kind::Nil => cached_symbol!("null"),
-        Kind::T => cached_symbol!("boolean"),
+        Kind::Nil => symbol_key!("null"),
+        Kind::T => symbol_key!("boolean"),
         Kind::Integer(number) => {
             if (MOST_NEGATIVE_FIXNUM..=MOST_POSITIVE_FIXNUM).contains(&number) {
-                cached_symbol!("fixnum")
+                symbol_key!("fixnum")
             } else {
-                cached_symbol!("bignum")
+                symbol_key!("bignum")
             }
         }
-        Kind::BigInteger(_) => cached_symbol!("bignum"),
-        Kind::Float(_) => cached_symbol!("float"),
-        Kind::StringObject(_) => cached_symbol!("string"),
-        Kind::Symbol(_) => cached_symbol!("symbol"),
-        Kind::Vector(_) => cached_symbol!("vector"),
-        Kind::Cons(_) if is_vector_value(value) => cached_symbol!("vector"),
-        Kind::Cons(_) => cached_symbol!("cons"),
-        Kind::BuiltinFunc(name) if is_special_form_name(&name) => cached_symbol!("special-form"),
-        Kind::BuiltinFunc(_) => cached_symbol!("primitive-function"),
+        Kind::BigInteger(_) => symbol_key!("bignum"),
+        Kind::Float(_) => symbol_key!("float"),
+        Kind::StringObject(_) => symbol_key!("string"),
+        Kind::Symbol(_) => symbol_key!("symbol"),
+        Kind::Vector(_) => symbol_key!("vector"),
+        Kind::Cons(_) if is_vector_value(value) => symbol_key!("vector"),
+        Kind::Cons(_) => symbol_key!("cons"),
+        Kind::BuiltinFunc(name) if is_special_form_name(&name) => symbol_key!("special-form"),
+        Kind::BuiltinFunc(_) => symbol_key!("primitive-function"),
         Kind::Closure(closure) => {
             if closure.is_bytecode() {
-                cached_symbol!("byte-code-function")
+                symbol_key!("byte-code-function")
             } else {
-                cached_symbol!("interpreted-function")
+                symbol_key!("interpreted-function")
             }
         }
-        Kind::Buffer(_) => cached_symbol!("buffer"),
-        Kind::Marker(_) => cached_symbol!("marker"),
-        Kind::Overlay(_) => cached_symbol!("overlay"),
-        Kind::CharTable(_) => cached_symbol!("char-table"),
-        Kind::HashTable(_) => cached_symbol!("hash-table"),
-        Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
-        Kind::Frame(_) => cached_symbol!("frame"),
-        Kind::Terminal(_) => cached_symbol!("terminal"),
-        Kind::Obarray(_) => cached_symbol!("obarray"),
-        Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
-        Kind::Thread(_) => cached_symbol!("thread"),
-        Kind::Mutex(_) => cached_symbol!("mutex"),
-        Kind::CondVar(_) => cached_symbol!("condition-variable"),
-        Kind::Process(_) => cached_symbol!("process"),
-        Kind::ModuleFunction(_) => cached_symbol!("module-function"),
-        Kind::UserPtr(_) => cached_symbol!("user-ptr"),
-        Kind::TsParser(_) => cached_symbol!("treesit-parser"),
-        Kind::TsNode(_) => cached_symbol!("treesit-node"),
-        Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
-        Kind::Sqlite(_) => cached_symbol!("sqlite"),
+        Kind::Buffer(_) => symbol_key!("buffer"),
+        Kind::Marker(_) => symbol_key!("marker"),
+        Kind::Overlay(_) => symbol_key!("overlay"),
+        Kind::CharTable(_) => symbol_key!("char-table"),
+        Kind::HashTable(_) => symbol_key!("hash-table"),
+        Kind::SubCharTable(_) => symbol_key!("sub-char-table"),
+        Kind::Frame(_) => symbol_key!("frame"),
+        Kind::Terminal(_) => symbol_key!("terminal"),
+        Kind::Obarray(_) => symbol_key!("obarray"),
+        Kind::WindowConfiguration(_) => symbol_key!("window-configuration"),
+        Kind::Thread(_) => symbol_key!("thread"),
+        Kind::Mutex(_) => symbol_key!("mutex"),
+        Kind::CondVar(_) => symbol_key!("condition-variable"),
+        Kind::Process(_) => symbol_key!("process"),
+        Kind::ModuleFunction(_) => symbol_key!("module-function"),
+        Kind::UserPtr(_) => symbol_key!("user-ptr"),
+        Kind::TsParser(_) => symbol_key!("treesit-parser"),
+        Kind::TsNode(_) => symbol_key!("treesit-node"),
+        Kind::TsCompiledQuery(_) => symbol_key!("treesit-compiled-query"),
+        Kind::Sqlite(_) => symbol_key!("sqlite"),
         Kind::Font(font) => match font.kind() {
-            crate::lisp::primitives::font::FontKind::Spec => cached_symbol!("font-spec"),
-            crate::lisp::primitives::font::FontKind::Entity => cached_symbol!("font-entity"),
-            crate::lisp::primitives::font::FontKind::Object => cached_symbol!("font-object"),
+            crate::lisp::primitives::font::FontKind::Spec => symbol_key!("font-spec"),
+            crate::lisp::primitives::font::FontKind::Entity => symbol_key!("font-entity"),
+            crate::lisp::primitives::font::FontKind::Object => symbol_key!("font-object"),
         },
-        Kind::Window(_) => cached_symbol!("window"),
-        Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
-        Kind::BoolVector(_) => cached_symbol!("bool-vector"),
+        Kind::Window(_) => symbol_key!("window"),
+        Kind::SymbolWithPos(_) => symbol_key!("symbol-with-pos"),
+        Kind::BoolVector(_) => symbol_key!("bool-vector"),
         Kind::LispRecord(record) => return Ok(record_type_of(record)),
-        Kind::NativeFunction(_) => cached_symbol!("native-comp-function"),
-        Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
-        Kind::Finalizer(_) => cached_symbol!("finalizer"),
+        Kind::NativeFunction(_) => symbol_key!("native-comp-function"),
+        Kind::NativeCompUnit(_) => symbol_key!("native-comp-unit"),
+        Kind::Finalizer(_) => symbol_key!("finalizer"),
         // Qunbound is a symbol, uninterned.
-        Kind::Unbound => cached_symbol!("symbol"),
+        Kind::Unbound => symbol_key!("symbol"),
     };
     Ok(Value::Symbol(name.symbol()))
 }
@@ -1046,7 +1046,7 @@ pub(crate) fn column_at(
 pub(crate) fn position_indentation(interp: &mut Interpreter, pos: usize) -> usize {
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(slot_key!("tab-width"))
+        .symbol_value_key(cached_symbol!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
@@ -1147,15 +1147,15 @@ pub(crate) fn scan_for_column(
     let goal = goal.unwrap_or(usize::MAX);
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(slot_key!("tab-width"))
+        .symbol_value_key(cached_symbol!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
     let ctl_arrow = interp
-        .symbol_value_key(slot_key!("ctl-arrow"))
+        .symbol_value_key(cached_symbol!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy());
     let selective_display = interp
-        .symbol_value_key(slot_key!("selective-display"))
+        .symbol_value_key(cached_symbol!("selective-display"))
         .is_some_and(|value| matches!(value.kind(), Kind::T));
     let multibyte = interp.current_buffer().multibyte();
     let display_table = buffer_display_table(interp);
@@ -1297,11 +1297,11 @@ fn truncated_long_line_column(
     goal: usize,
 ) -> Result<Option<ColumnScan>, LispError> {
     let mut lines_truncated = interp
-        .symbol_value_key(slot_key!("truncate-lines"))
+        .symbol_value_key(cached_symbol!("truncate-lines"))
         .is_some_and(|value| !value.is_nil());
     if !lines_truncated {
         let partial = interp
-            .symbol_value_key(slot_key!("truncate-partial-width-windows"))
+            .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
             .unwrap_or(Value::Nil);
         // `w->total_cols < FRAME_COLS (XFRAME (WINDOW_FRAME (w)))'.
         if !partial.is_nil()
@@ -1336,7 +1336,7 @@ fn truncated_long_line_column(
     }
     let col = scan - bolpos;
     let threshold = match interp
-        .symbol_value_key(slot_key!("large-hscroll-threshold"))
+        .symbol_value_key(cached_symbol!("large-hscroll-threshold"))
         .map(|value| value.kind())
     {
         Some(Kind::Integer(threshold)) => threshold,
@@ -1372,7 +1372,7 @@ pub(crate) fn multibyte_char_width(
             .min(1000);
     }
     let width = interp
-        .symbol_value_key(slot_key!("char-width-table"))
+        .symbol_value_key(cached_symbol!("char-width-table"))
         .and_then(|value| match value.kind() {
             Kind::CharTable(table) => interp.char_table_get(table, code),
             _ => None,
@@ -1407,7 +1407,7 @@ fn check_display_width(
     let (value, overlay) = get_char_property_and_overlay(
         interp,
         &Value::Integer(pos as i64),
-        crate::lisp::types::PropertyName::key(cached_symbol!("display")),
+        crate::lisp::types::PropertyName::key(symbol_key!("display")),
         Value::Nil,
     )
     .ok()?;
@@ -1437,19 +1437,19 @@ fn check_display_width(
     };
     let mut plist = Value::Nil;
     let width = match value.cons_values() {
-        Some((head, tail)) if head.is_key(cached_symbol!("space")) => {
+        Some((head, tail)) if head.is_key(symbol_key!("space")) => {
             plist = tail;
             let col = col as i64;
             let align_to_max = col.saturating_add(INT_MAX);
-            let relative = plist_get(plist, cached_symbol!(":relative-width"));
-            if let Some(width) = ranged(plist_get(plist, cached_symbol!(":width")), 0, INT_MAX)
+            let relative = plist_get(plist, symbol_key!(":relative-width"));
+            if let Some(width) = ranged(plist_get(plist, symbol_key!(":width")), 0, INT_MAX)
                 .or_else(|| ranged(relative, 0, INT_MAX))
             {
                 width
             } else if let Some(f) = float(relative).filter(|f| (0.0..=INT_MAX as f64).contains(f)) {
                 (f + 0.5) as i64
             } else {
-                let align = plist_get(plist, cached_symbol!(":align-to"));
+                let align = plist_get(plist, symbol_key!(":align-to"));
                 if let Some(to) = ranged(align, col, align_to_max) {
                     to - col
                 } else if let Some(f) =
@@ -1472,10 +1472,10 @@ fn check_display_width(
     }
     let end = match overlay {
         Some(overlay) => overlay.end(),
-        None => text_property_range_end(&interp.buffer.borrow(), pos, cached_symbol!("display")),
+        None => text_property_range_end(&interp.buffer.borrow(), pos, symbol_key!("display")),
     };
     let mut width = width as usize;
-    if !plist_get(plist, cached_symbol!(":relative-width")).is_nil()
+    if !plist_get(plist, symbol_key!(":relative-width")).is_nil()
         && interp.current_buffer().multibyte()
     {
         // The column width of the character at POS, when above one.
@@ -1524,7 +1524,7 @@ pub(crate) fn char_is_invisible(interp: &Interpreter, pos: usize) -> Result<bool
         interp,
         &interp.buffer.borrow(),
         pos,
-        cached_symbol!("invisible"),
+        symbol_key!("invisible"),
     )?;
     Ok(invisibility_value_is_hidden(interp, &value))
 }
@@ -1537,7 +1537,7 @@ pub(crate) fn invisibility_value_is_hidden(interp: &Interpreter, value: &Value) 
 /// `buffer-invisibility-spec': 0, 1, or 2 for text shown as an ellipsis.
 pub(crate) fn invisibility_level(interp: &Interpreter, value: &Value) -> u8 {
     let spec = interp
-        .symbol_value_key(slot_key!("buffer-invisibility-spec"))
+        .symbol_value_key(cached_symbol!("buffer-invisibility-spec"))
         .unwrap_or(Value::T);
     super::invisibility::text_prop_means_invisible(*value, spec)
 }
@@ -1545,7 +1545,7 @@ pub(crate) fn invisibility_level(interp: &Interpreter, value: &Value) -> u8 {
 pub(crate) fn prefix_numeric_value(value: &Value) -> Result<Value, LispError> {
     Ok(match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Value::Integer(1),
-        Kind::Symbol(symbol) if symbol.is(cached_symbol!("-")) => Value::Integer(-1),
+        Kind::Symbol(symbol) if symbol.is(symbol_key!("-")) => Value::Integer(-1),
         Kind::Integer(_) => *value,
         Kind::Cons(_) => value
             .cons_values()

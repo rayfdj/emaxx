@@ -1143,8 +1143,8 @@ mod tests {
     #[test]
     fn loads_libgccjit_and_executes_a_smoke_test_function() {
         let before = crate::lisp::eval::Interpreter::new();
-        let initial = before.default_value_key(slot_key!("initial-environment"));
-        let process = before.default_value_key(slot_key!("process-environment"));
+        let initial = before.default_value_key(cached_symbol!("initial-environment"));
+        let process = before.default_value_key(cached_symbol!("process-environment"));
         let api = api().expect("the native compiler test host must provide libgccjit");
         // Every entry point the binding resolves exists from GCC 9 onward.
         assert!(api.version().0 >= 9, "libgccjit {:?}", api.version());
@@ -1180,32 +1180,32 @@ mod tests {
         // instances still start from the process's original environment.
         let mut after = crate::lisp::eval::Interpreter::new();
         assert_eq!(
-            after.default_value_key(slot_key!("initial-environment")),
+            after.default_value_key(cached_symbol!("initial-environment")),
             initial
         );
         assert_eq!(
-            after.default_value_key(slot_key!("process-environment")),
+            after.default_value_key(cached_symbol!("process-environment")),
             process
         );
         // Restored sessions use the same initialization boundary. The
         // image's environment is replaced without rereading driver changes.
         after.set_global_binding_key(
-            slot_key!("initial-environment"),
+            cached_symbol!("initial-environment"),
             crate::lisp::types::Value::Nil,
         );
         after.set_global_binding_key(
-            slot_key!("process-environment"),
+            cached_symbol!("process-environment"),
             crate::lisp::types::Value::Nil,
         );
         after
             .init_after_pdump_load()
             .expect("initialize restored process");
         assert_eq!(
-            after.default_value_key(slot_key!("initial-environment")),
+            after.default_value_key(cached_symbol!("initial-environment")),
             initial
         );
         assert_eq!(
-            after.default_value_key(slot_key!("process-environment")),
+            after.default_value_key(cached_symbol!("process-environment")),
             process
         );
     }

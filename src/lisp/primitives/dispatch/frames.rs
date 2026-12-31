@@ -147,35 +147,26 @@ enum StoredParameter {
 }
 
 const STORED_PARAMETERS: [(SymbolKey, StoredParameter); 10] = [
-    (cached_symbol!("font"), StoredParameter::Font),
-    (cached_symbol!("name"), StoredParameter::Name),
-    (cached_symbol!("height"), StoredParameter::Height),
-    (cached_symbol!("width"), StoredParameter::Width),
-    (cached_symbol!("modeline"), StoredParameter::Modeline),
+    (symbol_key!("font"), StoredParameter::Font),
+    (symbol_key!("name"), StoredParameter::Name),
+    (symbol_key!("height"), StoredParameter::Height),
+    (symbol_key!("width"), StoredParameter::Width),
+    (symbol_key!("modeline"), StoredParameter::Modeline),
+    (symbol_key!("unsplittable"), StoredParameter::Unsplittable),
+    (symbol_key!("buffer-list"), StoredParameter::BufferList),
     (
-        cached_symbol!("unsplittable"),
-        StoredParameter::Unsplittable,
-    ),
-    (cached_symbol!("buffer-list"), StoredParameter::BufferList),
-    (
-        cached_symbol!("buried-buffer-list"),
+        symbol_key!("buried-buffer-list"),
         StoredParameter::BuriedBufferList,
     ),
-    (
-        cached_symbol!("menu-bar-lines"),
-        StoredParameter::MenuBarLines,
-    ),
-    (
-        cached_symbol!("tab-bar-lines"),
-        StoredParameter::TabBarLines,
-    ),
+    (symbol_key!("menu-bar-lines"), StoredParameter::MenuBarLines),
+    (symbol_key!("tab-bar-lines"), StoredParameter::TabBarLines),
 ];
 
 /// The text frame colors Fframe_parameters reports, with the
 /// tty_color_name of the default pixel each falls back to.
 const COLOR_PARAMETERS: [(SymbolKey, &str); 2] = [
-    (cached_symbol!("foreground-color"), "unspecified-fg"),
-    (cached_symbol!("background-color"), "unspecified-bg"),
+    (symbol_key!("foreground-color"), "unspecified-fg"),
+    (symbol_key!("background-color"), "unspecified-bg"),
 ];
 
 /// The value Fframe_parameters stores for WHICH into its copy.
@@ -246,17 +237,17 @@ pub(super) fn frame_parameter_of(
     id: FrameRef,
     parameter: Value,
 ) -> Result<Value, LispError> {
-    if cached_symbol!("name").is(parameter) {
+    if symbol_key!("name").is(parameter) {
         return Ok(id.name.get());
     }
     // A text frame has no scroll bars (vertical_scroll_bar_none, no
     // horizontal ones) and its extra_line_spacing stays 0.
-    if cached_symbol!("vertical-scroll-bars").is(parameter)
-        || cached_symbol!("horizontal-scroll-bars").is(parameter)
+    if symbol_key!("vertical-scroll-bars").is(parameter)
+        || symbol_key!("horizontal-scroll-bars").is(parameter)
     {
         return Ok(Value::Nil);
     }
-    if cached_symbol!("line-spacing").is(parameter) {
+    if symbol_key!("line-spacing").is(parameter) {
         return Ok(Value::Integer(0));
     }
     let frame = id.borrow();
@@ -285,7 +276,7 @@ pub(super) fn frame_parameter_of(
 pub(super) fn frame_buffer_predicate(id: FrameRef) -> Value {
     alist_get(
         id.borrow().param_alist,
-        Value::Symbol(cached_symbol!("buffer-predicate").symbol()),
+        Value::Symbol(symbol_key!("buffer-predicate").symbol()),
     )
 }
 
@@ -303,7 +294,7 @@ pub(crate) fn frame_display_parameter(
 ) -> Result<Value, LispError> {
     let id = decode_frame(interp, Some(frame), true, false)?;
     Ok(if interp.frame_is_live(id) {
-        frame_parameter_value(interp, id, cached_symbol!("display"))
+        frame_parameter_value(interp, id, symbol_key!("display"))
     } else {
         Value::Nil
     })
@@ -360,7 +351,7 @@ fn store_frame_parameter(
     prop: Value,
     mut val: Value,
 ) -> Result<(), LispError> {
-    if cached_symbol!("minibuffer").is(prop) {
+    if symbol_key!("minibuffer").is(prop) {
         if is_window_record(interp, val) {
             let mini = id.borrow().minibuffer_window.map(WindowRef::value);
             let Some(window) = WindowRef::from_value(&val) else {
@@ -397,13 +388,10 @@ fn store_frame_parameter(
                 }
             }
         }
-    } else if let Some(name) = [
-        cached_symbol!("parent-frame"),
-        cached_symbol!("delete-before"),
-    ]
-    .into_iter()
-    .find(|key| key.is(prop))
-    .map(SymbolKey::name)
+    } else if let Some(name) = [symbol_key!("parent-frame"), symbol_key!("delete-before")]
+        .into_iter()
+        .find(|key| key.is(prop))
+        .map(SymbolKey::name)
     {
         let old = get_frame_param(id, prop);
         if !crate::lisp::types::eq(old, val) && !val.is_nil() {
@@ -430,8 +418,8 @@ fn store_frame_parameter(
             }
         }
     } else if let Some(buried) = [
-        cached_symbol!("buffer-list"),
-        cached_symbol!("buried-buffer-list"),
+        symbol_key!("buffer-list"),
+        symbol_key!("buried-buffer-list"),
     ]
     .into_iter()
     .position(|key| key.is(prop))
@@ -455,8 +443,8 @@ fn store_frame_parameter(
             frame.buried_buffer_list = ids;
         }
         return Ok(());
-    } else if (cached_symbol!("scroll-bar-width").is(prop)
-        || cached_symbol!("scroll-bar-height").is(prop))
+    } else if (symbol_key!("scroll-bar-width").is(prop)
+        || symbol_key!("scroll-bar-height").is(prop))
         && !val.is_nil()
         && !matches!(val.kind(), Kind::Integer(width) if (1..=i64::from(i32::MAX)).contains(&width))
     {
@@ -466,7 +454,7 @@ fn store_frame_parameter(
     // shows the frame (set_tty_color_mode, from redisplay_internal's
     // check of the terminal's previous_frame), forced here for the frame
     // the terminal shows now.
-    if cached_symbol!("tty-color-mode").is(prop) {
+    if symbol_key!("tty-color-mode").is(prop) {
         let terminal = id.borrow().terminal;
         if let Some(terminal) = terminal {
             let mut state = terminal.borrow_mut();
@@ -485,11 +473,11 @@ fn store_frame_parameter(
     }
     // A text frame's bar lines through set_menu_bar_lines and
     // set_tab_bar_lines, and its name through set_term_frame_name.
-    if cached_symbol!("menu-bar-lines").is(prop) {
+    if symbol_key!("menu-bar-lines").is(prop) {
         super::display::set_menu_bar_lines(interp, id, val);
-    } else if cached_symbol!("tab-bar-lines").is(prop) {
+    } else if symbol_key!("tab-bar-lines").is(prop) {
         super::display::set_tab_bar_lines(interp, id, val);
-    } else if cached_symbol!("name").is(prop) {
+    } else if symbol_key!("name").is(prop) {
         set_term_frame_name(interp, id, val)?;
     }
     Ok(())
@@ -545,11 +533,11 @@ fn update_face_from_frame_parameter(
     if table.count() == 0 {
         return Ok(());
     }
-    let index = if cached_symbol!("foreground-color").is(param) {
+    let index = if symbol_key!("foreground-color").is(param) {
         9
     } else {
         let function =
-            cached_symbol!("frame-set-background-mode").with(|symbol| Value::Symbol(*symbol));
+            symbol_key!("frame-set-background-mode").with(|symbol| Value::Symbol(*symbol));
         interp.call_function_value(function, None, &[Value::Frame(id)], env)?;
         10
     };
@@ -560,7 +548,7 @@ fn update_face_from_frame_parameter(
     let color = if new_value.is_string() {
         new_value
     } else {
-        Value::Symbol(cached_symbol!("unspecified").symbol())
+        Value::Symbol(symbol_key!("unspecified").symbol())
     };
     crate::lisp::primitives::aset_vector_value(&lface, index, color)?;
     interp.note_face_definition_change(default, Some(id), 0);
@@ -570,24 +558,24 @@ fn update_face_from_frame_parameter(
 /// The faces realize_basic_faces realizes beside the default, in its
 /// order, each by its symbol (Qmode_line_active and the others).
 const BASIC_FACES: [crate::lisp::types::symbols::SymbolKey; 18] = [
-    cached_symbol!("mode-line-active"),
-    cached_symbol!("mode-line-inactive"),
-    cached_symbol!("tool-bar"),
-    cached_symbol!("fringe"),
-    cached_symbol!("header-line"),
-    cached_symbol!("scroll-bar"),
-    cached_symbol!("border"),
-    cached_symbol!("cursor"),
-    cached_symbol!("mouse"),
-    cached_symbol!("menu"),
-    cached_symbol!("vertical-border"),
-    cached_symbol!("window-divider"),
-    cached_symbol!("window-divider-first-pixel"),
-    cached_symbol!("window-divider-last-pixel"),
-    cached_symbol!("internal-border"),
-    cached_symbol!("child-frame-border"),
-    cached_symbol!("tab-bar"),
-    cached_symbol!("tab-line"),
+    symbol_key!("mode-line-active"),
+    symbol_key!("mode-line-inactive"),
+    symbol_key!("tool-bar"),
+    symbol_key!("fringe"),
+    symbol_key!("header-line"),
+    symbol_key!("scroll-bar"),
+    symbol_key!("border"),
+    symbol_key!("cursor"),
+    symbol_key!("mouse"),
+    symbol_key!("menu"),
+    symbol_key!("vertical-border"),
+    symbol_key!("window-divider"),
+    symbol_key!("window-divider-first-pixel"),
+    symbol_key!("window-divider-last-pixel"),
+    symbol_key!("internal-border"),
+    symbol_key!("child-frame-border"),
+    symbol_key!("tab-bar"),
+    symbol_key!("tab-line"),
 ];
 
 /// xfaces.c:realize_basic_faces on a text frame: realize_default_face
@@ -603,9 +591,9 @@ pub(crate) fn realize_basic_faces(interp: &mut Interpreter, id: FrameRef) -> Res
     };
     let unspecified = |index: usize| -> Result<bool, LispError> {
         Ok(matches!(vector_slot_value(&lface, index)?.kind(),
-            Kind::Symbol(symbol) if symbol.is(cached_symbol!("unspecified"))))
+            Kind::Symbol(symbol) if symbol.is(symbol_key!("unspecified"))))
     };
-    let normal = Value::Symbol(cached_symbol!("normal").symbol());
+    let normal = Value::Symbol(symbol_key!("normal").symbol());
     // !FRAME_WINDOW_P: one family string for the family and foundry,
     // a normal width and a height of 1.
     let family = Value::string("default");
@@ -764,7 +752,7 @@ pub(super) fn check_x_display_info(
             // x_display_info_for_name: no display has the name, so the
             // resource name is reset and the display opened afresh.
             let invocation_name = interp
-                .symbol_value_key(slot_key!("invocation-name"))
+                .symbol_value_key(cached_symbol!("invocation-name"))
                 .unwrap_or(Value::Nil);
             interp.set_c_variable("x-resource-name", invocation_name);
             if let Err(error) = validate_x_resource_name(interp, env) {
@@ -813,13 +801,13 @@ pub(super) fn validate_x_resource_name(
     const LONGEST_NAME: usize = 16 * 1024 - ".customization".len() - 1;
     let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if !interp
-        .symbol_value_key(slot_key!("x-resource-class"))
+        .symbol_value_key(cached_symbol!("x-resource-class"))
         .is_some_and(|class| class.is_string())
     {
         interp.set_c_variable("x-resource-class", Value::string("Emacs"));
     }
     let name = interp
-        .symbol_value_key(cached_symbol!("x-resource-name"))
+        .symbol_value_key(symbol_key!("x-resource-name"))
         .unwrap_or(Value::Nil);
     let (good, bad, len) = if name.is_string() {
         let text = string_text(&name)?;
@@ -1065,7 +1053,7 @@ define_dispatch!(
                     .take(ids.len())
                     .copied()
                     .find(|candidate| {
-                        frame_parameter_value(interp, *candidate, cached_symbol!("no-other-frame"))
+                        frame_parameter_value(interp, *candidate, symbol_key!("no-other-frame"))
                             .is_nil()
                             && match args.get(1).and_then(WindowRef::from_value) {
                                 Some(window) => {
@@ -1090,7 +1078,7 @@ define_dispatch!(
                 .to_vec()
                 .ok()
                 .filter(|items| {
-                    matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(event)) if event.is(cached_symbol!("switch-frame")))
+                    matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(event)) if event.is(symbol_key!("switch-frame")))
                 })
                 .and_then(|items| items.get(1).cloned())
                 .unwrap_or_else(|| args[0]);
@@ -1113,7 +1101,7 @@ define_dispatch!(
                     id,
                     args.get(1).is_some_and(Value::is_truthy),
                     args.get(1)
-                        .is_some_and(|value| cached_symbol!("noelisp").is(*value)),
+                        .is_some_and(|value| symbol_key!("noelisp").is(*value)),
                     env,
                 )?;
                 Ok(Value::Nil)
@@ -1331,7 +1319,7 @@ fn make_terminal_frame(
             wanted.is(key).then_some(value)
         })
     };
-    let terminal = if let Some(value) = parameter(cached_symbol!("terminal")) {
+    let terminal = if let Some(value) = parameter(symbol_key!("terminal")) {
         interp
             .decode_terminal(&value)
             .ok_or_else(|| wrong_type_argument("terminal-live-p", value))?
@@ -1352,9 +1340,8 @@ fn make_terminal_frame(
                     }
                 })
         };
-        let tty =
-            future(cached_symbol!("tty")).unwrap_or_else(crate::lisp::eval::terminal::dev_tty);
-        let kind = future(cached_symbol!("tty-type"))
+        let tty = future(symbol_key!("tty")).unwrap_or_else(crate::lisp::eval::terminal::dev_tty);
+        let kind = future(symbol_key!("tty-type"))
             .ok_or_else(|| LispError::Signal("Unknown terminal type".into()))?;
         interp.open_tty_terminal(&tty, &kind)?
     };
@@ -1373,17 +1360,13 @@ fn make_terminal_frame(
     let mut parms = *parameters;
     store_in_alist(
         &mut parms,
-        Value::Symbol(cached_symbol!("tty-type").symbol()),
+        Value::Symbol(symbol_key!("tty-type").symbol()),
         kind,
     )?;
+    store_in_alist(&mut parms, Value::Symbol(symbol_key!("tty").symbol()), tty)?;
     store_in_alist(
         &mut parms,
-        Value::Symbol(cached_symbol!("tty").symbol()),
-        tty,
-    )?;
-    store_in_alist(
-        &mut parms,
-        Value::Symbol(cached_symbol!("minibuffer").symbol()),
+        Value::Symbol(symbol_key!("minibuffer").symbol()),
         Value::T,
     )?;
     modify_frame_parameters(interp, id, parms, env)?;

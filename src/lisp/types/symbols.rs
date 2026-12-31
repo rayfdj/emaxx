@@ -194,7 +194,7 @@ impl std::hash::Hasher for ObarrayHasher {
 pub(crate) type ObarrayBuildHasher = std::hash::BuildHasherDefault<ObarrayHasher>;
 
 /// The slot keys' names: names GNU has no DEFSYM for that Rust code reads
-/// through a key (`slot_key!'), in the order their slots have had:
+/// through a key (`cached_symbol!'), in the order their slots have had:
 /// C variables (DEFVAR_LISP and its like, which C reads as Vfoo, BVAR or
 /// KVAR), a few DEFUNs' names, keymap.c's `mouse-1' to `mouse-5' and
 /// names only GNU's Lisp uses.  None is an entry of the lispsym table
@@ -1065,14 +1065,14 @@ pub(crate) fn with_hash_tests<R>(body: impl FnOnce(&mut DescriptorPool) -> R) ->
 }
 
 /// GNU's Qfoo, the symbol of a DEFSYM, by its place in
-/// `DEFSYM_KEY_NAMES' (`cached_symbol!').  Until lispsym holds every
+/// `DEFSYM_KEY_NAMES' (`symbol_key!').  Until lispsym holds every
 /// DEFSYM's cell the key is a slot of the current editor; the slot
 /// contains the actual canonical symbol, never a second Lisp payload.
 #[derive(Clone, Copy)]
 pub(crate) struct SymbolKey(usize);
 
 /// The symbol of a name GNU has no DEFSYM for, by its place in
-/// `SLOT_KEY_NAMES' (`slot_key!'): a slot of the current editor, which
+/// `SLOT_KEY_NAMES' (`cached_symbol!'): a slot of the current editor, which
 /// contains the actual canonical symbol, the one the obarray held under
 /// the name when the slot was filled.
 #[derive(Clone, Copy)]
@@ -1146,14 +1146,14 @@ const fn is_hashed(slots: &[usize; NAME_BUCKETS], names: &[&str], name: &str) ->
 }
 
 /// Stop the build, naming the DEFSYM key that is no entry of the lispsym
-/// compiled in: on this target the name is a slot key (`slot_key!').
+/// compiled in: on this target the name is a slot key (`cached_symbol!').
 const fn defsym_key_is_no_lispsym_entry(name: &str) -> ! {
     panic!("{}", name)
 }
 
 /// Stop the build, naming the slot key that is an entry of the lispsym
 /// compiled in: on this target the name is a DEFSYM key
-/// (`cached_symbol!').
+/// (`symbol_key!').
 const fn slot_key_is_a_lispsym_entry(name: &str) -> ! {
     panic!("{}", name)
 }
@@ -1313,13 +1313,13 @@ impl Key for SlotKey {
 
 impl SymbolKey {
     /// The key of NAME, which is one of `DEFSYM_KEY_NAMES': at compile
-    /// time where NAME is a literal (`cached_symbol!'), where any other
+    /// time where NAME is a literal (`symbol_key!'), where any other
     /// name stops the build.
     pub(crate) const fn new(name: &str) -> Self {
         match index_of(DEFSYM_KEY_NAMES, name) {
             Some(index) => Self(index),
             None => {
-                panic!("undeclared DEFSYM key (a name GNU has no DEFSYM for is a `slot_key!')")
+                panic!("undeclared DEFSYM key (a name GNU has no DEFSYM for is a `cached_symbol!')")
             }
         }
     }
@@ -1353,12 +1353,12 @@ impl SymbolKey {
 
 impl SlotKey {
     /// The key of NAME, which is one of `SLOT_KEY_NAMES': at compile time
-    /// where NAME is a literal (`slot_key!'), where any other name stops
+    /// where NAME is a literal (`cached_symbol!'), where any other name stops
     /// the build.
     pub(crate) const fn new(name: &str) -> Self {
         match index_of(SLOT_KEY_NAMES, name) {
             Some(index) => Self(index),
-            None => panic!("undeclared slot key (a DEFSYM's name is a `cached_symbol!')"),
+            None => panic!("undeclared slot key (a DEFSYM's name is a `symbol_key!')"),
         }
     }
 

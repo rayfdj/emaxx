@@ -944,7 +944,7 @@ define_dispatch!(
                     let last_changed = changed + last + 1;
                     let fontify = !noundo
                         && !interp
-                            .symbol_value_key(cached_symbol!("buffer-access-fontify-functions"))
+                            .symbol_value_key(symbol_key!("buffer-access-fontify-functions"))
                             .unwrap_or(Value::Nil)
                             .is_nil();
                     if fontify {
@@ -1314,7 +1314,7 @@ define_dispatch!(
                                     }
                                     if let Some(charset) = charset {
                                         let plist = Value::list([
-                                            Value::Symbol(cached_symbol!("charset").symbol()),
+                                            Value::Symbol(symbol_key!("charset").symbol()),
                                             Value::Symbol(charset),
                                         ]);
                                         crate::lisp::primitives::textprop::add_text_properties(

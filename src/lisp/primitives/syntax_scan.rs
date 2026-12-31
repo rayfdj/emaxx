@@ -443,7 +443,7 @@ impl GlState {
         self.buffer_table = interp.current_syntax_table_id();
         self.lookup_properties = interp.parse_sexp_lookup_properties();
         self.propertize_done = interp
-            .local_variable_value_key(slot_key!("syntax-propertize--done"))
+            .local_variable_value_key(cached_symbol!("syntax-propertize--done"))
             .and_then(|value| value.integer_value())
             .unwrap_or(-1);
     }
@@ -692,7 +692,7 @@ impl GlState {
         // No Lisp runs in this update: the variables textget reads are read
         // once for its intervals.
         let mut variables = crate::lisp::primitives::strings::TextPropertyVariables::new(interp);
-        let syntax_table = cached_symbol!("syntax-table").with(|symbol| Value::Symbol(*symbol));
+        let syntax_table = symbol_key!("syntax-table").with(|symbol| Value::Symbol(*symbol));
         let mut textget = |plist| {
             crate::intervals::lookup_char_property(plist, syntax_table, true, &mut variables)
         };
@@ -714,7 +714,7 @@ impl GlState {
         if !crate::lisp::types::eq(tmp_table, self.old_prop) {
             self.old_prop = tmp_table;
             match tmp_table.kind() {
-                Kind::CharTable(table) if table.has_purpose(cached_symbol!("syntax-table")) => {
+                Kind::CharTable(table) if table.has_purpose(symbol_key!("syntax-table")) => {
                     self.use_global = false;
                     self.set_table(table);
                 }
@@ -794,7 +794,7 @@ impl GlState {
         gl.lookup_properties = true;
         if let GlObject::Buffer = object {
             gl.propertize_done = interp
-                .local_variable_value_key(slot_key!("syntax-propertize--done"))
+                .local_variable_value_key(cached_symbol!("syntax-propertize--done"))
                 .and_then(|value| value.integer_value())
                 .unwrap_or(-1);
         }
@@ -1046,7 +1046,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.parse_sexp_ignore_comments {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(slot_key!("parse-sexp-ignore-comments"));
+                let value = self.bool_variable(cached_symbol!("parse-sexp-ignore-comments"));
                 self.parse_sexp_ignore_comments = Some(value);
                 value
             }
@@ -1057,7 +1057,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.comment_end_can_be_escaped {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(cached_symbol!("comment-end-can-be-escaped"));
+                let value = self.bool_variable(symbol_key!("comment-end-can-be-escaped"));
                 self.comment_end_can_be_escaped = Some(value);
                 value
             }
@@ -1068,7 +1068,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.multibyte_syntax_as_symbol {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(slot_key!("multibyte-syntax-as-symbol"));
+                let value = self.bool_variable(cached_symbol!("multibyte-syntax-as-symbol"));
                 self.multibyte_syntax_as_symbol = Some(value);
                 value
             }
@@ -1079,7 +1079,8 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.open_paren_in_column_0_is_defun_start {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(slot_key!("open-paren-in-column-0-is-defun-start"));
+                let value =
+                    self.bool_variable(cached_symbol!("open-paren-in-column-0-is-defun-start"));
                 self.open_paren_in_column_0_is_defun_start = Some(value);
                 value
             }
@@ -1092,7 +1093,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.comment_use_syntax_ppss {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(slot_key!("comment-use-syntax-ppss"))
+                let value = self.bool_variable(cached_symbol!("comment-use-syntax-ppss"))
                     && self.interp.is_fbound("syntax-ppss");
                 self.comment_use_syntax_ppss = Some(value);
                 value
@@ -2347,7 +2348,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
 
     /// `words-include-escapes'.
     fn words_include_escapes(&self) -> bool {
-        self.bool_variable(slot_key!("words-include-escapes"))
+        self.bool_variable(cached_symbol!("words-include-escapes"))
     }
 
     /// The `find-word-boundary-function-table' function for C, when
@@ -2355,7 +2356,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
     fn word_boundary_function(&mut self, c: u32) -> Result<Option<Value>, LispError> {
         let table = self
             .interp
-            .symbol_value_key(slot_key!("find-word-boundary-function-table"));
+            .symbol_value_key(cached_symbol!("find-word-boundary-function-table"));
         let func = match table.map(|table| table.kind()) {
             Some(Kind::CharTable(table)) => table.get(c),
             _ => Value::Nil,
@@ -3309,7 +3310,7 @@ pub(super) fn parse_partial_sexp(
     let mut state = internalize_parse_state(arg(4))?;
     let commentstop = match arg(5) {
         value if value.is_nil() => 0,
-        value if value.is_key(cached_symbol!("syntax-table")) => -1,
+        value if value.is_key(symbol_key!("syntax-table")) => -1,
         _ => 1,
     };
     let text = interp.buffer.borrow().scan_text();
@@ -3357,7 +3358,7 @@ pub(super) fn parse_partial_sexp(
         Value::Integer(state.mindepth),
         if state.comstyle != 0 {
             if state.comstyle == ST_COMMENT_STYLE {
-                Value::Symbol(cached_symbol!("syntax-table").symbol())
+                Value::Symbol(symbol_key!("syntax-table").symbol())
             } else {
                 Value::Integer(i64::from(state.comstyle))
             }

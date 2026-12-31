@@ -172,13 +172,13 @@ fn pattern_expand(
 ) -> Result<Value, LispError> {
     // BASE_EQ (pattern, QCanchor) and the others, in treesit.c's order.
     const KEYWORDS: [(crate::lisp::types::symbols::SymbolKey, &str); 7] = [
-        (cached_symbol!(":anchor"), "."),
-        (cached_symbol!(":?"), "?"),
-        (cached_symbol!(":*"), "*"),
-        (cached_symbol!(":+"), "+"),
-        (cached_symbol!(":equal"), "#equal"),
-        (cached_symbol!(":match"), "#match"),
-        (cached_symbol!(":pred"), "#pred"),
+        (symbol_key!(":anchor"), "."),
+        (symbol_key!(":?"), "?"),
+        (symbol_key!(":*"), "*"),
+        (symbol_key!(":+"), "+"),
+        (symbol_key!(":equal"), "#equal"),
+        (symbol_key!(":match"), "#match"),
+        (symbol_key!(":pred"), "#pred"),
     ];
     if let Some(symbol) = pattern.symbol_cell()
         && let Some((_, expanded)) = KEYWORDS.iter().find(|(key, _)| symbol.is(*key))
@@ -218,7 +218,7 @@ fn query_expand(
         interp,
         "mapconcat",
         &[
-            Value::Symbol(cached_symbol!("treesit-pattern-expand").symbol()),
+            Value::Symbol(symbol_key!("treesit-pattern-expand").symbol()),
             *query,
             Value::string(" "),
         ],
@@ -379,7 +379,7 @@ fn setting_predicate(
     thing: Value,
 ) -> Result<Option<Value>, LispError> {
     let settings = interp
-        .symbol_value_key(slot_key!("treesit-thing-settings"))
+        .symbol_value_key(cached_symbol!("treesit-thing-settings"))
         .unwrap_or(Value::Nil);
     for language_entry in settings.to_vec()? {
         let values = language_entry.to_vec()?;
@@ -438,7 +438,7 @@ fn validate_predicate(
     if predicate.is_cons() {
         let car = predicate.car()?;
         let cdr = predicate.cdr()?;
-        if car.is_key(cached_symbol!("not")) {
+        if car.is_key(symbol_key!("not")) {
             let values = cdr.to_vec()?;
             if values.len() != 1 {
                 return Err(predicate_signal(
@@ -449,7 +449,7 @@ fn validate_predicate(
             }
             return validate_predicate(interp, &values[0], language, env, depth + 1);
         }
-        if car.is_key(cached_symbol!("or")) {
+        if car.is_key(symbol_key!("or")) {
             let values = cdr.to_vec()?;
             if values.is_empty() {
                 return Err(predicate_signal(
@@ -524,7 +524,7 @@ fn node_matches(
     }
     let car = predicate.car()?;
     let cdr = predicate.cdr()?;
-    if car.is_key(cached_symbol!("not")) {
+    if car.is_key(symbol_key!("not")) {
         return Ok(!node_matches(
             interp,
             source,
@@ -535,7 +535,7 @@ fn node_matches(
             env,
         )?);
     }
-    if car.is_key(cached_symbol!("or")) {
+    if car.is_key(symbol_key!("or")) {
         for option in cdr.to_vec()? {
             if node_matches(interp, source, tree, index, &option, language, env)? {
                 return Ok(true);
@@ -1269,14 +1269,14 @@ define_dispatch!(
                 args[1].check_symbol()?;
                 // BASE_EQ (property, Qoutdated) and the others.
                 let is = |key| args[1].symbol_cell().is_some_and(|symbol| symbol.is(key));
-                if is(cached_symbol!("outdated")) {
+                if is(symbol_key!("outdated")) {
                     return Ok(if interp.treesit_node_outdated(&args[0])? {
                         Value::T
                     } else {
                         Value::Nil
                     });
                 }
-                if is(cached_symbol!("live")) {
+                if is(symbol_key!("live")) {
                     interp.with_treesit_node(&args[0], |_, _| ())?;
                     return Ok(if interp.treesit_node_live(&args[0])? {
                         Value::T
@@ -1286,13 +1286,13 @@ define_dispatch!(
                 }
                 interp
                     .with_treesit_node(&args[0], |node, _| {
-                        if is(cached_symbol!("named")) {
+                        if is(symbol_key!("named")) {
                             Some(node.is_named())
-                        } else if is(cached_symbol!("missing")) {
+                        } else if is(symbol_key!("missing")) {
                             Some(node.is_missing())
-                        } else if is(cached_symbol!("extra")) {
+                        } else if is(symbol_key!("extra")) {
                             Some(node.is_extra())
-                        } else if is(cached_symbol!("has-error")) {
+                        } else if is(symbol_key!("has-error")) {
                             Some(node.has_error())
                         } else {
                             None

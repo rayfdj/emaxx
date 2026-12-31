@@ -754,7 +754,7 @@ pub(crate) fn text_property_stickiness(
 ) -> Result<i32, LispError> {
     let prev_pos = Value::Integer(pos - 1);
     let defaults = interp
-        .symbol_value_key(slot_key!("text-property-default-nonsticky"))
+        .symbol_value_key(cached_symbol!("text-property-default-nonsticky"))
         .unwrap_or(Value::Nil);
     // Fassq, which signals for DEFAULTS not a list.
     let default = crate::intervals::assq_by(|car| prop.is(car), defaults)?;
@@ -773,7 +773,7 @@ pub(crate) fn text_property_stickiness(
         let rear_non_sticky = get_text_property(
             interp,
             &prev_pos,
-            PropertyName::key(cached_symbol!("rear-nonsticky")),
+            PropertyName::key(symbol_key!("rear-nonsticky")),
             buffer,
         )?;
         if tmem(prop, rear_non_sticky) {
@@ -784,7 +784,7 @@ pub(crate) fn text_property_stickiness(
     let front_sticky = get_text_property(
         interp,
         &Value::Integer(pos),
-        PropertyName::key(cached_symbol!("front-sticky")),
+        PropertyName::key(symbol_key!("front-sticky")),
         buffer,
     )?;
     let is_front_sticky = matches!(front_sticky.kind(), Kind::T)
@@ -1365,7 +1365,7 @@ pub(crate) fn add_face_text_property(
     object: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let properties = Value::list([Value::Symbol(cached_symbol!("face").symbol()), face]);
+    let properties = Value::list([Value::Symbol(symbol_key!("face").symbol()), face]);
     let set_type = if append {
         PropertySetType::Append
     } else {
@@ -1386,13 +1386,13 @@ pub(crate) fn update_buffer_properties(
     env: &mut Env,
 ) -> Result<(), LispError> {
     let functions = interp
-        .symbol_value_key(cached_symbol!("buffer-access-fontify-functions"))
+        .symbol_value_key(symbol_key!("buffer-access-fontify-functions"))
         .unwrap_or(Value::Nil);
     if functions.is_nil() {
         return Ok(());
     }
     let fontified = interp
-        .symbol_value_key(slot_key!("buffer-access-fontified-property"))
+        .symbol_value_key(cached_symbol!("buffer-access-fontified-property"))
         .unwrap_or(Value::Nil);
     let (start, end) = (Value::Integer(start as i64), Value::Integer(end as i64));
     if !fontified.is_nil()

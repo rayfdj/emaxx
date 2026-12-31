@@ -2,7 +2,8 @@ use super::*;
 use crate::lisp::types::{Kind, SymbolName};
 
 fn purify_table(interp: &Interpreter) -> Option<crate::lisp::types::HashTableRef> {
-    let Kind::HashTable(id) = (interp.symbol_value_key(slot_key!("purify-flag"))?).kind() else {
+    let Kind::HashTable(id) = (interp.symbol_value_key(cached_symbol!("purify-flag"))?).kind()
+    else {
         return None;
     };
     Some(id)
@@ -267,7 +268,7 @@ fn purecopy_inner(
 /// where the slot is not filled yet or no editor's slots are selected,
 /// as `held''s doc says.
 pub(crate) fn purify_flag_symbol() -> Option<SymbolName> {
-    slot_key!("purify-flag").held()
+    cached_symbol!("purify-flag").held()
 }
 
 /// alloc.c's Vpurify_flag, `purify-flag', read as Fpurecopy reads it
@@ -277,7 +278,7 @@ pub(crate) fn purify_flag_symbol() -> Option<SymbolName> {
 /// object.
 pub(crate) fn purify_flag(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(slot_key!("purify-flag"))
+        .symbol_value_key(cached_symbol!("purify-flag"))
         .unwrap_or(Value::Nil)
 }
 

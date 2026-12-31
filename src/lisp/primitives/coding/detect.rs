@@ -286,7 +286,7 @@ impl<'a> Categories<'a> {
 /// Vlatin_extra_code_table, read in place (AREF) while it is a vector.
 fn latin_extra_code_table(interp: &Interpreter) -> Option<crate::lisp::types::VectorRef> {
     interp
-        .symbol_value_key(slot_key!("latin-extra-code-table"))
+        .symbol_value_key(cached_symbol!("latin-extra-code-table"))
         .and_then(|table| match table.kind() {
             Kind::Vector(vector) => Some(vector),
             _ => None,
@@ -1106,11 +1106,11 @@ fn undecided_spec(interp: &Interpreter, attrs: Option<CodingAttrs>) -> Undecided
     UndecidedSpec {
         inhibit_nbd: inhibit_flag(
             attr(coding_attr::UNDECIDED_INHIBIT_NULL_BYTE_DETECTION).as_ref(),
-            truthy_var(interp, slot_key!("inhibit-null-byte-detection")),
+            truthy_var(interp, cached_symbol!("inhibit-null-byte-detection")),
         ),
         inhibit_ied: inhibit_flag(
             attr(coding_attr::UNDECIDED_INHIBIT_ISO_ESCAPE_DETECTION).as_ref(),
-            truthy_var(interp, slot_key!("inhibit-iso-escape-detection")),
+            truthy_var(interp, cached_symbol!("inhibit-iso-escape-detection")),
         ),
         prefer_utf_8: attr(coding_attr::UNDECIDED_PREFER_UTF_8).is_some_and(|v| v.is_truthy()),
     }
@@ -1142,7 +1142,7 @@ impl<'a> Detector<'a> {
             latin_extra: latin_extra_code_table(interp),
             inhibit_iso_escape_detection: truthy_var(
                 interp,
-                slot_key!("inhibit-iso-escape-detection"),
+                cached_symbol!("inhibit-iso-escape-detection"),
             ),
         }
     }
@@ -1427,7 +1427,7 @@ pub(crate) fn detect_coding_system(
     highest: bool,
     coding_system: Option<SymbolName>,
 ) -> Vec<SymbolName> {
-    let requested = coding_system.unwrap_or_else(|| cached_symbol!("undecided").symbol());
+    let requested = coding_system.unwrap_or_else(|| symbol_key!("undecided").symbol());
     // setup_coding_system (coding_system, &coding): the coding id, found
     // once; its attributes and eol type are read through it.
     let id = interp.coding_id(&requested);
@@ -1700,12 +1700,12 @@ pub(crate) fn detect_coding_outcome(
     let coding_type = state.coding_type();
     // EQ (CODING_ATTR_TYPE (attrs), Qundecided), then the category.
     match coding_type {
-        _ if coding_type.is(cached_symbol!("undecided")) => {}
+        _ if coding_type.is(symbol_key!("undecided")) => {}
         _ if state.category() == CODING_CATEGORY_UTF_8_AUTO => {
             // An auto-BOM utf-8: the BOM decides between the pair, after
             // check_ascii (whose eol bits the gap's fast path uses).
             let mut info = DetectInfo::default();
-            let inhibit = truthy_var(interp, slot_key!("inhibit-eol-conversion"))
+            let inhibit = truthy_var(interp, cached_symbol!("inhibit-eol-conversion"))
                 || interp.coding_system_eol_type_value(&id).is_some();
             let mut outcome = DetectOutcome {
                 eol_seen: Some(check_ascii_eol(src, inhibit)),
@@ -1759,8 +1759,8 @@ pub(crate) fn detect_coding_outcome(
     }
     let spec = undecided_spec(interp, Some(state));
     let mut info = DetectInfo::default();
-    let track_eol = !truthy_var(interp, slot_key!("disable-ascii-optimization"))
-        && !truthy_var(interp, slot_key!("inhibit-eol-conversion"));
+    let track_eol = !truthy_var(interp, cached_symbol!("disable-ascii-optimization"))
+        && !truthy_var(interp, cached_symbol!("inhibit-eol-conversion"));
     let (head_ascii, null_byte_found, eight_bit_found, eol_seen) =
         detector.head_scan(src, &spec, &mut info, track_eol);
     let found = (|| {
@@ -1850,7 +1850,7 @@ pub(crate) fn detect_coding_outcome(
         } else if null_byte_found {
             Some("no-conversion".into())
         } else if info.rejected & MASK_ANY == MASK_ANY {
-            Some(cached_symbol!("raw-text").symbol())
+            Some(symbol_key!("raw-text").symbol())
         } else if info.rejected != 0 {
             categories.priorities[..CODING_CATEGORY_RAW_TEXT]
                 .iter()

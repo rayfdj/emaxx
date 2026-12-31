@@ -50,7 +50,7 @@ pub(crate) fn make_integer(interp: &Interpreter, value: BigInt) -> Result<Value,
 /// store kept an integer in intmax_t range.
 fn integer_width(interp: &Interpreter) -> i64 {
     interp
-        .symbol_value_key(slot_key!("integer-width"))
+        .symbol_value_key(cached_symbol!("integer-width"))
         .and_then(|width| match width.kind() {
             Kind::Integer(width) => Some(width),
             Kind::BigInteger(width) => width.to_i64(),
@@ -328,12 +328,12 @@ fn closure_arity_value(
         let Some(parameter) = arity_bare_symbol(interp, &parameter, positions_enabled) else {
             return Err(invalid_function_arity(function));
         };
-        if parameter.is_key(cached_symbol!("&rest")) {
+        if parameter.is_key(symbol_key!("&rest")) {
             return Ok(Value::cons(
                 Value::Integer(required),
                 Value::Symbol("many".into()),
             ));
-        } else if parameter.is_key(cached_symbol!("&optional")) {
+        } else if parameter.is_key(symbol_key!("&optional")) {
             optional = true;
         } else {
             if !optional {
@@ -1440,7 +1440,7 @@ pub(crate) fn tzlookup(interp: &Interpreter, zone: &Value) -> Result<TimeZone, L
     let zone = super::values::bare_symbol(interp, *zone);
     match crate::lisp::types::eq_dispatch(zone).kind() {
         Kind::T | Kind::Integer(0) => Ok(TimeZone::Utc),
-        Kind::Symbol(symbol) if symbol.is(cached_symbol!("wall")) => Ok(TimeZone::Tz(None)),
+        Kind::Symbol(symbol) if symbol.is(symbol_key!("wall")) => Ok(TimeZone::Tz(None)),
         _ if zone.is_string() => Ok(TimeZone::Tz(Some(Rc::from(string_text(&zone)?.as_str())))),
         Kind::Integer(offset) => Ok(TimeZone::Tz(Some(Rc::from(
             offset_zone_string(offset, None).as_str(),
@@ -1467,7 +1467,7 @@ fn zone_abbreviation_text(interp: &Interpreter, abbr: Value) -> Result<String, L
         return string_text(&abbr);
     }
     let coding = interp
-        .symbol_value_key(slot_key!("locale-coding-system"))
+        .symbol_value_key(cached_symbol!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     if !coding.is_nil() {
         return Err(LispError::WrongTypeArgument("stringp".into(), abbr));
@@ -1513,7 +1513,7 @@ fn locale_encoded_bytes(
     env: &mut Env,
 ) -> Result<Vec<u8>, LispError> {
     let coding = interp
-        .symbol_value_key(slot_key!("locale-coding-system"))
+        .symbol_value_key(cached_symbol!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     // code_convert_string_norecord (STRING, Vlocale_coding_system, 1): a
     // nil coding system encodes as `no-conversion' (DST_OBJECT is t), a
@@ -1557,7 +1557,7 @@ fn locale_decoded_string(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let coding = interp
-        .symbol_value_key(slot_key!("locale-coding-system"))
+        .symbol_value_key(cached_symbol!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     if bytes.is_ascii() {
         return Ok(string_like_value_with_multibyte(
@@ -1705,7 +1705,7 @@ fn encode_time(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError>
 /// old-style list for `current-time' and a nil `time-convert' FORM.
 fn current_time_list_is_set(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(slot_key!("current-time-list"))
+        .symbol_value_key(cached_symbol!("current-time-list"))
         .is_none_or(|value| value.is_truthy())
 }
 
@@ -1716,14 +1716,14 @@ fn time_convert(interp: &Interpreter, time: &Value, form: &Value) -> Result<Valu
     let form = if !form.is_nil() {
         super::values::bare_symbol(interp, *form)
     } else if current_time_list_is_set(interp) {
-        Value::Symbol(cached_symbol!("list").symbol())
+        Value::Symbol(symbol_key!("list").symbol())
     } else {
         Value::T
     };
-    if form.is_key(cached_symbol!("list")) {
+    if form.is_key(symbol_key!("list")) {
         return exact_time_to_old_style(&decoded);
     }
-    if form.is_key(cached_symbol!("integer")) {
+    if form.is_key(symbol_key!("integer")) {
         return Ok(if time.is_integer() {
             *time
         } else {

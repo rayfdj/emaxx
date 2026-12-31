@@ -24,28 +24,28 @@
 /// the current editor entry.  The name is one of the DEFSYM keys' list,
 /// each an entry of the lispsym of the target compiled for
 /// (`types::symbols'); any other name stops the build.
-macro_rules! cached_symbol {
+macro_rules! symbol_key {
     ($name:literal) => {{
         const SYMBOL: $crate::lisp::types::symbols::SymbolKey =
             $crate::lisp::types::symbols::SymbolKey::new($name);
         SYMBOL
     }};
 }
-pub(crate) use cached_symbol;
+pub(crate) use symbol_key;
 
 /// The key of a name GNU has no DEFSYM for (a C variable's, a DEFUN's,
 /// a name only Lisp uses): a fixed reference owned by the current
-/// editor entry, as `cached_symbol!' is.  The name is one of the slot
+/// editor entry, as `symbol_key!' is.  The name is one of the slot
 /// keys' list, none an entry of the lispsym of the target compiled for
 /// (`types::symbols'); any other name stops the build.
-macro_rules! slot_key {
+macro_rules! cached_symbol {
     ($name:literal) => {{
         const SYMBOL: $crate::lisp::types::symbols::SlotKey =
             $crate::lisp::types::symbols::SlotKey::new($name);
         SYMBOL
     }};
 }
-pub(crate) use slot_key;
+pub(crate) use cached_symbol;
 
 /// Define a primitive dispatcher and derive its name probe from the same arms.
 ///
@@ -656,7 +656,7 @@ pub(crate) fn unescaped_character_literal_warning(
     env: &mut types::Env,
 ) -> Result<Option<String>, types::LispError> {
     let Ok(function) = interp.lookup_function_key(
-        cached_symbol!("byte-run--unescaped-character-literals-warning"),
+        symbol_key!("byte-run--unescaped-character-literals-warning"),
         env,
     ) else {
         return Ok(None);
@@ -1004,7 +1004,7 @@ fn read_lisp_file_bytes(
     // policy for the outer file.
     let macroexpander_ready = interp
         .lookup_function_key(
-            cached_symbol!("internal-macroexpand-for-load"),
+            symbol_key!("internal-macroexpand-for-load"),
             &types::Env::new(),
         )
         .is_ok();
@@ -1056,7 +1056,7 @@ fn read_lisp_file_bytes(
         // as `(let ((load-file-name nil)) (load ...))' must be shadowed by the
         // file being loaded, then restored on every exit path.
         let macroexp_dynvars = interp
-            .symbol_value_key(cached_symbol!("macroexp--dynvars"))
+            .symbol_value_key(symbol_key!("macroexp--dynvars"))
             .unwrap_or(types::Value::Nil);
         let mut dynamic_restores = Vec::with_capacity(9);
         for (name, value) in [
@@ -1192,7 +1192,7 @@ fn read_lisp_file_bytes(
             // restores the filename in current-load-list. That unfinished
             // load must not be published as a completed history entry.
             let current_load_list = interp
-                .symbol_value_key(cached_symbol!("current-load-list"))
+                .symbol_value_key(symbol_key!("current-load-list"))
                 .unwrap_or_else(|| {
                     types::Value::list([types::Value::String(SharedText::new(load_file.clone()))])
                 });
@@ -1229,7 +1229,7 @@ fn read_lisp_file_bytes(
         if !stopped
             && outer_load_history.is_none()
             && let Ok(after_load) =
-                interp.lookup_function_key(cached_symbol!("do-after-load-evaluation"), &env)
+                interp.lookup_function_key(symbol_key!("do-after-load-evaluation"), &env)
         {
             interp.call_function_value(
                 after_load,
@@ -1303,11 +1303,11 @@ fn run_ert_file_owned(
     // comp.el's comp--final uses these ordinary GNU variables. Keep the
     // compiler enabled and let its normal child process report any failure.
     interp.set_global_binding_key(
-        slot_key!("invocation-name"),
+        cached_symbol!("invocation-name"),
         types::Value::string(&name.to_string_lossy()),
     );
     interp.set_global_binding_key(
-        slot_key!("invocation-directory"),
+        cached_symbol!("invocation-directory"),
         types::Value::string(&format!("{}/", directory.display())),
     );
     let helper = crate::compat::compat_path("compat/emacs_compat_runner.el");

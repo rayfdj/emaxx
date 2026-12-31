@@ -32,10 +32,10 @@ pub(crate) fn hash_table_weakness(
         return Ok(4);
     }
     for (name, code) in [
-        (cached_symbol!("key"), 1),
-        (cached_symbol!("value"), 2),
-        (cached_symbol!("key-or-value"), 3),
-        (cached_symbol!("key-and-value"), 4),
+        (symbol_key!("key"), 1),
+        (symbol_key!("value"), 2),
+        (symbol_key!("key-or-value"), 3),
+        (symbol_key!("key-and-value"), 4),
     ] {
         if values_eq_in_env(interp, &value, &Value::Symbol(name.symbol()), env) {
             return Ok(code);
@@ -72,9 +72,9 @@ pub(crate) fn hash_table_test_descriptor(
         test = symbol.symbol();
     }
     let standard = [
-        (cached_symbol!("eq"), RuntimeHashTest::Eq),
-        (cached_symbol!("eql"), RuntimeHashTest::Eql),
-        (cached_symbol!("equal"), RuntimeHashTest::Equal),
+        (symbol_key!("eq"), RuntimeHashTest::Eq),
+        (symbol_key!("eql"), RuntimeHashTest::Eql),
+        (symbol_key!("equal"), RuntimeHashTest::Equal),
     ]
     .into_iter()
     .find_map(|(name, kind)| (test.word() == Value::Symbol(name.symbol()).word()).then_some(kind));
@@ -86,7 +86,7 @@ pub(crate) fn hash_table_test_descriptor(
             return Err(LispError::WrongTypeArgument("symbolp".into(), test));
         }
         let functions = interp
-            .get_property_of_symbol_value(test, cached_symbol!("hash-table-test"))
+            .get_property_of_symbol_value(test, symbol_key!("hash-table-test"))
             .and_then(|prop| prop.cons_values())
             .and_then(|(compare, tail)| tail.cons_values().map(|(hash, _)| (compare, hash)));
         functions.ok_or_else(|| {
@@ -986,7 +986,7 @@ fn insert_decoded_calls_at(
                 }
                 let plist = match annotation {
                     Annotation::Charset(_, _, charset) => Value::list([
-                        Value::Symbol(cached_symbol!("charset").symbol()),
+                        Value::Symbol(symbol_key!("charset").symbol()),
                         Value::Symbol(*charset),
                     ]),
                     Annotation::Composition(composition) => match composition.property() {

@@ -231,7 +231,7 @@ pub(crate) fn set_window_point_insertion_type(
 /// `window-point-insertion-type' as BUFFER_ID sees it.
 pub(crate) fn window_point_insertion_type(interp: &Interpreter, buffer_id: u64) -> bool {
     interp
-        .buffer_local_value_key(buffer_id, cached_symbol!("window-point-insertion-type"))
+        .buffer_local_value_key(buffer_id, symbol_key!("window-point-insertion-type"))
         .or_else(|| interp.global_binding_value("window-point-insertion-type"))
         .is_some_and(|value| value.is_truthy())
 }
@@ -1302,11 +1302,11 @@ pub(crate) fn scroll_margin_lines(
 /// The selected window's scroll margin in lines, for commands.
 pub(crate) fn selected_scroll_margin(interp: &Interpreter, window_lines: usize) -> usize {
     let scroll_margin = interp
-        .symbol_value_key(slot_key!("scroll-margin"))
+        .symbol_value_key(cached_symbol!("scroll-margin"))
         .and_then(|value| value.integer_value())
         .unwrap_or(0);
     let maximum = interp
-        .symbol_value_key(slot_key!("maximum-scroll-margin"))
+        .symbol_value_key(cached_symbol!("maximum-scroll-margin"))
         .unwrap_or(Value::Nil);
     scroll_margin_lines(scroll_margin, maximum, window_lines)
 }
@@ -1348,7 +1348,7 @@ pub(crate) fn recenter_selected_window(
         // which redisplay then considers whole.
         if redisplay
             && interp
-                .symbol_value_key(slot_key!("recenter-redisplay"))
+                .symbol_value_key(cached_symbol!("recenter-redisplay"))
                 .is_some_and(|value| value.is_truthy())
         {
             // redraw_frame: fset_redisplay (f).
@@ -1608,7 +1608,7 @@ pub(crate) fn window_scroll(
     let long_lines = interp.buffer.borrow().long_line_optimizations_p();
     let mut long_lines_truncated = long_lines
         && interp
-            .symbol_value_key(slot_key!("truncate-lines"))
+            .symbol_value_key(cached_symbol!("truncate-lines"))
             .is_some_and(|value| !value.is_nil());
     let count = interp.specpdl_index();
     let n = n.clamp(i64::from(i32::MIN), i64::from(i32::MAX));
@@ -1617,7 +1617,7 @@ pub(crate) fn window_scroll(
     let total_cols = window_char_geometry(window).0;
     if long_lines && !long_lines_truncated && total_cols < interp.frame_width() {
         let partial = interp
-            .symbol_value_key(slot_key!("truncate-partial-width-windows"))
+            .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
             .unwrap_or(Value::Nil);
         if !partial.is_nil() {
             // XFIXNAT of a fixnum, a negative one included.
@@ -1628,11 +1628,11 @@ pub(crate) fn window_scroll(
         }
     }
     let fast = interp
-        .symbol_value_key(slot_key!("fast-but-imprecise-scrolling"))
+        .symbol_value_key(cached_symbol!("fast-but-imprecise-scrolling"))
         .is_some_and(|value| !value.is_nil());
     if whole && (fast || long_lines_truncated) {
         interp.specbind_symbol(
-            &cached_symbol!("fontification-functions").with(|symbol| *symbol),
+            &symbol_key!("fontification-functions").with(|symbol| *symbol),
             Value::Nil,
             env,
         )?;
@@ -1680,7 +1680,7 @@ fn window_scroll_for_long_lines(
     };
     let mut startpos = interp.selected_window_start();
     let nscls = interp
-        .symbol_value_key(slot_key!("next-screen-context-lines"))
+        .symbol_value_key(cached_symbol!("next-screen-context-lines"))
         .and_then(|value| value.integer_value())
         .unwrap_or(2)
         .clamp(0, 1_000_000);
@@ -1780,20 +1780,20 @@ fn window_scroll_line_based(
     let mut n = n;
     if whole {
         let nscls = interp
-            .symbol_value_key(slot_key!("next-screen-context-lines"))
+            .symbol_value_key(cached_symbol!("next-screen-context-lines"))
             .and_then(|value| value.integer_value())
             .unwrap_or(2)
             .clamp(0, 1_000_000);
         n = n.saturating_mul((ht - nscls).max(1));
     }
     let preserve = interp
-        .symbol_value_key(slot_key!("scroll-preserve-screen-position"))
+        .symbol_value_key(cached_symbol!("scroll-preserve-screen-position"))
         .unwrap_or(Value::Nil);
     let mut original = (0i64, 0i64);
     if preserve.is_truthy() {
         let (hpos, vpos) = SCROLL_PRESERVE.with(|cell| cell.get());
         let last_command = interp
-            .symbol_value_key(slot_key!("last-command"))
+            .symbol_value_key(cached_symbol!("last-command"))
             .unwrap_or(Value::Nil);
         let scroll_command = matches!(last_command.kind(), Kind::Symbol(_) | Kind::Nil | Kind::T)
             && super::dispatch::call(

@@ -193,7 +193,7 @@ define_dispatch!(
                     }
                 }
                 if beg == end
-                    && overlay_property_with_category(interp, &object, cached_symbol!("evaporate"))?
+                    && overlay_property_with_category(interp, &object, symbol_key!("evaporate"))?
                         .is_some_and(|v| v.is_truthy())
                 {
                     interp.drop_overlay(object);
@@ -224,7 +224,7 @@ define_dispatch!(
                     // EQ (prop, Qevaporate).
                     if crate::lisp::types::eq(
                         args[1],
-                        cached_symbol!("evaporate").with(|symbol| Value::Symbol(*symbol)),
+                        symbol_key!("evaporate").with(|symbol| Value::Symbol(*symbol)),
                     ) && args[2].is_truthy()
                         && object.beg() == object.end()
                     {
@@ -308,9 +308,9 @@ fn delete_overlay(interp: &mut Interpreter, object: OverlayRef) -> Result<(), Li
     };
     interp.drop_overlay(object);
     if interp.windows_or_buffers_changed == 0
-        && (overlay_property_with_category(interp, &object, cached_symbol!("before-string"))?
+        && (overlay_property_with_category(interp, &object, symbol_key!("before-string"))?
             .is_some_and(|value| !value.is_nil())
-            || overlay_property_with_category(interp, &object, cached_symbol!("after-string"))?
+            || overlay_property_with_category(interp, &object, symbol_key!("after-string"))?
                 .is_some_and(|value| !value.is_nil()))
         && let Some(buffer_id) = interp.live_buffer_id(buffer)
     {

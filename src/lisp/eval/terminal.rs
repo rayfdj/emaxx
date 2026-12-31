@@ -1080,7 +1080,7 @@ impl Interpreter {
         kboard.set(Kboard::offset("input-decode-map"), decode);
         let local = crate::lisp::primitives::make_runtime_keymap(self, Value::Nil);
         kboard.set(Kboard::offset("local-function-key-map"), local);
-        if let Some(parent) = self.symbol_value_key(slot_key!("function-key-map")) {
+        if let Some(parent) = self.symbol_value_key(cached_symbol!("function-key-map")) {
             crate::lisp::primitives::set_keymap_parent(
                 self,
                 local,
@@ -1133,7 +1133,7 @@ impl Interpreter {
         let frame = self.make_initial_frame()?;
         self.selected_frame = Some(frame);
         self.old_selected_frame = Some(frame);
-        self.set_global_binding_key(slot_key!("terminal-frame"), Value::Frame(frame));
+        self.set_global_binding_key(cached_symbol!("terminal-frame"), Value::Frame(frame));
         let state = frame.borrow();
         self.minibuf_window = state.minibuffer_window;
         self.selected_window = state.selected_window;
@@ -1266,7 +1266,7 @@ impl Interpreter {
             name,
             kind,
             !self
-                .symbol_value_key(slot_key!("noninteractive"))
+                .symbol_value_key(cached_symbol!("noninteractive"))
                 .is_some_and(|value| value.is_truthy()),
         )?);
         #[cfg(not(unix))]
@@ -1289,7 +1289,7 @@ impl Interpreter {
             }
             let local = p::call(self, "make-sparse-keymap", &[], &mut env)?;
             let parent = self
-                .symbol_value_key(slot_key!("function-key-map"))
+                .symbol_value_key(cached_symbol!("function-key-map"))
                 .unwrap_or(Value::Nil);
             p::call(self, "set-keymap-parent", &[local, parent], &mut env)?;
             kboard.set(Kboard::offset("input-decode-map"), decode);
@@ -1346,11 +1346,11 @@ impl Interpreter {
             .get_buffer_by_id(buffer_id)
             .map_or(1, |buffer| buffer.point());
         let menu = i64::from(
-            self.symbol_value_key(slot_key!("menu-bar-mode"))
+            self.symbol_value_key(cached_symbol!("menu-bar-mode"))
                 .is_some_and(|value| value.is_truthy()),
         );
         let tab = i64::from(
-            self.symbol_value_key(slot_key!("tab-bar-mode"))
+            self.symbol_value_key(cached_symbol!("tab-bar-mode"))
                 .is_some_and(|value| value.is_truthy()),
         );
         let margin = menu + tab;
@@ -1637,7 +1637,7 @@ impl Interpreter {
     ) -> Result<bool, LispError> {
         use std::io::Read;
         if self
-            .symbol_value_key(slot_key!("noninteractive"))
+            .symbol_value_key(cached_symbol!("noninteractive"))
             .is_some_and(|value| value.is_truthy())
         {
             return Ok(false);
@@ -1702,7 +1702,7 @@ impl Interpreter {
         for (frame, coding, bytes) in input {
             let decoded = crate::lisp::primitives::decode_text_bytes(self, &bytes, &coding)?;
             events.push(Value::list([
-                Value::Symbol(cached_symbol!("switch-frame").symbol()),
+                Value::Symbol(symbol_key!("switch-frame").symbol()),
                 frame.map(Value::Frame).unwrap_or(Value::Nil),
             ]));
             let string = crate::lisp::primitives::string_like(&Value::string(&decoded))

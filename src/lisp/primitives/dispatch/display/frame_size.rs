@@ -162,9 +162,9 @@ fn frame_windows_min_size(
         interp,
         frame,
         if horizontal {
-            cached_symbol!("min-width")
+            symbol_key!("min-width")
         } else {
-            cached_symbol!("min-height")
+            symbol_key!("min-height")
         },
     );
     let size = match parameter.integer_value() {
@@ -172,7 +172,7 @@ fn frame_windows_min_size(
         // call4 (Qframe_windows_min_size, ...): Ffuncall of the symbol.
         _ => {
             let function =
-                cached_symbol!("frame-windows-min-size").with(|symbol| Value::Symbol(*symbol));
+                symbol_key!("frame-windows-min-size").with(|symbol| Value::Symbol(*symbol));
             interp
                 .call_function_value(
                     function,
@@ -186,7 +186,7 @@ fn frame_windows_min_size(
     let termcap = frame.borrow().tty_sized;
     if termcap && !horizontal {
         let wants_modeline =
-            super::super::frames::frame_parameter_value(interp, frame, cached_symbol!("modeline"))
+            super::super::frames::frame_parameter_value(interp, frame, symbol_key!("modeline"))
                 .is_truthy();
         let min_height = frame_top_margin(frame) + i64::from(wants_modeline) + 2;
         return Ok(size.max(min_height));

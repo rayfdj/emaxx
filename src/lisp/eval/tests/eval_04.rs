@@ -5781,7 +5781,7 @@ fn standard_obarray_intern_soft_stays_indexed_at_scale() {
         interp.intern_symbol_name(&format!("emaxx-indexed-obarray-{index}"));
     }
     let obarray = interp
-        .symbol_value_key(cached_symbol!("obarray"))
+        .symbol_value_key(symbol_key!("obarray"))
         .expect("standard obarray");
     let started = std::time::Instant::now();
     for _ in 0..25 {

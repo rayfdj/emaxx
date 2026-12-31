@@ -527,7 +527,7 @@ impl<'a, 'c> Rows<'a, 'c> {
                 crate::lisp::primitives::string_property_at(
                     &value,
                     character,
-                    crate::lisp::cached_symbol!("cursor"),
+                    crate::lisp::symbol_key!("cursor"),
                 )
                 .is_some_and(|cursor| cursor.is_truthy())
             })
@@ -982,13 +982,13 @@ impl Planner<'_, '_, '_> {
         !self
             .rows
             .buffer
-            .text_property_at(start, crate::lisp::cached_symbol!("display"))
+            .text_property_at(start, crate::lisp::symbol_key!("display"))
             .is_some_and(|spec| {
                 crate::lisp::primitives::string_text(&spec).is_ok()
                     || super::margin_display_spec(&spec).is_some()
                     || spec.cons_values().is_some_and(|(head, _)| {
-                        head.is_key(crate::lisp::cached_symbol!("space"))
-                            || head.is_key(crate::lisp::cached_symbol!("image"))
+                        head.is_key(crate::lisp::symbol_key!("space"))
+                            || head.is_key(crate::lisp::symbol_key!("image"))
                     })
             })
     }

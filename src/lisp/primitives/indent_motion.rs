@@ -58,7 +58,7 @@ fn glyph_code_char(entry: &Value) -> i64 {
 fn display_table_of(value: Value) -> Option<CharTableRef> {
     match value.kind() {
         Kind::CharTable(table)
-            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
+            if table.has_purpose(symbol_key!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }
@@ -82,7 +82,7 @@ fn window_display_table(interp: &Interpreter, win: MotionWindow) -> Option<CharT
         .and_then(display_table_of)
         .or_else(|| {
             interp
-                .symbol_value_key(slot_key!("standard-display-table"))
+                .symbol_value_key(cached_symbol!("standard-display-table"))
                 .and_then(display_table_of)
         })
 }
@@ -99,7 +99,7 @@ fn display_vector(interp: &Interpreter, dp: Option<CharTableRef>, c: i64) -> Opt
 /// BVAR (current_buffer, selective_display) as compute_motion reads it:
 /// a fixnum's value, -1 for another non-nil value, else 0.
 fn selective_display(interp: &Interpreter) -> i64 {
-    match interp.symbol_value_key(slot_key!("selective-display")) {
+    match interp.symbol_value_key(cached_symbol!("selective-display")) {
         Some(value) => match value.kind() {
             Kind::Integer(n) => n,
             Kind::Nil => 0,
@@ -140,7 +140,7 @@ fn text_prop_window(interp: &Interpreter, win: MotionWindow) -> Option<WindowRef
 
 /// TEXT_PROP_MEANS_INVISIBLE of the `invisible' property at POS.
 fn invisible_at(interp: &Interpreter, pos: usize, window: Option<WindowRef>) -> u8 {
-    let prop = char_property(interp, pos, cached_symbol!("invisible"), window);
+    let prop = char_property(interp, pos, symbol_key!("invisible"), window);
     super::invisibility_level(interp, &prop)
 }
 
@@ -173,7 +173,7 @@ fn skip_invisible(
             interp,
             &[
                 position,
-                Value::Symbol(cached_symbol!("invisible").symbol()),
+                Value::Symbol(symbol_key!("invisible").symbol()),
                 Value::Nil,
                 Value::Integer(limit as i64),
             ],
@@ -215,21 +215,21 @@ fn overlay_strings_width(interp: &Interpreter, pos: usize, win: MotionWindow) ->
                     .flatten()
                     .unwrap_or(Value::Nil)
             };
-            let window = get(cached_symbol!("window"));
+            let window = get(symbol_key!("window"));
             if WindowRef::from_value(&window).is_some_and(|window| window != win.window) {
                 continue;
             }
-            let before = get(cached_symbol!("before-string"));
+            let before = get(symbol_key!("before-string"));
             if start == pos && before.is_string() {
                 strings.push(before);
                 if start == end {
-                    let after = get(cached_symbol!("after-string"));
+                    let after = get(symbol_key!("after-string"));
                     if after.is_string() {
                         strings.push(after);
                     }
                 }
             } else if end == pos {
-                let after = get(cached_symbol!("after-string"));
+                let after = get(symbol_key!("after-string"));
                 if after.is_string() {
                     strings.push(after);
                 }
@@ -312,12 +312,12 @@ pub(crate) fn compute_motion(
     let mut vpos = fromvpos;
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(slot_key!("tab-width"))
+        .symbol_value_key(cached_symbol!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8);
     let ctl_arrow = interp
-        .symbol_value_key(slot_key!("ctl-arrow"))
+        .symbol_value_key(cached_symbol!("ctl-arrow"))
         .is_some_and(|value| !value.is_nil());
     let dp = window_display_table(interp, win);
     let selective = selective_display(interp);
@@ -330,10 +330,10 @@ pub(crate) fn compute_motion(
         0
     };
     let truncate_lines = interp
-        .symbol_value_key(slot_key!("truncate-lines"))
+        .symbol_value_key(cached_symbol!("truncate-lines"))
         .is_some_and(|value| !value.is_nil());
     let truncate_partial = interp
-        .symbol_value_key(slot_key!("truncate-partial-width-windows"))
+        .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
         .unwrap_or(Value::Nil);
     let multibyte = interp.current_buffer().multibyte();
     let zv = interp.current_buffer().zv();

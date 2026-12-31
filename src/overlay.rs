@@ -128,8 +128,7 @@ impl OverlayValue {
             aliases,
             ..crate::intervals::PropertyVariables::NONE
         };
-        let evaporate =
-            crate::lisp::cached_symbol!("evaporate").with(|symbol| Value::Symbol(*symbol));
+        let evaporate = crate::lisp::symbol_key!("evaporate").with(|symbol| Value::Symbol(*symbol));
         crate::intervals::lookup_char_property(self.plist(), evaporate, false, &mut variables)
             .is_ok_and(|value| value.is_truthy())
     }

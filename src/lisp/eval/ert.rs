@@ -9,7 +9,7 @@ fn unquote(value: &Value) -> Value {
         Kind::Cons(_) => {
             if let Ok(items) = value.to_vec()
                 && items.len() == 2
-                && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("quote")))
+                && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(symbol_key!("quote")))
             {
                 return items[1];
             }
@@ -209,7 +209,7 @@ impl Interpreter {
             // invoking the test body.  This is an ERT runner contract, not a
             // property to impose on every lexical closure invocation.
             let lexical_restore =
-                self.bind_special_key(cached_symbol!("lexical-binding"), Value::T, &mut env);
+                self.bind_special_key(symbol_key!("lexical-binding"), Value::T, &mut env);
             // GNU's `ert--run-test-internal' evaluates the body inside
             // `(catch 'ert--pass ...)'.  Register the catch while the body is
             // running so Lisp `ert-pass' reaches this runner boundary instead

@@ -74,12 +74,12 @@ pub(crate) fn digest_hex(bytes: &[u8]) -> String {
 /// as `md5' reads them without a coding system or NOERROR.
 /// fns.c:secure_hash's algorithms, chosen by EQ to their symbols.
 const SECURE_HASH_ALGORITHMS: [crate::lisp::types::symbols::SymbolKey; 6] = [
-    cached_symbol!("md5"),
-    cached_symbol!("sha1"),
-    cached_symbol!("sha224"),
-    cached_symbol!("sha256"),
-    cached_symbol!("sha384"),
-    cached_symbol!("sha512"),
+    symbol_key!("md5"),
+    symbol_key!("sha1"),
+    symbol_key!("sha224"),
+    symbol_key!("sha256"),
+    symbol_key!("sha384"),
+    symbol_key!("sha512"),
 ];
 
 pub(crate) fn secure_hash_value(
@@ -281,7 +281,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
     }
     if c > 0x7F {
         let width = interp
-            .symbol_value_key(slot_key!("char-width-table"))
+            .symbol_value_key(cached_symbol!("char-width-table"))
             .and_then(|table| match table.kind() {
                 Kind::CharTable(table) => interp.char_table_get(table, c),
                 _ => None,
@@ -298,7 +298,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
     if c == u32::from(b'\t') {
         // SANE_TAB_WIDTH.
         return interp
-            .symbol_value_key(slot_key!("tab-width"))
+            .symbol_value_key(cached_symbol!("tab-width"))
             .and_then(|width| width.integer_value())
             .filter(|width| (1..=1000).contains(width))
             .unwrap_or(8) as usize;
@@ -307,7 +307,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
         return 0;
     }
     if interp
-        .symbol_value_key(slot_key!("ctl-arrow"))
+        .symbol_value_key(cached_symbol!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy())
     {
         2
@@ -323,13 +323,13 @@ pub(crate) fn buffer_display_table(
     interp: &Interpreter,
 ) -> Option<crate::lisp::types::CharTableRef> {
     [
-        slot_key!("buffer-display-table"),
-        slot_key!("standard-display-table"),
+        cached_symbol!("buffer-display-table"),
+        cached_symbol!("standard-display-table"),
     ]
     .into_iter()
     .find_map(|key| match interp.symbol_value_key(key)?.kind() {
         Kind::CharTable(table)
-            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
+            if table.has_purpose(symbol_key!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }

@@ -57,7 +57,7 @@ impl crate::lisp::reader::ReadContext for LispReadContext<'_> {
         // has made the symbol plain (data.c set_internal).
         let obarray = self
             .interp
-            .forwarded_c_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(symbol_key!("obarray"))
             .unwrap_or(Value::Nil);
         crate::lisp::primitives::intern_read_symbol(self.interp, &obarray, name, multibyte)
     }
@@ -113,19 +113,19 @@ impl Interpreter {
 
     /// Vload_file_name as the reader reads `#$'.
     pub(crate) fn read_load_file_name(&self) -> Value {
-        self.symbol_value_key(cached_symbol!("load-file-name"))
+        self.symbol_value_key(symbol_key!("load-file-name"))
             .unwrap_or(Value::Nil)
     }
 
     /// Vread_circle as the reader tests it.
     pub(crate) fn read_circle(&self) -> bool {
-        self.symbol_value_key(slot_key!("read-circle"))
+        self.symbol_value_key(cached_symbol!("read-circle"))
             .is_some_and(|value| value.is_truthy())
     }
 
     /// load_force_doc_strings as the reader tests it.
     pub(crate) fn read_force_doc_strings(&self) -> bool {
-        self.symbol_value_key(cached_symbol!("load-force-doc-strings"))
+        self.symbol_value_key(symbol_key!("load-force-doc-strings"))
             .is_some_and(|value| value.is_truthy())
     }
 
@@ -234,7 +234,7 @@ impl Interpreter {
         // No cycle check here: data.c:defalias leaves it to Ffset, which
         // a `defalias-fset-function' (advice's) takes the store from.
         if self
-            .symbol_value_key(slot_key!("purify-flag"))
+            .symbol_value_key(cached_symbol!("purify-flag"))
             .is_some_and(|value| value.is_truthy())
             && !crate::lisp::primitives::is_keymap_value(self, &function)
         {
@@ -245,7 +245,7 @@ impl Interpreter {
         // (loaddefs.el's would fill the image's `load-history').
         let autoload = matches!(
             function.cons_values().map(|(head, _)| head.kind()),
-            Some(Kind::Symbol(head)) if head.is(cached_symbol!("autoload"))
+            Some(Kind::Symbol(head)) if head.is(symbol_key!("autoload"))
         );
         if !autoload || !self.will_dump() {
             self.record_symbol_definition_in_load_history("defun", &name);
@@ -271,7 +271,7 @@ impl Interpreter {
         if !docstring.is_nil() {
             self.put_symbol_property_on(
                 &name,
-                cached_symbol!("function-documentation").symbol(),
+                symbol_key!("function-documentation").symbol(),
                 docstring,
             );
         }
@@ -331,7 +331,7 @@ impl Interpreter {
         // macro expansion inside a dynamic lambda to misclassify every
         // ordinary argument and local as lexical.
         let count = self.specpdl_index();
-        cached_symbol!("lexical-binding").with(|symbol| {
+        symbol_key!("lexical-binding").with(|symbol| {
             self.specbind_symbol(symbol, if lexical { Value::T } else { Value::Nil }, env)
         })?;
         if !lexical {
@@ -347,7 +347,7 @@ impl Interpreter {
         // macroexp--dynvars value.  Preserve live public closure environments
         // when present; typed frames carry the same declarations otherwise.
         let mut dynvars = self
-            .symbol_value_key(cached_symbol!("macroexp--dynvars"))
+            .symbol_value_key(symbol_key!("macroexp--dynvars"))
             .unwrap_or(Value::Nil);
         let mut cursor = crate::lisp::types::current_environment_value(env);
         // eval_sub's loop has no cycle check and no QUIT: over a
@@ -367,7 +367,7 @@ impl Interpreter {
                 crate::lisp::primitives::run_pending_fatal_signal(self, env)?;
             }
         }
-        if let Err(error) = cached_symbol!("macroexp--dynvars")
+        if let Err(error) = symbol_key!("macroexp--dynvars")
             .with(|symbol| self.specbind_symbol(symbol, dynvars, env))
         {
             let _ = self.unbind_to_with_error(count, &error, env);
@@ -412,14 +412,14 @@ impl Interpreter {
             // GNU reads (macro . EXPANDER) from the current function cell.
             // Direct/native stores must be visible without notifying a
             // per-name cache. Resolve once, including symbol aliases.
-            if head.is_key(cached_symbol!("macro")) {
+            if head.is_key(symbol_key!("macro")) {
                 let expanded = self.with_macro_lexical_binding(caller, env, |interp, env| {
                     interp.call_expander(expander, symbol, args, env)
                 })?;
                 return Ok(Some(expanded));
             }
 
-            if attempted_autoload || !head.is_key(cached_symbol!("autoload")) {
+            if attempted_autoload || !head.is_key(symbol_key!("autoload")) {
                 return Ok(None);
             }
             if crate::lisp::primitives::autoload_parts(&function).is_none() {

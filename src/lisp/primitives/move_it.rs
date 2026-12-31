@@ -75,15 +75,15 @@ fn single_display_spec(spec: &Value) -> Option<DisplaySpec> {
     }
     let (head, tail) = spec.cons_values()?;
     if let Some((margin, _)) = head.cons_values()
-        && margin.is_key(cached_symbol!("margin"))
+        && margin.is_key(symbol_key!("margin"))
     {
         let value = tail.cons_values().map_or(Value::Nil, |(value, _)| value);
         return Some(string_spec(&value, false).unwrap_or(DisplaySpec::Other));
     }
     let head = head.symbol_cell()?;
-    if head.is(cached_symbol!("image")) || head.is(cached_symbol!("space")) {
+    if head.is(symbol_key!("image")) || head.is(symbol_key!("space")) {
         Some(DisplaySpec::Other)
-    } else if (head.is(cached_symbol!("left-fringe")) || head.is(cached_symbol!("right-fringe")))
+    } else if (head.is(symbol_key!("left-fringe")) || head.is(symbol_key!("right-fringe")))
         && tail.cons_values().is_some()
     {
         // A terminal has no fringes: POSITION has been advanced across
@@ -99,7 +99,7 @@ fn single_display_spec(spec: &Value) -> Option<DisplaySpec> {
 fn display_spec(value: Value) -> DisplaySpec {
     let mut spec = value;
     if let Some((head, tail)) = spec.cons_values()
-        && head.is_key(cached_symbol!("disable-eval"))
+        && head.is_key(symbol_key!("disable-eval"))
     {
         spec = tail.cons_values().map_or(Value::Nil, |(inner, _)| inner);
     }
@@ -110,20 +110,20 @@ fn display_spec(value: Value) -> DisplaySpec {
         !head.is_nil()
             && !head.symbol_cell().is_some_and(|head| {
                 [
-                    cached_symbol!("image"),
-                    cached_symbol!("slice"),
-                    cached_symbol!("space"),
-                    cached_symbol!("when"),
-                    cached_symbol!("raise"),
-                    cached_symbol!("left-fringe"),
-                    cached_symbol!("right-fringe"),
+                    symbol_key!("image"),
+                    symbol_key!("slice"),
+                    symbol_key!("space"),
+                    symbol_key!("when"),
+                    symbol_key!("raise"),
+                    symbol_key!("left-fringe"),
+                    symbol_key!("right-fringe"),
                 ]
                 .into_iter()
                 .any(|key| head.is(key))
             })
             && !head
                 .cons_values()
-                .is_some_and(|(margin, _)| margin.is_key(cached_symbol!("margin")))
+                .is_some_and(|(margin, _)| margin.is_key(symbol_key!("margin")))
     });
     let specs = if list_of_specs {
         let mut items = Vec::new();
@@ -166,7 +166,7 @@ fn display_value_at(buffer: &Buffer, pos: usize) -> Option<Value> {
         }
     }
     best.map(|(_, value)| value)
-        .or_else(|| buffer.text_property_at(pos, cached_symbol!("display")))
+        .or_else(|| buffer.text_property_at(pos, symbol_key!("display")))
 }
 
 /// display_prop_end: Fnext_single_char_property_change (POS, Qdisplay).

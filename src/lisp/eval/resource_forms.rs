@@ -162,7 +162,7 @@ impl Interpreter {
         let var = (var != crate::lisp::types::SymbolName::nil()).then_some(var);
         let bodyform = list_nth(args, 1);
         let handlers = list_cdr(&list_cdr(args));
-        let success = cached_symbol!(":success").with(|symbol| Value::Symbol(*symbol));
+        let success = symbol_key!(":success").with(|symbol| Value::Symbol(*symbol));
 
         // Each clause is nil or a list whose car is a symbol or a list of
         // them; the last `:success' clause is the one that runs, and each

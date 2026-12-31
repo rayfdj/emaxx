@@ -237,7 +237,7 @@ fn fontset_add(fontset: &Value, range: Option<(u32, u32)>, elt: Value, add: &Val
         }
         return;
     }
-    let append = add.is_key(cached_symbol!("append"));
+    let append = add.is_key(symbol_key!("append"));
     let merged = |old: Value| -> Value {
         if old.is_nil() {
             return new;
@@ -376,7 +376,7 @@ fn set_fontset_font_range(
 /// (map_char_table with accumulate_script_ranges, reversed).
 fn script_ranges(interp: &mut Interpreter, script: &Value) -> Result<Vec<(u32, u32)>, LispError> {
     let table = interp
-        .symbol_value_key(cached_symbol!("char-script-table"))
+        .symbol_value_key(symbol_key!("char-script-table"))
         .unwrap_or(Value::Nil);
     let Kind::CharTable(table) = table.kind() else {
         return Ok(Vec::new());
@@ -511,7 +511,7 @@ pub(crate) fn set_fontset_font(
         _ => None,
     } {
         let table = interp
-            .symbol_value_key(cached_symbol!("char-script-table"))
+            .symbol_value_key(symbol_key!("char-script-table"))
             .unwrap_or(Value::Nil);
         let script_list = super::call(
             interp,
@@ -520,7 +520,7 @@ pub(crate) fn set_fontset_font(
             env,
         )?;
         if !super::call(interp, "memq", &[characters, script_list], env)?.is_nil() {
-            if characters.is_key(cached_symbol!("latin")) {
+            if characters.is_key(symbol_key!("latin")) {
                 ascii_changed = true;
             }
             script_range_list = script_ranges(interp, &characters)?;
@@ -553,7 +553,7 @@ pub(crate) fn set_fontset_font(
             ));
         }
         let val = char_table(&fontset_obj).get(0);
-        if !val.is_nil() && add.is_key(cached_symbol!("append")) {
+        if !val.is_nil() && add.is_key(symbol_key!("append")) {
             // We are going to change just an additional font for ASCII.
             ascii_changed = false;
         }
@@ -622,7 +622,7 @@ pub(crate) fn new_fontset(
                 .symbol_value_symbol(&SymbolName::intern_str("fontset-alias-alist"))
                 .unwrap_or(Value::Nil);
             interp.set_global_binding_key(
-                slot_key!("fontset-alias-alist"),
+                cached_symbol!("fontset-alias-alist"),
                 Value::cons(Value::cons(name, short_name), aliases),
             );
             font::aset(

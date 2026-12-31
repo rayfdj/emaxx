@@ -287,15 +287,15 @@ impl Charset {
         let canonical = name;
         // charset.c's charset_ascii and the others: the C-defined charsets
         // syms_of_charset made under these symbols.
-        let builtin = if canonical.is(cached_symbol!("ascii")) {
+        let builtin = if canonical.is(symbol_key!("ascii")) {
             CharsetBuiltin::Ascii
-        } else if canonical.is(cached_symbol!("iso-8859-1")) {
+        } else if canonical.is(symbol_key!("iso-8859-1")) {
             CharsetBuiltin::Iso8859_1
-        } else if canonical.is(cached_symbol!("unicode")) {
+        } else if canonical.is(symbol_key!("unicode")) {
             CharsetBuiltin::Unicode
-        } else if canonical.is(cached_symbol!("emacs")) {
+        } else if canonical.is(symbol_key!("emacs")) {
             CharsetBuiltin::Emacs
-        } else if canonical.is(cached_symbol!("eight-bit")) {
+        } else if canonical.is(symbol_key!("eight-bit")) {
             CharsetBuiltin::EightBit
         } else {
             CharsetBuiltin::None
@@ -654,7 +654,7 @@ pub(crate) fn load_deunifier(interp: &Interpreter, name: &(impl CharsetRef + ?Si
         return;
     }
     let inhibited = interp
-        .symbol_value_key(slot_key!("inhibit-load-charset-map"))
+        .symbol_value_key(cached_symbol!("inhibit-load-charset-map"))
         .is_some_and(|value| !value.is_nil());
     if !inhibited {
         slots.set(ATTR_DEUNIFIER, Value::T);
@@ -676,7 +676,7 @@ pub(crate) fn charset_info<'a>(
 /// `charset-map-path', with the suffix .map or .TXT.
 pub(crate) fn charset_map_file(interp: &Interpreter, name: &str) -> Option<PathBuf> {
     let directories: Vec<PathBuf> = interp
-        .symbol_value_key(slot_key!("charset-map-path"))
+        .symbol_value_key(cached_symbol!("charset-map-path"))
         .and_then(|path| path.to_vec().ok())
         .unwrap_or_default()
         .iter()
@@ -709,7 +709,7 @@ fn load_charset_map_file(
 ) -> Option<Vec<(u32, u32)>> {
     let path = charset_map_file(interp, name).or_else(|| {
         let data_directory = interp
-            .symbol_value_key(slot_key!("data-directory"))
+            .symbol_value_key(cached_symbol!("data-directory"))
             .and_then(|value| string_like(&value).map(|string| PathBuf::from(string.text)))
             .or_else(|| compat_data_directory().map(PathBuf::from))?;
         Some(data_directory.join("charsets").join(format!("{name}.map")))

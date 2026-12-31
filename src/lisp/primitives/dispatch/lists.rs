@@ -59,13 +59,13 @@ fn execute_kbd_macro(
     }
     let loop_function = args.get(2).cloned().unwrap_or(Value::Nil);
     let previous_macro = interp
-        .symbol_value_key(slot_key!("executing-kbd-macro"))
+        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
         .unwrap_or(Value::Nil);
     let previous_index = interp
-        .symbol_value_key(slot_key!("executing-kbd-macro-index"))
+        .symbol_value_key(cached_symbol!("executing-kbd-macro-index"))
         .unwrap_or(Value::Nil);
     let previous_real_this_command = interp
-        .symbol_value_key(cached_symbol!("real-this-command"))
+        .symbol_value_key(symbol_key!("real-this-command"))
         .unwrap_or(Value::Nil);
     // macros.c:Fexecute_kbd_macro saves the public state in two ordinary
     // conses, the argument of its record_unwind_protect (pop_kbd_macro),
@@ -81,10 +81,13 @@ fn execute_kbd_macro(
         let mut result = Ok(());
         let mut success_count = 0;
         loop {
-            interp.set_symbol_value_key(slot_key!("executing-kbd-macro"), roots[0]);
+            interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), roots[0]);
             interp.executing_kbd_macro = true;
-            interp.set_symbol_value_key(slot_key!("executing-kbd-macro-index"), Value::Integer(0));
-            interp.set_symbol_value_key(slot_key!("prefix-arg"), Value::Nil);
+            interp.set_symbol_value_key(
+                cached_symbol!("executing-kbd-macro-index"),
+                Value::Integer(0),
+            );
+            interp.set_symbol_value_key(cached_symbol!("prefix-arg"), Value::Nil);
 
             if !roots[1].is_nil() {
                 match call_function_value(interp, &roots[1], &[], env) {
@@ -122,7 +125,7 @@ fn execute_kbd_macro(
                 }
             }
             let still_executing = interp
-                .symbol_value_key(slot_key!("executing-kbd-macro"))
+                .symbol_value_key(cached_symbol!("executing-kbd-macro"))
                 .is_some_and(|value| value.is_string() || is_vector_value(&value));
             if !still_executing {
                 break;
@@ -151,15 +154,12 @@ pub(crate) fn pop_kbd_macro(
     let (previous_macro, tail) = info.cons_values().expect("saved macro pair");
     let (previous_index, previous_real_this_command) =
         tail.cons_values().expect("saved macro index and command");
-    interp.set_symbol_value_key(slot_key!("executing-kbd-macro"), previous_macro);
-    interp.set_symbol_value_key(slot_key!("executing-kbd-macro-index"), previous_index);
-    interp.set_symbol_value_key(
-        cached_symbol!("real-this-command"),
-        previous_real_this_command,
-    );
+    interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), previous_macro);
+    interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro-index"), previous_index);
+    interp.set_symbol_value_key(symbol_key!("real-this-command"), previous_real_this_command);
     run_hook(
         interp,
-        &cached_symbol!("kbd-macro-termination-hook").symbol(),
+        &symbol_key!("kbd-macro-termination-hook").symbol(),
         env,
     )
 }
@@ -169,7 +169,7 @@ pub(crate) fn next_kbd_macro_event(
     env: &mut Env,
 ) -> Result<Option<Value>, LispError> {
     let array = interp
-        .symbol_value_key(slot_key!("executing-kbd-macro"))
+        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
         .unwrap_or(Value::Nil);
     // macros.c:at_end_of_macro_p treats t as an explicit stop. There is
     // no private event queue or cursor to keep consuming after this store.
@@ -177,7 +177,7 @@ pub(crate) fn next_kbd_macro_event(
         return Ok(None);
     }
     let index = interp
-        .symbol_value_key(slot_key!("executing-kbd-macro-index"))
+        .symbol_value_key(cached_symbol!("executing-kbd-macro-index"))
         .unwrap_or(Value::Integer(0))
         .as_integer()?;
     if index >= sequence_length_value(&array)? {
@@ -187,7 +187,7 @@ pub(crate) fn next_kbd_macro_event(
     // replacement and Lisp assignments to the index are visible directly.
     let frame = Value::symbol("macro");
     interp.keyboard_input.internal_last_event_frame = Some(frame);
-    interp.set_symbol_value_key(slot_key!("last-event-frame"), frame);
+    interp.set_symbol_value_key(cached_symbol!("last-event-frame"), frame);
     let mut event = super::call(interp, "aref", &[array, Value::Integer(index)], env)?;
     if array.is_string()
         && let Kind::Integer(code @ 0x80..=0xff) = event.kind()
@@ -195,7 +195,7 @@ pub(crate) fn next_kbd_macro_event(
         event = Value::Integer(KEY_DESCRIPTION_META_BIT | (code & 0x7f));
     }
     interp.set_symbol_value_key(
-        slot_key!("executing-kbd-macro-index"),
+        cached_symbol!("executing-kbd-macro-index"),
         Value::Integer(index + 1),
     );
     interp.keyboard_input.num_input_events += 1;
@@ -252,7 +252,7 @@ fn read_minibuf(
     // before the minibuffer is made current.
     let input_method = inherit_input_method.then(|| {
         interp
-            .symbol_value_key(cached_symbol!("current-input-method"))
+            .symbol_value_key(symbol_key!("current-input-method"))
             .unwrap_or(Value::Nil)
     });
     let minibuffer = crate::lisp::primitives::activate_minibuffer_with_history(
@@ -274,7 +274,7 @@ fn read_minibuf(
         }
         let allow_props = allow_props
             || interp
-                .symbol_value_key(slot_key!("minibuffer-allow-text-properties"))
+                .symbol_value_key(cached_symbol!("minibuffer-allow-text-properties"))
                 .is_some_and(|value| value.is_truthy());
         let contents = if allow_props {
             "minibuffer-contents"
@@ -296,7 +296,7 @@ fn read_minibuf(
         Value::Nil
     };
     let add = interp
-        .symbol_value_key(slot_key!("history-add-new-input"))
+        .symbol_value_key(cached_symbol!("history-add-new-input"))
         .is_some_and(|value| value.is_truthy());
     if add && !histstring.is_nil() {
         let roots = [val, histvar, histstring];
@@ -392,7 +392,7 @@ fn read_minibuffer_value_from_batch_stdin(
     prompt: &Value,
 ) -> Result<Value, LispError> {
     let hide_char = interp
-        .symbol_value_key(slot_key!("read-hide-char"))
+        .symbol_value_key(cached_symbol!("read-hide-char"))
         .and_then(|value| match value.kind() {
             Kind::Integer(code) if (0..=0x3F_FFFF).contains(&code) => Some(code as u8),
             _ => None,
@@ -508,7 +508,7 @@ fn read_char_after_help(interp: &mut Interpreter, env: &mut Env) -> Result<Value
     };
     crate::lisp::primitives::record_unrecorded_event(interp, &event);
     crate::lisp::primitives::add_read_event_to_command_keys(interp, event, env)?;
-    interp.set_symbol_value_key(slot_key!("last-input-event"), event);
+    interp.set_symbol_value_key(cached_symbol!("last-input-event"), event);
     if crate::lisp::primitives::help_form_applies(interp, event) {
         return crate::lisp::primitives::run_help_form(interp, env, &mut read_char_after_help);
     }
@@ -543,10 +543,10 @@ fn ascii_event_code(interp: &Interpreter, event: Value) -> Option<i64> {
         return Some(code);
     }
     let mask = interp
-        .get_property_of_symbol_value(event, cached_symbol!("event-symbol-element-mask"))
+        .get_property_of_symbol_value(event, symbol_key!("event-symbol-element-mask"))
         .filter(|mask| !mask.is_nil())?;
     let base = mask.car().ok()?;
-    let ascii = interp.get_property_of_symbol_value(base, cached_symbol!("ascii-character"))?;
+    let ascii = interp.get_property_of_symbol_value(base, symbol_key!("ascii-character"))?;
     let modifiers = mask.cdr().ok()?.car().ok()?;
     Some(ascii.as_integer().ok()? | modifiers.as_integer().ok()?)
 }
@@ -798,7 +798,7 @@ define_dispatch!(
                 mapped.reserve(length);
                 let identity = function
                     .symbol_cell()
-                    .is_some_and(|symbol| cached_symbol!("identity").with(|key| symbol == *key));
+                    .is_some_and(|symbol| symbol_key!("identity").with(|key| symbol == *key));
                 match sequence.kind() {
                     // The fast path when no function call is necessary.
                     Kind::Cons(_) if identity => {
@@ -1056,7 +1056,7 @@ define_dispatch!(
             "start-kbd-macro" => {
                 need_arg_range(name, args, 1, 2)?;
                 if interp
-                    .symbol_value_key(slot_key!("defining-kbd-macro"))
+                    .symbol_value_key(cached_symbol!("defining-kbd-macro"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     return Err(LispError::Signal("Already defining kbd macro".into()));
@@ -1064,7 +1064,7 @@ define_dispatch!(
                 interp.update_mode_lines = 19;
                 if args[0].is_truthy() {
                     let previous = interp
-                        .symbol_value_key(slot_key!("last-kbd-macro"))
+                        .symbol_value_key(cached_symbol!("last-kbd-macro"))
                         .unwrap_or(Value::Nil);
                     interp.kbd_macro_definition = if let Some(string) = string_like(&previous) {
                         string
@@ -1097,13 +1097,13 @@ define_dispatch!(
                     &[Value::String(SharedText::from_host_str(status))],
                     env,
                 )?;
-                interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), Value::T);
+                interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::T);
                 Ok(Value::Nil)
             }
             "end-kbd-macro" => {
                 need_arg_range(name, args, 0, 2)?;
                 if interp
-                    .symbol_value_key(slot_key!("defining-kbd-macro"))
+                    .symbol_value_key(cached_symbol!("defining-kbd-macro"))
                     .is_none_or(|value| value.is_nil())
                 {
                     return Err(LispError::Signal("Not defining kbd macro".into()));
@@ -1115,7 +1115,7 @@ define_dispatch!(
                     .transpose()?
                     .unwrap_or(1);
                 // end_kbd_macro.
-                interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), Value::Nil);
+                interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::Nil);
                 interp.update_mode_lines = 20;
                 {
                     let state = &mut **interp;
@@ -1124,7 +1124,7 @@ define_dispatch!(
                         .truncate(state.kbd_macro_committed_len);
                 }
                 let last_macro = Value::vector(interp.kbd_macro_definition.iter().cloned());
-                interp.set_symbol_value_key(slot_key!("last-kbd-macro"), last_macro);
+                interp.set_symbol_value_key(cached_symbol!("last-kbd-macro"), last_macro);
                 super::call(
                     interp,
                     "message",
@@ -1152,17 +1152,17 @@ define_dispatch!(
             "call-last-kbd-macro" => {
                 need_arg_range(name, args, 0, 2)?;
                 let macro_value = interp
-                    .symbol_value_key(slot_key!("last-kbd-macro"))
+                    .symbol_value_key(cached_symbol!("last-kbd-macro"))
                     .unwrap_or(Value::Nil);
                 interp.set_symbol_value_key(
-                    slot_key!("this-command"),
+                    cached_symbol!("this-command"),
                     interp
-                        .symbol_value_key(slot_key!("last-command"))
+                        .symbol_value_key(cached_symbol!("last-command"))
                         .unwrap_or(Value::Nil),
                 );
-                interp.set_symbol_value_key(cached_symbol!("real-this-command"), macro_value);
+                interp.set_symbol_value_key(symbol_key!("real-this-command"), macro_value);
                 if interp
-                    .symbol_value_key(slot_key!("defining-kbd-macro"))
+                    .symbol_value_key(cached_symbol!("defining-kbd-macro"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
@@ -1178,9 +1178,9 @@ define_dispatch!(
                 execute_args.extend_from_slice(args);
                 execute_kbd_macro(interp, &execute_args, env)?;
                 interp.set_symbol_value_key(
-                    slot_key!("this-command"),
+                    cached_symbol!("this-command"),
                     interp
-                        .symbol_value_key(slot_key!("last-command"))
+                        .symbol_value_key(cached_symbol!("last-command"))
                         .unwrap_or(Value::Nil),
                 );
                 Ok(Value::Nil)
@@ -1199,7 +1199,7 @@ define_dispatch!(
             "store-kbd-macro-event" => {
                 need_args(name, args, 1)?;
                 if interp
-                    .symbol_value_key(slot_key!("defining-kbd-macro"))
+                    .symbol_value_key(cached_symbol!("defining-kbd-macro"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     interp.kbd_macro_definition.push(args[0]);
@@ -1216,7 +1216,8 @@ define_dispatch!(
             }
             "internal--track-mouse" => {
                 need_args(name, args, 1)?;
-                let restore = interp.bind_special_key(slot_key!("track-mouse"), Value::T, env)?;
+                let restore =
+                    interp.bind_special_key(cached_symbol!("track-mouse"), Value::T, env)?;
                 let result = call_function_value(interp, &args[0], &[], env);
                 interp.restore_special_binding_carrying(restore, &result, env)?;
                 result
@@ -1227,7 +1228,7 @@ define_dispatch!(
                 let valid = matches!(
                     event.as_slice().iter().map(|v| v.kind()).collect::<Vec<_>>().as_slice(),
                     [Kind::Symbol(kind), Kind::Frame(frame), ..]
-                        if kind.is(cached_symbol!("focus-in")) && interp.frame_is_live(*frame)
+                        if kind.is(symbol_key!("focus-in")) && interp.frame_is_live(*frame)
                 );
                 if !valid {
                     return Err(LispError::Signal("invalid focus-in event".into()));
@@ -1290,7 +1291,7 @@ define_dispatch!(
                         *stuff_string,
                     ));
                 }
-                run_hook(interp, &cached_symbol!("suspend-hook").symbol(), env)?;
+                run_hook(interp, &symbol_key!("suspend-hook").symbol(), env)?;
                 // A terminal session's modes are reset and the job stopped
                 // (sys_suspend), STUFFSTRING and the input read ahead stuffed
                 // for the shell; the modes come back, also after an error.
@@ -1327,7 +1328,7 @@ define_dispatch!(
                         )?;
                     }
                 }
-                run_hook(interp, &cached_symbol!("suspend-resume-hook").symbol(), env)?;
+                run_hook(interp, &symbol_key!("suspend-resume-hook").symbol(), env)?;
                 Ok(Value::Nil)
             }
             "recursive-edit" => {
@@ -1376,10 +1377,10 @@ define_dispatch!(
                     }
                 };
                 let read_only = interp
-                    .symbol_value_key(cached_symbol!("buffer-read-only"))
+                    .symbol_value_key(symbol_key!("buffer-read-only"))
                     .is_some_and(|value| value.is_truthy());
                 let inhibited = interp
-                    .symbol_value_key(cached_symbol!("inhibit-read-only"))
+                    .symbol_value_key(symbol_key!("inhibit-read-only"))
                     .is_some_and(|value| value.is_truthy());
                 if read_only
                     && !inhibited
@@ -1578,7 +1579,7 @@ define_dispatch!(
                             interp, event, env,
                         )?;
                     }
-                    interp.set_symbol_value_key(slot_key!("last-input-event"), event);
+                    interp.set_symbol_value_key(cached_symbol!("last-input-event"), event);
                     // read_char's help character: `help-form' shown, the
                     // event read after it the read's.
                     let event = if crate::lisp::primitives::help_form_applies(interp, event) {
@@ -1607,7 +1608,7 @@ define_dispatch!(
                         }
                         None if name == "read-char" => {
                             interp.set_symbol_value_key(
-                                slot_key!("unread-command-events"),
+                                cached_symbol!("unread-command-events"),
                                 Value::list([event]),
                             );
                             return Err(LispError::Signal("Non-character input-event".into()));
@@ -1633,7 +1634,7 @@ define_dispatch!(
                         crate::lisp::primitives::keymap::get_keymap(interp, *map, true, false, env)?
                     }
                     _ => interp
-                        .symbol_value_key(slot_key!("minibuffer-local-map"))
+                        .symbol_value_key(cached_symbol!("minibuffer-local-map"))
                         .unwrap_or(Value::Nil),
                 };
                 // read_minibuf checks INITIAL, a string or (STRING .
@@ -1675,16 +1676,16 @@ define_dispatch!(
                 interp.specbind_symbol(&"minibuffer-default".into(), default, env)?;
                 interp.specbind_symbol(&"inhibit-read-only".into(), Value::Nil, env)?;
                 let completing_file_name = interp
-                    .symbol_value_key(cached_symbol!("minibuffer-completing-file-name"))
+                    .symbol_value_key(symbol_key!("minibuffer-completing-file-name"))
                     .unwrap_or(Value::Nil);
                 interp.specbind_symbol(
                     &"minibuffer-completing-file-name".into(),
                     completing_file_name,
                     env,
                 )?;
-                if completing_file_name.is_key(cached_symbol!("lambda")) {
+                if completing_file_name.is_key(symbol_key!("lambda")) {
                     interp.set_symbol_value_key(
-                        cached_symbol!("minibuffer-completing-file-name"),
+                        symbol_key!("minibuffer-completing-file-name"),
                         Value::Nil,
                     );
                 }
@@ -1696,10 +1697,10 @@ define_dispatch!(
                     // the recursive command loop, whose read_char consumes
                     // unread events first and then the macro.
                     let batch_stdin = interp
-                        .symbol_value_key(slot_key!("noninteractive"))
+                        .symbol_value_key(cached_symbol!("noninteractive"))
                         .is_some_and(|value| value.is_truthy())
                         && interp
-                            .symbol_value_key(slot_key!("executing-kbd-macro"))
+                            .symbol_value_key(cached_symbol!("executing-kbd-macro"))
                             .is_none_or(|value| value.is_nil());
                     if batch_stdin {
                         // read_minibuf_noninteractive returns before any
@@ -1770,7 +1771,7 @@ define_dispatch!(
                 let predicate = args.get(3).copied().unwrap_or(Value::Nil);
                 let count = interp.specpdl_index();
                 let ignore_case = interp
-                    .symbol_value_key(slot_key!("read-buffer-completion-ignore-case"))
+                    .symbol_value_key(cached_symbol!("read-buffer-completion-ignore-case"))
                     .is_some_and(|value| value.is_truthy());
                 interp.specbind_symbol(
                     &"completion-ignore-case".into(),
@@ -1780,7 +1781,7 @@ define_dispatch!(
                 let roots = [args[0], def, require_match, predicate];
                 let result = interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
                     let function = interp
-                        .symbol_value_key(slot_key!("read-buffer-function"))
+                        .symbol_value_key(cached_symbol!("read-buffer-function"))
                         .unwrap_or(Value::Nil);
                     if !function.is_nil() {
                         // Partial backward compatibility for older
@@ -1857,7 +1858,7 @@ define_dispatch!(
                     default
                 };
                 let obarray = interp
-                    .forwarded_c_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(symbol_key!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate = if name == "read-command" {
                     Value::Symbol("commandp".into())

@@ -80,7 +80,7 @@ impl Interpreter {
 
     /// Vface_new_frame_defaults, while it holds a hash table.
     fn face_new_frame_defaults(&self) -> Option<HashTableRef> {
-        let table = slot_key!("face--new-frame-defaults")
+        let table = cached_symbol!("face--new-frame-defaults")
             .with(|symbol| self.global_binding_value_symbol(symbol))?;
         match table.kind() {
             Kind::HashTable(table) => Some(table),
@@ -153,7 +153,7 @@ impl Interpreter {
                 if let Kind::Symbol(name) = face.kind() {
                     self.put_symbol_property_on(
                         &name,
-                        cached_symbol!("face").symbol(),
+                        symbol_key!("face").symbol(),
                         Value::Integer(id),
                     );
                 }
@@ -259,7 +259,7 @@ impl Interpreter {
 
 /// Every attribute of the lface vector LFACE back to `unspecified'.
 fn reset_lisp_face_vector(lface: &Value) -> Result<(), LispError> {
-    let unspecified = Value::Symbol(cached_symbol!("unspecified").symbol());
+    let unspecified = Value::Symbol(symbol_key!("unspecified").symbol());
     for slot in 1..LFACE_VECTOR_SIZE {
         aset_vector_value(lface, slot, unspecified)?;
     }

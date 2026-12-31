@@ -76,7 +76,7 @@ pub(super) fn initial_syntax_table(codes: Value) -> CharTableRef {
     };
     let code = |index| codes.get(index).expect("syntax code");
     let table = CharTableRef::new(
-        Value::Symbol(cached_symbol!("syntax-table").symbol()),
+        Value::Symbol(symbol_key!("syntax-table").symbol()),
         code(0),
         0,
     );

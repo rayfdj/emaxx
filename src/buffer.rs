@@ -1367,33 +1367,33 @@ impl std::error::Error for BufferError {}
 /// change how text is laid out.
 pub(crate) fn layout_neutral_property(name: Value) -> bool {
     use crate::lisp::types::symbols::{SlotKey, SymbolKey};
-    use crate::lisp::{cached_symbol, slot_key};
+    use crate::lisp::{cached_symbol, symbol_key};
     // Those GNU has DEFSYMs for; `NEUTRAL_LISP' has the three it has
     // none for.
     const NEUTRAL: [SymbolKey; 18] = [
-        cached_symbol!("fontified"),
-        cached_symbol!("face"),
-        cached_symbol!("font-lock-face"),
-        cached_symbol!("syntax-table"),
-        cached_symbol!("mouse-face"),
-        cached_symbol!("help-echo"),
-        cached_symbol!("pointer"),
-        cached_symbol!("keymap"),
-        cached_symbol!("local-map"),
-        cached_symbol!("rear-nonsticky"),
-        cached_symbol!("front-sticky"),
-        cached_symbol!("read-only"),
-        cached_symbol!("field"),
-        cached_symbol!("point-entered"),
-        cached_symbol!("point-left"),
-        cached_symbol!("modification-hooks"),
-        cached_symbol!("insert-in-front-hooks"),
-        cached_symbol!("insert-behind-hooks"),
+        symbol_key!("fontified"),
+        symbol_key!("face"),
+        symbol_key!("font-lock-face"),
+        symbol_key!("syntax-table"),
+        symbol_key!("mouse-face"),
+        symbol_key!("help-echo"),
+        symbol_key!("pointer"),
+        symbol_key!("keymap"),
+        symbol_key!("local-map"),
+        symbol_key!("rear-nonsticky"),
+        symbol_key!("front-sticky"),
+        symbol_key!("read-only"),
+        symbol_key!("field"),
+        symbol_key!("point-entered"),
+        symbol_key!("point-left"),
+        symbol_key!("modification-hooks"),
+        symbol_key!("insert-in-front-hooks"),
+        symbol_key!("insert-behind-hooks"),
     ];
     const NEUTRAL_LISP: [SlotKey; 3] = [
-        slot_key!("font-lock-multiline"),
-        slot_key!("jit-lock-defer-multiline"),
-        slot_key!("syntax-multiline"),
+        cached_symbol!("font-lock-multiline"),
+        cached_symbol!("jit-lock-defer-multiline"),
+        cached_symbol!("syntax-multiline"),
     ];
     // EQ to each: the bare symbol, a symbol with position's while
     // `symbols-with-pos-enabled' is set, compared with the keys' slots.

@@ -31,7 +31,7 @@ pub(crate) fn dump_emacs_portable(
 ) -> Result<Value, LispError> {
     // eassert (initialized): a primitive only runs in an initialized image.
     if !interp
-        .symbol_value_key(slot_key!("noninteractive"))
+        .symbol_value_key(cached_symbol!("noninteractive"))
         .is_some_and(|value| value.is_truthy())
     {
         return Err(LispError::Signal(
@@ -57,7 +57,7 @@ pub(crate) fn dump_emacs_portable(
     // intern_c_string interns in Vobarray, check_obarray'd: under a private
     // obarray the symbol is that obarray's, void unless defined there.
     let obarray = interp
-        .forwarded_c_value_key(cached_symbol!("obarray"))
+        .forwarded_c_value_key(symbol_key!("obarray"))
         .unwrap_or(Value::Nil);
     let obarray = super::completion::coerce_legacy_vector_obarray(&obarray)?;
     if !super::completion::is_obarray_like_value(&obarray) {
@@ -140,10 +140,10 @@ impl DumpContextVariables {
     }
 
     fn leave(self, interp: &mut Interpreter) {
-        interp.set_global_binding_key(slot_key!("purify-flag"), self.old_purify_flag);
-        interp.set_global_binding_key(cached_symbol!("post-gc-hook"), self.old_post_gc_hook);
+        interp.set_global_binding_key(cached_symbol!("purify-flag"), self.old_purify_flag);
+        interp.set_global_binding_key(symbol_key!("post-gc-hook"), self.old_post_gc_hook);
         interp.set_global_binding_key(
-            slot_key!("process-environment"),
+            cached_symbol!("process-environment"),
             self.old_process_environment,
         );
     }

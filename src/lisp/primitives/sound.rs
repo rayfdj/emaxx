@@ -100,10 +100,10 @@ fn parse_sound(sound: Value) -> Result<Option<SoundAttributes>, LispError> {
     let get =
         |key: crate::lisp::types::symbols::SymbolKey| super::strings::lisp_plist_get(plist, key);
     let (file, data, device, volume) = (
-        get(cached_symbol!(":file")),
-        get(cached_symbol!(":data")),
-        get(cached_symbol!(":device")),
-        get(cached_symbol!(":volume")),
+        get(symbol_key!(":file")),
+        get(symbol_key!(":data")),
+        get(symbol_key!(":device")),
+        get(symbol_key!(":volume")),
     );
     if !file.is_string() && !data.is_string() {
         return Ok(None);
@@ -836,7 +836,7 @@ pub(crate) fn play_sound_internal(
     };
     let (mut source, header) = if attrs.file.is_string() {
         let data_directory = interp
-            .symbol_value_key(slot_key!("data-directory"))
+            .symbol_value_key(cached_symbol!("data-directory"))
             .unwrap_or(Value::Nil);
         let path = Value::list([data_directory]);
         let mut file = super::loading::openp_file(interp, &attrs.file, &path, env)?
