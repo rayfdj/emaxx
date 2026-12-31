@@ -23956,3 +23956,62 @@ fn setq_of_a_lexically_bound_nil_or_t_sets_its_binding_as_fsetq_does() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn the_names_the_key_list_alone_interned_stay_interned() {
+    // Round 481 counted 32 names in the editor's list of symbol keys
+    // (types/symbols.rs) that no code reads through a key: the list
+    // interned each at every start and nothing else named it there.
+    // GNU's `-Q' obarray holds all 32 (15 are DEFSYMs, 5 DEFUNs, the
+    // rest C variables and names of the dumped Lisp), so `intern-soft'
+    // finds each: a name that only the list interned would be lost with
+    // its entry.  The names are strings here, so the reader of this
+    // program interns none of them.
+    const NAMES: [&str; 32] = [
+        "add-to-history",
+        "background-mode",
+        "backtrace-on-error-noninteractive",
+        "byte-optimizer",
+        "command-execute",
+        "completing-read-default",
+        "completion-try-completion",
+        "configuration",
+        "display-type",
+        "exit-minibuffer",
+        "format-message",
+        "help--append-keystrokes-help",
+        "hide",
+        "history-length",
+        "internal-echo-keystrokes-prefix",
+        "minibuffer--require-match",
+        "minibuffer-completion-predicate",
+        "minibuffer-completion-table",
+        "minibuffer-default",
+        "minibuffer-local-completion-map",
+        "minibuffer-local-must-match-map",
+        "prefix-command-update",
+        "record",
+        "run-hooks",
+        "set-message-function",
+        "suppress-keymap",
+        "text-read-only",
+        "this-command-keys-vector",
+        "timer-idle-list",
+        "tty-color-alist",
+        "undo-auto--add-boundary",
+        "window-restore-killed-buffer-windows",
+    ];
+    let corpus = Corpus::new();
+    let names = NAMES.map(|name| format!("{name:?}")).join(" ");
+    let program = corpus.write(
+        "key-list-names.el",
+        &format!(
+            "(dolist (name '({names}))\n  (prin1 (list name (intern-soft name)))\n  (terpri))\n"
+        ),
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+    // GNU's answer: each name with the symbol of that name.
+    let found = NAMES.map(|name| format!("({name:?} {name})\n")).concat();
+    assert_eq!(actual.0, found);
+}
