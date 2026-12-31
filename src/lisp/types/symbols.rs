@@ -1289,6 +1289,50 @@ fn position_in_cold<K: Key>(keys: &[K], symbol: &SymbolName) -> Option<usize> {
     keys.iter().position(|key| key.with(|key| key == symbol))
 }
 
+/// Whether SYMBOL is the symbol of one of a list of keys of both kinds,
+/// written BEFORE, SLOTS, AFTER in the list's order (the DEFSYM keys on
+/// either side of the slot keys): `Key::position_in' over the three
+/// arrays as over one.  The table's slots are read once for all, and
+/// where none is SYMBOL they are asked once whether each is held.
+#[inline(always)]
+pub(crate) fn is_among<const A: usize, const M: usize, const B: usize>(
+    before: &[SymbolKey; A],
+    slots: &[SlotKey; M],
+    after: &[SymbolKey; B],
+    symbol: &SymbolName,
+) -> bool {
+    let held = ACTIVE_KEYS.get();
+    // SAFETY: as in `Key::with'.
+    if let Some(held) = unsafe { held.as_ref() } {
+        let is = |cell: &Cell<Option<SymbolName>>| cell.get() == Some(*symbol);
+        if before.iter().any(|key| is(key.slot(held)))
+            || slots.iter().any(|key| is(key.slot(held)))
+            || after.iter().any(|key| is(key.slot(held)))
+        {
+            return true;
+        }
+        if each_held(before, slots, after, held) {
+            return false;
+        }
+    }
+    position_in_cold(before, symbol).is_some()
+        || position_in_cold(slots, symbol).is_some()
+        || position_in_cold(after, symbol).is_some()
+}
+
+/// Whether HELD holds the symbol of each key of the three arrays.
+#[inline(never)]
+fn each_held<const A: usize, const M: usize, const B: usize>(
+    before: &[SymbolKey; A],
+    slots: &[SlotKey; M],
+    after: &[SymbolKey; B],
+    held: &KeySlots,
+) -> bool {
+    before.iter().all(|key| key.slot(held).get().is_some())
+        && slots.iter().all(|key| key.slot(held).get().is_some())
+        && after.iter().all(|key| key.slot(held).get().is_some())
+}
+
 impl Key for SymbolKey {
     #[inline]
     fn slot(self, slots: &KeySlots) -> &Cell<Option<SymbolName>> {

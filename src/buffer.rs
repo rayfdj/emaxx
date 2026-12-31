@@ -1368,12 +1368,19 @@ impl std::error::Error for BufferError {}
 pub(crate) fn layout_neutral_property(name: Value) -> bool {
     use crate::lisp::types::symbols::{SlotKey, SymbolKey};
     use crate::lisp::{cached_symbol, symbol_key};
-    // Those GNU has DEFSYMs for; `NEUTRAL_LISP' has the three it has
-    // none for.
-    const NEUTRAL: [SymbolKey; 18] = [
+    // GNU has DEFSYMs for eighteen of the names and none for the three
+    // multiline ones, which stand after the first three.
+    const NEUTRAL_FIRST: [SymbolKey; 3] = [
         symbol_key!("fontified"),
         symbol_key!("face"),
         symbol_key!("font-lock-face"),
+    ];
+    const NEUTRAL_LISP: [SlotKey; 3] = [
+        cached_symbol!("font-lock-multiline"),
+        cached_symbol!("jit-lock-defer-multiline"),
+        cached_symbol!("syntax-multiline"),
+    ];
+    const NEUTRAL_REST: [SymbolKey; 15] = [
         symbol_key!("syntax-table"),
         symbol_key!("mouse-face"),
         symbol_key!("help-echo"),
@@ -1390,18 +1397,12 @@ pub(crate) fn layout_neutral_property(name: Value) -> bool {
         symbol_key!("insert-in-front-hooks"),
         symbol_key!("insert-behind-hooks"),
     ];
-    const NEUTRAL_LISP: [SlotKey; 3] = [
-        cached_symbol!("font-lock-multiline"),
-        cached_symbol!("jit-lock-defer-multiline"),
-        cached_symbol!("syntax-multiline"),
-    ];
     // EQ to each: the bare symbol, a symbol with position's while
     // `symbols-with-pos-enabled' is set, compared with the keys' slots.
     let Some(symbol) = crate::lisp::types::eq_dispatch(name).symbol_cell() else {
         return false;
     };
-    SymbolKey::position_in(&NEUTRAL, &symbol).is_some()
-        || SlotKey::position_in(&NEUTRAL_LISP, &symbol).is_some()
+    crate::lisp::types::symbols::is_among(&NEUTRAL_FIRST, &NEUTRAL_LISP, &NEUTRAL_REST, &symbol)
         || cursor_sensor_functions(symbol)
 }
 
