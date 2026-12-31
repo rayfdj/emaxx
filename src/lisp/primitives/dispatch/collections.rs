@@ -218,7 +218,12 @@ fn delq(
 /// code's entry (`direct_native_delq') take it in line, the entry as
 /// native code's call through Fdelq's freloc slot reaches the whole of
 /// Fdelq with nothing between; without the attribute LLVM calls it from
-/// both.
+/// both.  The two signals Fdelq makes itself, circular_list's
+/// (FOR_EACH_TAIL's) and CHECK_LIST_END's wrong_type_argument, are
+/// marked as the paths not taken, which GNU's compiler knows of calls
+/// that do not return: without the marks LLVM lays the one return block
+/// of `delq' and of the entry after the error's block, and the answer
+/// reaches it by a jump over that block.
 #[inline(always)]
 pub(crate) fn delq_body(
     interp: &mut Interpreter,
@@ -242,10 +247,12 @@ pub(crate) fn delq_body(
         }
         tail = cell.cdr.get();
         if walk.cycled(tail, || interp.maybe_quit(env))? {
+            std::hint::cold_path();
             return Err(crate::lisp::types::circular_list(tail));
         }
     }
     if !tail.is_nil() {
+        std::hint::cold_path();
         return Err(wrong_type_argument("listp", list));
     }
     Ok(list)
