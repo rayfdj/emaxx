@@ -484,6 +484,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   each of their marks reads the image's bitset where GNU's lispsym
   symbols use the cell's own bit, so a collection costs about 0.58
   million instructions more.
+  Round 481: the design of R17a7 under option B, the DEFSYM symbols as
+  lispsym's entries, in stages B1 to B7 (the plan's "R17a7 under option
+  B"), decided for an editor's obarray alone holding lispsym's symbols
+  and one table a target; wip/r453's work comes in with B4 and B6.  B1
+  is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -29676,6 +29681,102 @@ setup_process_coding_systems's check now refuses). A 13-form
   walk of chains hashed by address, which round 479 did not touch and
   which stands in one of two states with where the heap lies.  Its
   native probes hold as recorded.
+- **Round 481: the design of the mirrors stage R17a7 under option B,
+  GNU's DEFSYM symbols as lispsym's entries (M2, A4.1 and A4.2; not
+  closed).**  **What**: round 453 built R17a7 as the plan stated it and
+  was held: with every key's symbol a mapped cell, each of its marks
+  read the dump's bitset, 14 instructions where GNU's lispsym entry is
+  marked by the cell's own bit, 0.64M instructions a collection more,
+  and the live total fell by the keys' bytes, so collections came
+  oftener.  Round 478 decided option B.  B is larger than a stage; this
+  round writes no runtime code and adds "R17a7 under option B (round
+  481's design)" to docs/plans/mirrors-registries.md (f1e82a76,
+  dcbe8e8b, ca8b4f8c, and 24e0e2bf after its review), with R17a8's item
+  rewritten to follow.  **The inventory**: KEY_NAMES has 1,130 keys,
+  per-editor slots read through a thread-local, at 2,813 literal sites;
+  GNU's lispsym has 1,735 entries (globals.h, which make-docfile writes
+  from the DEFSYM lines of the configured build's sources).  759 keys
+  are GNU's entries; 371 are not (339 are C variables GNU's C reads as
+  Vfoo, BVAR or KVAR and never by symbol, 5 DEFUN names, `mouse-1' to
+  `mouse-5', 22 names only GNU's Lisp uses); 976 entries are not keys,
+  of which Emaxx interns 930 from a manifest, GNU leaves 4 uninterned,
+  and 42 GNU interns and Emaxx does not.  One `-Q' collection marks the
+  759 46,375 times, the 371 3,098 times and the 976 11,610 times (a
+  scratch build's counter).  **The target**: lispsym is GNU's list
+  exactly, each index GNU's iQfoo, so `sxhash-eq' of a DEFSYM symbol,
+  the 42 names, a weak table's uninterned DEFSYM key and the count of
+  used symbols become GNU's; a key of the 759 is its index, a constant,
+  its cell `&lispsym[index]' as builtin_lisp_symbol's, where a read
+  costs 6 to 9 instructions through the slot today; the 371 stay
+  per-editor slots, filled at first use, their symbols mapped and marked
+  through the bitset as GNU marks the same dumped symbols; a reference
+  in the image is the word, with no relocation, and the cells are dumped
+  whole and copied in by one relocation (RELOC_EMACS_COPY_FROM_DUMP,
+  83,280 bytes); every entry is a root and is counted by sweep_symbols;
+  no symbol record is left.  **Decided by the landing side**: only an
+  editor's obarray holds lispsym's symbols (a process of one editor then
+  pays nothing GNU does not; an owner that is no editor's is an empty
+  obarray, as GNU's process is before init_obarray_once; the tests that
+  intern with no editor selected are converted with their assertions
+  kept); with several editors in one process the swap that exists
+  carries the whole cell but the mark bit, since `interned', `next' and
+  the name are an editor's own once 1,735 cells share chains (two copies
+  of 83,280 bytes a switch, in tests alone; one editor a process, GNU's,
+  is the runtime-ownership plan's and is where this leads).  One table a
+  target, each from GNU's own `make-docfile -g' over the configured
+  build's objects: on Linux the command reproduces the oracle's
+  globals.h byte for byte; the Darwin table, 1,661 entries from 86
+  objects, is made on this machine from the pinned source and the object
+  list of the Darwin oracle's recorded configuration, which is the list
+  of that rebuild's own src/Makefile kept in docs/handover.  **Evidence
+  limit**: the Darwin table is unconfirmed until the regeneration test
+  runs on a Mac that holds the Darwin oracle build.  17 keys are an
+  entry of one table alone (14 of inotify.c's, in code compiled for
+  Linux alone already; `tool-bar-style'; `frame-title-format' and
+  `icon-title-format' on Darwin): three sites take their macro arm by
+  `cfg', and no path tests a key's kind at run time.  **The stages**,
+  each landing green alone with its tests first: B1 the tables and the
+  keys split in two (about 300 lines and a mechanical commit of 882
+  sites); B2 only an editor holds lispsym's symbols, its contents the
+  whole cell (450); B3 the cells dumped whole and copied in (400); B4
+  the 1,735 entries with the collector's roots, sweep and count (400);
+  B5 a key is its index, the slots of the 759 deleted (300); B6 the 371
+  filled at first use and no symbol record, round 453's work on the
+  slots that are left (400); B7 the sites that intern an entry's name at
+  use read the key (mechanical, about 988 sites).  Of wip/r453: the five
+  tests are kept (in B4 and B6), 64f907bd is dropped but for `obarray''s
+  binding and two sites, 4c138ebc's deletions come in B6.  **Estimates**
+  (computed from this round's counts and the base's disassembly; no
+  build of B exists): startup about 2.4M instructions lower; one
+  collection about 57,000 lower where 4c138ebc was 639,725 higher; the
+  threshold a batch run settles at about 932,500 (the base 981,540,
+  4c138ebc 800,000); `lex-rec' and `dyn-rec' 210 a unit lower, `killall'
+  about 426, `replace-match' about 366, `callint' about 9,200.  **The
+  review** (one reviewer): GNU's lines, the inventory, the target, the
+  image, the collector, native code and the estimates pass (every cited
+  line read, ten of the bracketed answers run on GNU's binary, the
+  Darwin list derived a second way); the several editors and the stages
+  failed on three medium findings and nine low ones, none high:
+  `(symbols 48 1736 0)' could not be B4's row, the slot keys being heap
+  records until B6; `eq' and `wall' are interned by name before the
+  load, not read through a key, so B4 would give a process made for an
+  image a second symbol of each; B2 did not say what tells an editor's
+  owner from a bare one, who names nil and t in a process made for an
+  image until B3, or how another owner's obarray is walked.  The fix
+  pass took all twelve: the symbols row moves to B6 as the used count
+  alone (GNU answers 1737 for the row's form and the base 1135); `eq',
+  `eql', `equal' and `wall' read their keys in B4, with a test first
+  that a process made for an image holds no name of lispsym before its
+  load; an owner takes lispsym's cells only where its editor's
+  construction claims them or where it holds saved contents, which the
+  Option that exists says, with no state added; at B2 the load names and
+  files nil and t, a step B3 deletes; an owner's obarray is walked only
+  while its contents are installed.  The D4 plan's two sentences that
+  called `purify-flag' a DEFSYM are corrected (1a8fd326): it is a
+  DEFVAR_LISP's symbol, one of the 339, so R17a7 leaves `purecopy''s key
+  slot.  **Validation**: no source or test changed; the round audit
+  reports no hard finding (no changed line of source or test); the
+  plan's lines are within the file's width.  B1 is next.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34887,6 +34988,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 481), outside the round.**  One
+  line each, what the plan's stages B1 to B7 do not take (the plan's
+  part 12 lists the rest with the stage that fixes each): the selected
+  editor's obarray is marked twice a collection (its interpreter's
+  mark_roots and mark_scope_roots' ACTIVE); the forwarded form of the
+  339 C variables read through a key (768 sites; the mirrors plan's 2.1)
+  is owned by no stage of any plan, and A3.8 does not close without one;
+  GNU's `-Q' obarray holds 18,156 symbols and Emaxx's 17,833, 42 of the
+  323 being lispsym's, which B4 brings, and symbols-consed stays about
+  285 below GNU's once the entries are counted; after `-Q --batch' Emaxx
+  has 4 free symbol cells where GNU has none, its start making and
+  dropping four symbols; gcs-done after `-Q --batch' and one
+  `(garbage-collect)' is 2 in GNU and 1 in Emaxx; eval/coding.rs 253-254
+  and primitives/fontset.rs 510 intern "nil" and "t" by name where GNU's
+  C says Qnil and Qt; is_keyboard_variable (types/symbols.rs 2013) is
+  test-only, so three names are keys for a test's function alone; a
+  process whose image does not load constructs its `new' editor while
+  the one made for the image still lives (batch.rs 665-667).
 - **Found after the scope lock (round 480), outside the round.**  One
   line each: mark_memory's second try of a stack word, the word plus
   lispsym's address, walks the vector blocks (`maybe_values',
