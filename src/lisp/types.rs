@@ -2655,13 +2655,22 @@ impl Value {
     }
 
     /// BIGNUMP: PSEUDOVECTOR_TYPEP of PVEC_BIGNUM, by the tag and the
-    /// header alone.
+    /// header alone.  The tag is compared here and in `marker_ref', not
+    /// subtracted as `vectorlike_header' subtracts it: with the
+    /// difference in both, LLVM loads this type's and the marker's header
+    /// constants into stack slots at the head of `arith_driver', on the
+    /// path of fixnums that reads neither (native `/' of two fixnums 5
+    /// instructions dearer, 4 of them there).
     #[inline(always)]
     pub(crate) fn is_bignum(self) -> bool {
+        if self.0 & TAG_MASK != TAG_VECTORLIKE {
+            return false;
+        }
+        let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
-        self.vectorlike_header().is_some_and(|header| unsafe {
+        unsafe {
             crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Bignum)
-        })
+        }
     }
 
     /// SYMBOL_WITH_POS_P: PSEUDOVECTOR_TYPEP of PVEC_SYMBOL_WITH_POS, by
@@ -2850,10 +2859,14 @@ impl Value {
     }
 
     /// MARKERP: PSEUDOVECTOR_TYPEP of PVEC_MARKER, by the tag and the
-    /// header alone.
+    /// header alone, the tag compared as `is_bignum' compares it and for
+    /// its reason.
     #[inline(always)]
     pub(crate) fn marker_ref(self) -> Option<MarkerRef> {
-        let header = self.vectorlike_header()?;
+        if self.0 & TAG_MASK != TAG_VECTORLIKE {
+            return None;
+        }
+        let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
             crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Marker)
@@ -2910,11 +2923,14 @@ impl Value {
     }
 
     /// The header of the vectorlike object this word names (VECTORLIKEP,
-    /// by the tag alone), whose size word the caller reads.
+    /// by the tag alone), whose size word the caller reads: lisp.h's
+    /// TAGGEDP (x, Lisp_Vectorlike), the tag subtracted and the low bits
+    /// tested for zero, the difference XUNTAG's address, as `cons_ref'
+    /// has a cons's.
     #[inline(always)]
     pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
-        (self.0 & TAG_MASK == TAG_VECTORLIKE)
-            .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
+        let header = self.0.wrapping_sub(TAG_VECTORLIKE);
+        (header & TAG_MASK == 0).then(|| header as *mut crate::lisp::alloc::VectorHeader)
     }
 
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag
