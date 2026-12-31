@@ -114,7 +114,13 @@ them yet.  Round 478 wrote them as one step of
 `.github/workflows/compat-runner.yml` (commit `75e51ec3` holds it) and
 took it out again: that job has no tree of GNU's, which both controls
 need (below), and where the step goes is not decided.  Until it is,
-they are run by hand:
+they are run by hand, in the gate's environment but for the thread
+count:
+
+```bash
+export LANG=C LC_ALL=C
+export EMAXX_FIXTURE_IMAGE_DIR="$PWD/target/grouped-gate/fixture-images"
+```
 
 1. D43's control, the command of the plan's stage 3 (512 tests at round
    478: 54 of `lisp::types::`, 43 of `lisp::alloc::`, the 415 of
@@ -162,9 +168,10 @@ variable is `.cargo/config.toml`'s 2 or a caller's 1.
 Like the gate's groups, both controls boot GNU's Lisp from its built
 tree at `../emacs`: without it 373 of the first control's tests and 138
 of the second's failed (at `75e51ec3`, of 511 and 919).  The job of
-`compat-runner.yml` checks out Emaxx alone; of the workflows, the
-frozen run's job has the tree (its checkout of GNU, its cache and its
-build).
+`compat-runner.yml` checks out Emaxx alone.  The jobs of
+`frozen-run.yml`, `module-eglot.yml`, `openpgp-linux.yml` and
+`loader-timeout-diagnostic.yml` check GNU out beside it and build it or
+restore its build.
 
 Where each count stays, and why:
 
@@ -178,8 +185,10 @@ Where each count stays, and why:
 
 Four workers buy little: on a four-core machine the second control
 takes 53 to 59 s where the serial gate's lightweight group takes 62 s
-(the first takes 84 to 92 s), since the tests that run Lisp take the
-runtime in turn.
+(the first takes 84 to 92 s; the runs at `75e51ec3`), since the tests
+that run Lisp take the runtime in turn.  The one run of each at round
+478's last source, beside other work on the machine, took 54 s and
+124 s.
 
 ## 2. Smoke Integration Tests
 

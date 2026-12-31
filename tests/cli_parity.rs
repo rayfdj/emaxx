@@ -1252,11 +1252,12 @@ fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
     // grow_specpdl_allocation has xpalloc move the vector before it sets
     // specpdl and specpdl_ptr, and a SIGPROF in that gap has backtrace_top
     // (eval.c:178) read through the old specpdl_ptr (under gdb, inside
-    // realloc's mremap).  GNU 30.2 died of it in 12 of 600 runs here of
-    // the program without that first recursion (three of a segmentation
-    // fault, nine of "Memory exhausted") and in none of 600 with it.  The
-    // profile taken while the backtrace grows is the next test's, of
-    // Emaxx alone.
+    // realloc's mremap).  GNU 30.2 died in 12 of 600 runs here of the
+    // program without that first recursion: three of a segmentation
+    // fault, which under gdb is that race, and nine of "Memory
+    // exhausted", which gdb did not catch.  Neither happened in 600 runs
+    // with the first recursion.  The profile taken while the backtrace
+    // grows is the next test's, of Emaxx alone.
     let corpus = Corpus::new();
     let program = corpus.write(
         "profiler-growth.el",
@@ -1269,9 +1270,9 @@ fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
 fn a_cpu_profile_taken_while_the_backtrace_grows_files_its_frames() {
     // The program above with no recursion before the profiler starts: the
     // backtrace grows (eval.c's grow_specpdl_allocation) while samples
-    // are taken.  GNU 30.2 is not run, since it dies of its own race in
-    // one run of fifty (see above); where it lived, 588 runs of 600 here,
-    // it printed (t t t) and nothing else, with status 0.
+    // are taken.  GNU 30.2 is not run, since it dies in one run of fifty
+    // (see above); where it lived, 588 runs of 600 here, it printed
+    // (t t t) and nothing else, with status 0.
     let corpus = Corpus::new();
     let program = corpus.write("profiler-growing.el", &profiler_growth_program(""));
     let (out, err, status) = corpus.run(emaxx(), &["--batch", "-Q", "-l", &program]);

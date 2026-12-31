@@ -777,13 +777,14 @@ which says what stays and why.
     and found no use that breaks it; C5.3 is marked done with the round
     (`docs/milestones.md`).
 
-    The release's code is the base's but for the constructor's new name
-    and for the 575 functions that hold `SymbolName::intern_str` in
-    line: its closure's body now calls a function whose parameter is a
-    `&str`, so rustc captures the text by value where the generic
-    `From::from` made it capture the variable by address, and each site
-    passes the text in registers. What the probes read of it and the
-    trade taken are in HANDOVER's entry of round 478.
+    The release's code is the base's but for the two constructors' new
+    names and for the functions that hold `SymbolName::intern_str` in
+    line (575 in both releases, and one natively compiled subr at the
+    head alone): its closure's body now calls a function whose
+    parameter is a `&str`, so rustc captures the text by value where
+    the generic `From::from` made it capture the variable by address,
+    and each site passes the text in registers. What the probes read of
+    it and the trade taken are in HANDOVER's entry of round 478.
 
 ### Stage 9: unwinding and signals (A2.5's remaining half)
 
