@@ -4936,7 +4936,7 @@ unsafe fn plain_native_funcall<const SWITCH_IN_LINE: bool>(
         Some(name) => name.cell().function.get(),
         None => function,
     };
-    let header = callee.vectorlike_header()?;
+    let header = callee.untag_vectorlike()?;
     // SAFETY: a vectorlike word names an allocated vector, as in `kind's
     // vectorlike arm, and each arm is given the object as the type its
     // header was found to be: an allocated PVEC_SUBR is a native
@@ -5491,7 +5491,7 @@ fn apply_padded_count(active: &ActiveCall, function: Value, count: usize) -> Opt
         }
         None => function,
     };
-    let Some(header) = function.vectorlike_header() else {
+    let Some(header) = function.untag_vectorlike() else {
         return Some(count);
     };
     // SAFETY: a vectorlike word names an allocated vector, as in `kind's

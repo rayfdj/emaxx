@@ -2918,14 +2918,20 @@ impl Value {
             .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
     }
 
-    /// `vectorlike_header' as lisp.h writes it: TAGGEDP (x,
+    /// VECTORLIKEP and XUNTAG as lisp.h writes them: TAGGEDP (x,
     /// Lisp_Vectorlike), the tag subtracted and the low bits tested for
-    /// zero, the difference XUNTAG's address, as `cons_ref' has a cons's.
-    /// LLVM's code of it is GNU's `lea; test; jne', where the compare's
-    /// is `mov; and; cmp; jne'.  The readers that take it are named
-    /// below; with every reader of `vectorlike_header' on it,
-    /// re_match_2_internal, run_verified and arith_driver were dearer
-    /// on their probes (round 480).
+    /// zero, the difference the header's address, as `cons_ref' has a
+    /// cons's.  LLVM's code of it is GNU's `lea; test; jne', where
+    /// `vectorlike_header''s is `mov; and; cmp; jne' and an `add'.  Its
+    /// readers are WINDOWP (`WindowRef::from_value'), a window's BUFFERP
+    /// (`buffer_ref') and native code's Ffuncall and Fapply
+    /// (`plain_native_funcall', `apply_padded_count').  The others keep
+    /// `vectorlike_header' by round 480's builds: on this form
+    /// `is_bignum' and `marker_ref' cost arith_driver four instructions
+    /// a `/', and `symbol_with_pos_ref' costs run_verified one executed
+    /// pad an element of byte code's `mapcar' and native `mapcar' and
+    /// `maphash' an instruction an element; `ascii_slot' was not built
+    /// apart.
     #[inline(always)]
     pub(crate) fn untag_vectorlike(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE);
