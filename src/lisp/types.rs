@@ -2680,10 +2680,11 @@ impl Value {
     }
 
     /// BUFFERP, then XBUFFER: PSEUDOVECTOR_TYPEP of PVEC_BUFFER, by the
-    /// tag and the header alone.
+    /// tag and the header alone (`untag_vectorlike': WINDOW_LEAF_P's
+    /// test of a window's contents is its one reader).
     #[inline(always)]
     pub(crate) fn buffer_ref(self) -> Option<BufferRef> {
-        let header = self.vectorlike_header()?;
+        let header = self.untag_vectorlike()?;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
             crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Buffer)
@@ -2915,6 +2916,26 @@ impl Value {
     pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
         (self.0 & TAG_MASK == TAG_VECTORLIKE)
             .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
+    }
+
+    /// VECTORLIKEP and XUNTAG as lisp.h writes them: TAGGEDP (x,
+    /// Lisp_Vectorlike), the tag subtracted and the low bits tested for
+    /// zero, the difference the header's address, as `cons_ref' has a
+    /// cons's.  LLVM's code of it is GNU's `lea; test; jne', where
+    /// `vectorlike_header''s is `mov; and; cmp; jne' and an `add'.  Its
+    /// readers are WINDOWP (`WindowRef::from_value'), a window's BUFFERP
+    /// (`buffer_ref') and native code's Ffuncall and Fapply
+    /// (`plain_native_funcall', `apply_padded_count').  The others keep
+    /// `vectorlike_header' by round 480's builds: on this form
+    /// `is_bignum' and `marker_ref' cost arith_driver four instructions
+    /// a `/', and `symbol_with_pos_ref' costs run_verified one executed
+    /// pad an element of byte code's `mapcar' and native `mapcar' and
+    /// `maphash' an instruction an element; `ascii_slot' was not built
+    /// apart.
+    #[inline(always)]
+    pub(crate) fn untag_vectorlike(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
+        let header = self.0.wrapping_sub(TAG_VECTORLIKE);
+        (header & TAG_MASK == 0).then_some(header as *mut crate::lisp::alloc::VectorHeader)
     }
 
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag

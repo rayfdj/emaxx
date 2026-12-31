@@ -277,8 +277,9 @@ impl WindowRef {
     /// or deleted.
     #[inline]
     pub(crate) fn from_value(value: &Value) -> Option<WindowRef> {
-        // WINDOWP: PSEUDOVECTOR_TYPEP of PVEC_WINDOW, a test of one type.
-        let header = value.vectorlike_header()?;
+        // WINDOWP: PSEUDOVECTOR_TYPEP of PVEC_WINDOW, a test of one type,
+        // the tag as lisp.h's TAGGEDP tests it.
+        let header = value.untag_vectorlike()?;
         // SAFETY: a vectorlike value names an allocated vector, and a
         // PVEC_WINDOW's header is a window object's.
         unsafe {

@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 12 of 30 done
+### M2: structure and performance — 13 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -140,7 +140,7 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   its cells consed GNU's (68 and 67).  D3 is done; what an accessor
   still costs over GNU's (317.4 against 244.2) is the primitive's
   dispatch.  A3.5 is not closed.
-- **In progress: D4** (native code calling a primitive).  Round 374:
+- **Done: D4** (round 480; native code calling a primitive).  Round 374:
   the plan (docs/plans/d4-native-subrs.md) and its first two stages;
   sixteen type predicates of data.c are their own link-table entries,
   `bufferp' from native code 78.1 instructions an iteration of the
@@ -300,6 +300,24 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   has 38 of 43 probes within 5.7's bound and three over it by what their
   names cover, and lacks two things: `delq''s unshown `jmp' and
   `window-nil''s account, round 480's work.
+  Round 480: D4 is closed.  `delq''s exit `jmp' removed (176.1 to 175.2
+  against GNU's 151.0), `window-nil' accounted (141.2 to 137.1 against
+  121.0) and lisp.h's VECTORLIKEP at WINDOWP, a window's BUFFERP and
+  native Ffuncall and Fapply (`funcall' 340.1 to 337.1 against 316.0,
+  `maphash' 3,066.1 to 3,016.1); 38 of 43 native probes within the
+  bound, five over it by names, no unshown piece.  M2 is 13 of 30.
+  D4 is done: of the 43 native probes 38 are within the plan's bound,
+  GNU's count and 3 a call from native code into a subr, and five are
+  over it by deviations recorded by name, to the instruction (`delq'
+  19.5, `window-nil' 5.5, `quo' 3.5, `funcall' 1.4, `point' 0.5), with
+  no unshown piece on any probe's path.  Stages S20 to S23, S25 and S26
+  landed (rounds 471 to 474, 477 and 479) and S24 was decided a trade
+  and recorded by name (round 476); the closing takes it as decided, not
+  landed.  What stays is other items': A2.3's verified-program lookup
+  (15 in `funcall' and `apply'), A3.6's borrow test and key slot
+  (`point' +8, `purecopy' +10), A4.3's 1 of maybe_gc, and D44's Option
+  test, accepted and kept.  The record is docs/plans/d4-native-subrs.md,
+  5.10.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -29542,6 +29560,122 @@ setup_process_coding_systems's check now refuses). A 13-form
   closing work: `delq''s `jmp' shown or removed, `window-nil''s account
   against GNU's lines, and the plan's closing record.  M2 stands at 12
   of 30.
+- **Round 480: D4's closing work: `delq''s exit, `window-nil''s account,
+  lisp.h's VECTORLIKEP at four readers, and the closing record; D4 is
+  done (M2, D4).**  **GNU**: Fdelq's answer runs `mov; test; jne' into
+  its return, its two signals laid out of the path (fns.c 2102-2103);
+  TAGGEDP subtracts the tag and tests the low bits, and the difference
+  is XUNTAG's address (lisp.h 787-788).  **Before**: the native entry of
+  `delq' ended its answer with a `jmp' over the error's block to the one
+  return block (the plan's D7, unshown); `window-nil' was 9.5 over its
+  bound with no account in the plan; VECTORLIKEP compared the masked tag
+  and made the address apart, `mov; and; cmp; jne' and an `add' where
+  GNU's is `lea; test; jne'.  **The change**: Fdelq's two own signals,
+  circular_list's and CHECK_LIST_END's, are marked as the paths not
+  taken (`std::hint::cold_path' in `delq_body'), and LLVM lays the
+  return block in line; `Value::untag_vectorlike' is lisp.h's form, read
+  by WINDOWP (`WindowRef::from_value'), a window's BUFFERP
+  (`buffer_ref'), native Ffuncall (`plain_native_funcall') and native
+  Fapply (`apply_padded_count'); the plan's 5.10 is the closing record
+  and 5.1's "(8 elements)" reads ten.  **Built and not landed**: four
+  other forms of `delq''s exit (the wrong-type arm alone marked, 176.1;
+  the two `?' marked too, the landed code byte for byte; the entry's
+  zero made opaque, 176.1; the body out of line, 185.1); every reader of
+  the header on lisp.h's form (committed as a02843a6 and taken back by
+  eb70c7bf: `quo' 5.0 dearer in arith_driver, `mapcar-bc' 100.4 and
+  `string-match' 19.0); `symbol_with_pos_ref' on it (`assoc' 2.0 and
+  `symbol-name' and `plist' 1.0 cheaper, native `mapcar' and `maphash'
+  10 dearer each and `mapcar-bc' 104.6, one executed pad an element in
+  run_verified); `native_consp' written as TAGGEDP (LLVM's code is the
+  compare's in all but two functions and no probe moves).  The readers
+  that keep the compare are recorded by name in the plan with these
+  figures.  **Test** (cli_parity, compared with GNU): native `delq''s
+  two signals with a quit pending at the call, from native,
+  byte-compiled and interpreted callers (20 rows).  The base prints
+  GNU's rows: the test guards the change and shows no fault of the base.
+  **The review** (one reviewer): behaviour, the test, the diff and the
+  two accounts pass: the two accessors agree on every word (176,160,768
+  run), a battery of 423 lines of window and `delq' calls prints the
+  same on GNU, the base and the head, and of two faults put into
+  `delq_body' the error naming the tail fails three tests and the signal
+  made before a pending quit fails this test alone.  It found the
+  closing not to hold: the compare's form was still executed on
+  `funcall', a probe over its bound, and on eight more native probes, in
+  no recorded name; the plan called D44 an item that removes the
+  selected window's Option test where the milestones list it accepted
+  and kept; and S24 was decided, not landed.  The fix pass put native
+  Ffuncall and Fapply on lisp.h's form, built the other readers one by
+  one, and corrected the plan.  **Validation** of the round's source,
+  gate profile, one test thread a process, run as a user other than
+  root, on df0a17f1 (the commit after it changes this file and
+  docs/milestones.md alone): the grouped gate 3,921 passed, 0 failed, 2
+  ignored; cli 30, cli_parity 328, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 31 that
+  must fail to compile; the harness's own tests 59.  A first run of the
+  gate on the same commit was cut off eleven minutes in when the machine
+  restarted; this is the second, run whole.  cli_parity's 43 `native_'
+  tests pass on the gate profile at 18a58514, plain and under
+  EMAXX_GC_VERIFY=1 (the commit after it changes the plan alone).  The
+  round audit reports no hard finding, 148 changed lines with one test
+  added, the one above.  Clippy `-D warnings' and rustfmt clean.
+  **Cost** (callgrind, the minimal environment; every release built in
+  one tree and run under labels of one length; the base q479a, round
+  479's code; the head t480a, 18a58514's code, whose `.text' the clean
+  build of df0a17f1 has byte for byte): `delq' 176.1 to 175.2 a unit
+  (GNU 151.0), `window' 148.2 to 140.1 (144.0), `window-nil' 141.1 to
+  137.1 (121.0), `funcall' 340.1 to 337.1 (316.0), `funcall-native'
+  187.2 to 182.1 (207.0), `funcall-subr' 189.1 to 187.1 (209.0), `apply'
+  551.1 to 547.2 (545.0), `mapcar' 4,634.6 to 4,613.7 (5,777.7),
+  `maphash' 3,066.1 to 3,016.1 (3,188.0); the other 34 native probes
+  within 0.15.  probes.sh: its six native probes 3.0 to 20.9 cheaper,
+  callint 1,781.3 and callint-p 9.8 cheaper, the rest within 0.5 but
+  mapcar-bc, +3.0, and lex-rec, +6.8.  mapcar-bc by function is +3.4 and
+  +3.8 in the two environments, its largest mover a `HashMap<String,
+  i64, RandomState>' insert at +6.1 in one and -3.2 in the other, with
+  num_bigint's `rem' and the host allocator, functions that run once; no
+  function of the round's diff moves.  lex-rec is
+  `live_small_vector_holding' alone (+5.4 and +8.7), its code and its
+  309 calls the same: 243 of them are the stack scan's second try of a
+  word, the word plus lispsym's address, lispsym stands 0x440 lower in
+  the head, and the walk from the block's start passes 16.4 vectors a
+  call for 14.8 (the review, through valgrind's gdbserver; outside
+  valgrind 74 of 76 calls ask the same address).  It is where one static
+  stands, shown by function and by input, and the walk is one GNU does
+  not make (below, found).  Startup 16,515 instructions lower by
+  function: the round's entries 13,234 lower (`direct_native_funcall'
+  10,065, apply's 1,855, `maphash''s 665, `invoke_native_mapcar' 649),
+  the hash walk in its lower state (`standard_hash_entry' 7,080,
+  `coding_id_symbol' 3,168, `load_coding_system' 1,600) and glibc's
+  memcmp 10,742 higher.  **D4's closing** (all 43 native probes, the
+  head and GNU): 38 are within the plan's bound, GNU's count and 3 a
+  call from native code into a subr.  Five are over it by deviations
+  recorded by name, to the instruction: `delq' 19.5 (lisp_eq's tag tests
+  before the flag 12, the interpreter of a body that reads no thread
+  state 4, and pieces of 1 and 2), `window-nil' 5.5 (the selected
+  window's Option test 6, D44's, accepted and kept), `quo' 3.5,
+  `funcall' 1.4 (S24's 4, decided a trade in round 476, less what this
+  round removed) and `point' 0.5.  No unshown piece is left on a probe's
+  path.  What stays is other items': A2.3's verified-program lookup (15
+  in `funcall' and `apply'), A3.6's borrow test and key slot (`point'
+  +8, `purecopy' +10) and A4.3's 1 of maybe_gc.  **Method, corrected**:
+  a release's crate hash is its build tree's path and moves where
+  functions stand, so releases built in two worktrees are not
+  comparable: round 479's code built in rounds 479's and 480's worktrees
+  differs by 14,657 instructions of startup and 290.9 a unit of
+  `callint'.  env/relbuild.sh of the notes now builds every release in
+  one tree.  One binary run under a work directory one character longer
+  moves `lex-rec' by 22.8 a unit and startup by 7,428: labels of one
+  length, as before.  Round 479's entry gave startup as 3,457
+  instructions lower, its base and head built in two worktrees; like for
+  like its own functions are about 5,500 cheaper
+  (`direct_native_funcall' 3,548 and 233, `invoke_native_mapcar' 860,
+  apply's entry 536, `invoke_plain_bytecode_funcall' 356) and the total
+  is 7,024 to 8,088 higher, in `standard_hash_entry' (+6,776),
+  `coding_id_symbol' (+3,136) and `load_coding_system' (+1,600), the
+  walk of chains hashed by address, which round 479 did not touch and
+  which stands in one of two states with where the heap lies.  Its
+  native probes hold as recorded.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34689,6 +34823,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 1.99), semantic-utest-ia (3.22 against 2.68), package-tests
   (6.84 against 6.30) and electric-tests (0.85 against 0.57).
 
+**On `2b0b0a6`** (round 479): the Rust gate (run 52934711434) passed on
+  its first attempt: 3,921 library tests, the eight integration targets
+  (392, the round's three among them), the binaries' tests (63) and the
+  doc stage, nine doctests passing and thirty-one that must fail to
+  compile, none failed.  The frozen run (run 52934731895) matched all
+  7,928 outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides, 7.55
+  s and 7.49 s).  Setup 72.9 s against 67.7 s (1.077), test bodies 281.0
+  s against 272.7 s (1.030), in all 1.040 (GNU's suite took 340 s);
+  process-tests' bodies took 2.18 s against 1.94 s,
+  `process-tests/multiple-threads-waiting' 0.005 s on both sides, round
+  427's wait not met in this run; without process-tests the bodies read
+  1.030, without it and the eglot file 1.037, and over the 40 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.022.  The widest body gaps are tramp-tests (21.55 s
+  against 18.91 s), comp-tests (16.01 against 14.91), semantic-utest-ia
+  (3.76 against 2.67), mule-tests (2.75 against 2.00), package-tests
+  (6.75 against 6.30) and electric-tests (0.97 against 0.61).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -34715,6 +34868,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 480), outside the round.**  One
+  line each: mark_memory's second try of a stack word, the word plus
+  lispsym's address, walks the vector blocks (`maybe_values',
+  src/lisp/alloc.rs 3253, calls `find' and keeps a symbol afterwards)
+  where GNU's mark_maybe_pointer returns on symbol_only before
+  live_small_vector_holding (alloc.c 5245-5248): 243 of the 309 calls of
+  `lex-rec''s run are that walk, and it is why a probe with collections
+  moves with where lispsym stands; `symbol_with_pos_ref' and
+  `ascii_slot' keep the compare's form of VECTORLIKEP, lisp.h's form
+  being cheaper on `killall' (18.3), `upcase-unibyte' (55.8), `assoc',
+  `symbol-name' and `plist' and dearer on `mapcar-bc' (104.6, an
+  executed pad in run_verified), `string-match' (19.0,
+  re_match_2_internal's own code) and native `mapcar' and `maphash' (10
+  each), a trade not taken; fifteen places write the vectorlike compare
+  out without either accessor (the review's count); startup's total
+  stands in one of two states about 11,500 instructions apart with where
+  the heap lies (`standard_hash_entry', `coding_id_symbol',
+  `load_coding_system'), so "startup not above the base" is judged by
+  function; the gate's clone prints `error: Could not read e17714a3...'
+  from git's own housekeeping at its start, in rounds 478 and 479 alike,
+  with no effect on the run.
 - **Found after the scope lock (round 479), outside the round.**  One
   line each: inside post-gc-hook every native Ffuncall declines to the
   full path and calls the collection trampoline, which returns at the

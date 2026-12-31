@@ -43,7 +43,7 @@ unfinished work pushed as a packaged draft (wip/r367).
 
 This document.
 
-## M2. Structure and performance (30 items; 12 done)
+## M2. Structure and performance (30 items; 13 done)
 
 Exit test: the remaining representation, collector and ownership engineering
 is done, the recorded per-call excesses are removed where GNU does less, and
@@ -117,6 +117,10 @@ interval within 0.97 and 1.03).
   against 73 for the probe; round 377: nineteen more subrs, the word-level
   ones and the readers of the interpreter's state; the general entry is
   unchanged).
+  **Done** (round 480: of the 43 native probes 38 are within GNU's count and
+  3 a call from native code into a subr, five are over it by deviations
+  recorded by name, and no unshown piece is left on a probe's path;
+  docs/plans/d4-native-subrs.md, 5.10).
 - D9: Dynamic-binding byte-code call from byte code ~80 instructions over GNU
   (rounds 289, 295)
   **Done** (round 376: 634.0 against 636.2 a level of the recursion).
