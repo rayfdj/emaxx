@@ -11562,17 +11562,27 @@ fn fringe_bitmaps_are_found_by_their_fringe_property() {
 
 #[test]
 fn cached_symbol_keys_name_symbols_gnu_has_interned() {
-    // Every cached key's symbol is interned when an editor is constructed,
-    // as lisp.h's lispsym are: each must name a symbol GNU's own startup
-    // has interned, or `intern-soft' would find one GNU does not have.
-    let source = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lisp/types/symbols.rs"),
-    )
-    .unwrap();
-    let start = source.find("const KEY_NAMES: &[&str] = &[").unwrap();
-    let end = start + source[start..].find("];").unwrap();
-    let names: Vec<&str> = source[start..end].split('"').skip(1).step_by(2).collect();
-    assert!(names.len() > 300, "{} key names", names.len());
+    // Every key's symbol, of the DEFSYM keys' list and of the slot keys',
+    // is interned when an editor is constructed, as lisp.h's lispsym are:
+    // each must name a symbol GNU's own startup has interned, or
+    // `intern-soft' would find one GNU does not have.  A name listed for
+    // one target alone is asked of both programs all the same.
+    let names_of = |file: &str, list: &str| -> Vec<String> {
+        let source =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        let start = source.find(&format!("const {list}: &[&str] = &[")).unwrap();
+        let end = start + source[start..].find("];").unwrap();
+        source[start..end]
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\","))
+            .map(str::to_owned)
+            .collect()
+    };
+    let defsyms = names_of("src/lisp/types/defsym_key_names.rs", "DEFSYM_KEY_NAMES");
+    let slots = names_of("src/lisp/types/symbols.rs", "SLOT_KEY_NAMES");
+    assert!(defsyms.len() > 700, "{} DEFSYM key names", defsyms.len());
+    assert!(slots.len() > 300, "{} slot key names", slots.len());
+    let names: Vec<&String> = defsyms.iter().chain(&slots).collect();
     let program = format!(
         "(dolist (n '({})) (unless (intern-soft n) (princ (format \"%s \" n))))",
         names
