@@ -66,28 +66,34 @@ fn forwarded_eval_symbols() -> impl Iterator<Item = SymbolName> {
 pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
     // The names first, by the length and bytes of SYMBOL_NAME: a symbol
     // named like none of them is none of them, and the editor's key table
-    // is read only for one that is.
-    symbol.with_name_bytes(|name| {
-        matches!(
-            name,
-            b"quit-flag"
-                | b"inhibit-quit"
-                | b"throw-on-input"
-                | b"overriding-plist-environment"
-                | b"load-path"
-                | b"max-lisp-eval-depth"
-                | b"debug-on-next-call"
-                | b"symbols-with-pos-enabled"
-                | b"undo-inhibit-record-point"
-                | b"attempt-orderly-shutdown-on-fatal-signal"
-                | b"case-fold-search"
-                | b"parse-sexp-lookup-properties"
-                | b"inhibit-changing-match-data"
-        )
-    }) && (crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_DEFSYMS, symbol)
-        .is_some()
-        || crate::lisp::types::symbols::SlotKey::position_in(&FORWARDED_EVAL_SLOTS, symbol)
-            .is_some())
+    // is read only for one that is, in the list its name is of.
+    let defsym = symbol.with_name_bytes(|name| match name {
+        b"inhibit-quit"
+        | b"overriding-plist-environment"
+        | b"debug-on-next-call"
+        | b"symbols-with-pos-enabled"
+        | b"case-fold-search"
+        | b"inhibit-changing-match-data" => Some(true),
+        b"quit-flag"
+        | b"throw-on-input"
+        | b"load-path"
+        | b"max-lisp-eval-depth"
+        | b"undo-inhibit-record-point"
+        | b"attempt-orderly-shutdown-on-fatal-signal"
+        | b"parse-sexp-lookup-properties" => Some(false),
+        _ => None,
+    });
+    match defsym {
+        Some(true) => {
+            crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_DEFSYMS, symbol)
+                .is_some()
+        }
+        Some(false) => {
+            crate::lisp::types::symbols::SlotKey::position_in(&FORWARDED_EVAL_SLOTS, symbol)
+                .is_some()
+        }
+        None => false,
+    }
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -1789,13 +1795,22 @@ impl Interpreter {
     }
 
     pub(super) fn refresh_forwarded_eval_cells(&mut self) {
-        for symbol in forwarded_eval_symbols() {
-            if let Some(value) = self
-                .buffer_local_value_symbol(self.current_buffer_id(), &symbol)
-                .or_else(|| self.global_binding_value_symbol(&symbol))
-            {
-                self.update_forwarded_eval_cell(&symbol, &value);
-            }
+        for key in FORWARDED_EVAL_DEFSYMS {
+            self.refresh_forwarded_eval_cell(key.symbol());
+        }
+        for key in FORWARDED_EVAL_SLOTS {
+            self.refresh_forwarded_eval_cell(key.symbol());
+        }
+    }
+
+    /// `refresh_forwarded_eval_cells' for one of the thirteen.
+    #[inline(always)]
+    fn refresh_forwarded_eval_cell(&mut self, symbol: SymbolName) {
+        if let Some(value) = self
+            .buffer_local_value_symbol(self.current_buffer_id(), &symbol)
+            .or_else(|| self.global_binding_value_symbol(&symbol))
+        {
+            self.update_forwarded_eval_cell(&symbol, &value);
         }
     }
 
@@ -1824,21 +1839,30 @@ impl Interpreter {
     /// `refresh_forwarded_eval_cells_after_switch''s walk.
     #[inline(never)]
     fn load_forwarded_bindings(&mut self, previous: u64, current: u64) {
+        for key in FORWARDED_EVAL_DEFSYMS {
+            self.load_forwarded_binding(previous, current, key.symbol());
+        }
+        for key in FORWARDED_EVAL_SLOTS {
+            self.load_forwarded_binding(previous, current, key.symbol());
+        }
+    }
+
+    /// `load_forwarded_bindings' for one of the thirteen.
+    #[inline(always)]
+    fn load_forwarded_binding(&mut self, previous: u64, current: u64, symbol: SymbolName) {
         let bound = |locals: Option<&super::LocalCells>, symbol: &SymbolName| {
             locals.is_some_and(|locals| locals.binding_cell(symbol).is_some())
         };
-        for symbol in forwarded_eval_symbols() {
-            if !bound(self.buffer_locals.get(&current), &symbol)
-                && !bound(self.buffer_locals.get(&previous), &symbol)
-            {
-                continue;
-            }
-            if let Some(value) = self
-                .buffer_local_value_symbol(current, &symbol)
-                .or_else(|| self.global_binding_value_symbol(&symbol))
-            {
-                self.update_forwarded_eval_cell(&symbol, &value);
-            }
+        if !bound(self.buffer_locals.get(&current), &symbol)
+            && !bound(self.buffer_locals.get(&previous), &symbol)
+        {
+            return;
+        }
+        if let Some(value) = self
+            .buffer_local_value_symbol(current, &symbol)
+            .or_else(|| self.global_binding_value_symbol(&symbol))
+        {
+            self.update_forwarded_eval_cell(&symbol, &value);
         }
     }
 
