@@ -7497,6 +7497,118 @@ fn native_funcall_reads_the_collection_counter_as_it_stands_as_ffuncall() {
 }
 
 #[test]
+fn native_funcall_reads_the_counter_a_native_callee_of_its_own_call_left_as_ffuncall() {
+    // A guard for the D4 plan's stage S26, from the round's review.  GNU's
+    // maybe_gc reads consing_until_gc as it stands (lisp.h 5926-5929),
+    // and setting `gc-cons-threshold' moves it at once
+    // (watch_gc_cons_threshold, alloc.c 6481, by bump_consing_until_gc,
+    // 6467).  Here a native function of seven arguments, and one with a
+    // rest list of eleven, sets the threshold to 1000 after 160,000 bytes
+    // were consed under a threshold of 100,000,000, and returns, throws
+    // or signals; byte code or an interpreted function that a native
+    // caller called by `funcall', `mapcar' or `apply' calls it.  Emaxx
+    // enters such a callee in an active call of its own
+    // (`with_active_call') under the native caller's, and the end of
+    // that call puts the caller's collection trigger back
+    // (`ActiveCallGuard''s drop) as the counter then stands: put back as
+    // it stood when the callee was entered, the caller's next call would
+    // not collect, where GNU's Ffuncall (eval.c 3088) does.  The same
+    // acts from a native function, whose callee runs in the caller's
+    // own active call.
+    // Each row: each act with the collections counted when its function
+    // was entered and when it left, and the calls after it, of the subr
+    // `identity', a native function and byte code, with the count after
+    // each.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-collection-own-call.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-g0 0)
+(defvar zz-junk nil)
+;; The callees of the calls that follow an act.
+(defun zz-nat (a) (list 'nat a (- gcs-done zz-g0)))
+(defun zz-bc (a) (list 'bc a (- gcs-done zz-g0)))
+(byte-compile 'zz-bc)
+;; Native functions that lower the threshold and return, throw or
+;; signal: seven arguments and a rest list.
+(defun zz-n7 (what b c d e f g)
+  (setq gc-cons-threshold 1000)
+  (cond ((eq what 'throw) (throw 'zz b))
+        ((eq what 'err) (error "zz-n7 %s" b)))
+  (list what b c d e f g))
+(defun zz-nr (what &rest r)
+  (setq gc-cons-threshold 1000)
+  (list what (length r)))
+;; An act: what it did, and the collections counted when it was
+;; entered and when it left.
+(defmacro zz-defact (name)
+  `(defun ,name (a)
+     (let ((d0 (- gcs-done zz-g0)))
+       (cond ((eq a 'nop) nil)
+             ((eq a 'cons) (setq zz-junk (make-list 10000 nil)))
+             ((eq a 'raise) (setq gc-cons-threshold 100000000))
+             ((eq a 'n7-lower) (zz-n7 'lower 2 3 4 5 6 7))
+             ((eq a 'n7-throw) (catch 'zz (zz-n7 'throw 2 3 4 5 6 7)))
+             ((eq a 'n7-err)
+              (condition-case e (zz-n7 'err 2 3 4 5 6 7) (error (car e))))
+             ((eq a 'nr-lower) (zz-nr 'lower 1 2 3 4 5 6 7 8 9 10 11))
+             (t (error "No act %s" a)))
+       (list a d0 (- gcs-done zz-g0)))))
+(zz-defact zz-act-nat)
+(zz-defact zz-act-bc)
+(zz-defact zz-act-int)
+(byte-compile 'zz-act-bc)
+;; The native callers: each act by F, then two calls of G with the
+;; count after each; the acts by `mapcar'; each act and one call of G
+;; by `apply'.
+(defun zz-nrun (f g acts)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (let (r)
+    (while acts
+      (setq r (cons (funcall f (car acts)) r))
+      (setq r (cons (list (funcall g 1) (- gcs-done zz-g0)) r))
+      (setq r (cons (list (funcall g 2) (- gcs-done zz-g0)) r))
+      (setq acts (cdr acts)))
+    (nreverse r)))
+(defun zz-nmap (f acts)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (list (mapcar f acts) (- gcs-done zz-g0)))
+(defun zz-napply (f g acts)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (let (r)
+    (while acts
+      (setq r (cons (apply f (car acts) nil) r))
+      (setq r (cons (list (apply g 1 nil) (- gcs-done zz-g0)) r))
+      (setq acts (cdr acts)))
+    (nreverse r)))
+(dolist (f '(zz-nat zz-n7 zz-nr zz-act-nat zz-nrun zz-nmap zz-napply))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (interpreted-function-p (symbol-function 'zz-act-int)) (error "zz-act-int is not interpreted"))
+(defun zz-row (runner &rest args)
+  (setq gc-cons-threshold 100000000 gc-cons-percentage 0.0)
+  (let ((r (condition-case e (apply runner args) (error (list 'error e)))))
+    (prin1 (list runner (butlast args) r))
+    (terpri)))
+(byte-compile 'zz-row)
+(let ((threshold gc-cons-threshold) (percentage gc-cons-percentage))
+  (dolist (f '(zz-act-bc zz-act-int zz-act-nat))
+    (dolist (g '(identity zz-nat zz-bc))
+      (zz-row 'zz-nrun f g '(cons n7-lower nop raise cons n7-throw nop raise cons n7-err nop
+                             raise cons nr-lower nop)))
+    (zz-row 'zz-nmap f '(cons n7-lower nop raise cons n7-throw nop raise cons n7-err nop raise
+                         cons nr-lower nop nop))
+    (zz-row 'zz-napply f 'zz-bc '(cons n7-lower nop raise cons n7-err nop raise cons nr-lower nop)))
+  (setq gc-cons-threshold threshold gc-cons-percentage percentage))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_function_cell_holding_t_is_followed_as_indirect_function_follows_it() {
     // GNU follows a function cell that holds t as it follows any symbol
     // but nil: data.c's indirect_function (2517-2522) steps through each
