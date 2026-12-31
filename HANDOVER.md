@@ -37259,21 +37259,22 @@ ert-tests as a whole 26,307 ms against 27,211.
   since round 395 the runtime serializes them, the whole library passes
   at four test threads, and an ordinary `cargo test` runs two
   (`.cargo/config.toml`); the gate and CI stay at one for timing.
-  Round 478 wrote the control in CI that the owner approved on 28
-  December 2026, one step of compat-runner.yml: the command of the
-  plan's stage 3 (511 tests) and the gate's whole lightweight group
-  (919 tests, selected by `grouped_gate.py --list-group lightweight`),
-  each at four test threads in one test process
-  (docs/testing.md, "The parallel controls").  Run as the step runs
-  them, both passed three times of three.  The first control fails
-  three times of three on the commit before the plan's stage 3
-  (617fc9fb, round 388's end, 466 tests: 14 failed, then an abort,
-  then a segmentation fault, where one thread passes all), and passes
-  three of three on the commit before round 395 (6d49b233, 470 tests):
-  round 389 had removed the crash.  D43 is not marked done: both
-  controls need GNU's built tree, which that workflow's job does not
-  check out, so the step fails there and no CI log of the controls
-  exists; and no macOS run has been made.
+  Round 478 wrote the two controls the plan's stage 8 names: the command
+  of the plan's stage 3 (512 tests) and the gate's whole lightweight
+  group (920 tests, selected by `grouped_gate.py --list-group
+  lightweight`), each at four test threads in one test process
+  (docs/testing.md, "The parallel controls").  Run by hand they pass:
+  three times of three at 75e51ec3 (511 and 919 tests), and once each at
+  the round's last source.  The first control fails three times of three
+  on the commit before the plan's stage 3 (617fc9fb, round 388's end,
+  466 tests: 14 failed, then an abort, then a segmentation fault, where
+  one thread passes all), and passes three of three on the commit before
+  round 395 (6d49b233, 470 tests): round 389 had removed the crash.  D43
+  is not marked done: no workflow runs the controls.  The step the owner
+  approved on 28 December 2026 for compat-runner.yml was written
+  (75e51ec3) and taken out again, since both controls need GNU's built
+  tree and that job checks out Emaxx alone; where the step goes is the
+  owner's to decide.  No macOS run has been made.
 - Keeping the interpreter state behind `Option` costs a test and branch per
   field access (about 18 of the 108 instructions `eval_sub` spends per list
   form). Removing the check would make a parked shell's use undefined

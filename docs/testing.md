@@ -35,7 +35,7 @@ dump.  Tests that run Lisp therefore run one at a time at any thread count,
 and the second worker overlaps them with the host-only tests; more workers
 only wait for the runtime, and starve the deadlines of the tests that run
 GNU or a subprocess.  A run at four test threads passes whole (D43);
-"The parallel controls" below are the two such runs CI makes.
+"The parallel controls" below are two such runs.
 Asynchronous behavior inside each interpreter remains fully exercised.
 
 What this covers:
@@ -106,15 +106,18 @@ gate.
 
 ### The parallel controls
 
-The gate and every other CI step run library tests at one test thread.
-Two controls run them at four, in one test process each, to show that
-the count is a matter of scheduling and resources and not of soundness
-(D43; the plan of runtime ownership, stages 3 and 8).  They are one step
-of `.github/workflows/compat-runner.yml`, "Run the parallel controls of
-D43 at four test threads".
+The gate and every CI step run library tests at one test thread.  Two
+controls run them at four, in one test process each, to show that the
+count is a matter of scheduling and resources and not of soundness
+(D43; the plan of runtime ownership, stages 3 and 8).  No workflow runs
+them yet.  Round 478 wrote them as one step of
+`.github/workflows/compat-runner.yml` (commit `75e51ec3` holds it) and
+took it out again: that job has no tree of GNU's, which both controls
+need (below), and where the step goes is not decided.  Until it is,
+they are run by hand:
 
-1. D43's control, the command of the plan's stage 3 (511 tests at round
-   478: 54 of `lisp::types::`, 42 of `lisp::alloc::`, the 415 of
+1. D43's control, the command of the plan's stage 3 (512 tests at round
+   478: 54 of `lisp::types::`, 43 of `lisp::alloc::`, the 415 of
    `eval_01`):
 
    ```bash
@@ -122,7 +125,7 @@ D43 at four test threads".
      lisp::types:: lisp::alloc:: lisp::eval::tests::eval_01::
    ```
 
-2. The gate's whole lightweight group (919 tests at round 478), selected
+2. The gate's whole lightweight group (920 tests at round 478), selected
    by the gate's own classification and run by one `--exact` invocation:
 
    ```bash
@@ -140,13 +143,12 @@ D43 at four test threads".
    cannot schedule the group a second time itself: `classify_inventory`
    refuses a test selected twice.
 
-The step fails the job when a test fails (nothing is retried), when one
-of the first control's three filters selected no test, when the listing
-fails or is empty, or when the second control's run does not report as
-many tests as the group has names.  Its logs are uploaded with the
-workflow's others from `target/compat-runner-checks/`:
-`parallel-d43.log`, `parallel-lightweight.log` and
-`parallel-lightweight-names.txt`.
+A step that runs them fails, as round 478's did, when a test fails
+(nothing is retried), when one of the first control's three filters
+selected no test, when the listing fails or is empty, or when the
+second control's run does not report as many tests as the group has
+names; and it keeps `parallel-d43.log`, `parallel-lightweight.log` and
+`parallel-lightweight-names.txt` with the workflow's other logs.
 
 Both controls run in the gate's environment but for the thread count
 (`gate_environment` in `tools/grouped_gate.py`): `LANG=C`, `LC_ALL=C`
@@ -159,10 +161,9 @@ variable is `.cargo/config.toml`'s 2 or a caller's 1.
 
 Like the gate's groups, both controls boot GNU's Lisp from its built
 tree at `../emacs`: without it 373 of the first control's tests and 138
-of the second's fail.  The step therefore tests for the tree first and
-fails without it.  The job of `compat-runner.yml` checks out Emaxx
-alone, so the step passes there only once that job is given the tree,
-as the frozen run's job is (its checkout of GNU, its cache and its
+of the second's failed (at `75e51ec3`, of 511 and 919).  The job of
+`compat-runner.yml` checks out Emaxx alone; of the workflows, the
+frozen run's job has the tree (its checkout of GNU, its cache and its
 build).
 
 Where each count stays, and why:

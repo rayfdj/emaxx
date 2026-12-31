@@ -686,37 +686,43 @@ which says what stays and why.
     with the resource reason; `grouped_gate.py`'s groups at one thread
     with the scheduling reason; `serial_grouped_gate.py`'s comment;
     `docs/testing.md`'s account of the counts.
-  - Round 478: the two controls, one step of `compat-runner.yml` after
-    the cache's save. The lightweight control takes its names from
-    `grouped_gate.py --list-group lightweight` (new: it prints what
-    `classify_inventory` schedules in a group and runs nothing) and runs
-    them with one `--exact` invocation, so it is no cargo stage of the
-    gate, which stays as it was. `docs/testing.md` ("The parallel
-    controls"), HANDOVER's D43 entry and the honesty audit's notes on
-    rows 157 and 84. `frozen-run.yml`, `module-eglot.yml`,
-    `openpgp-linux.yml` and `loader-timeout-diagnostic.yml` are
-    unchanged, as decided; `serial_grouped_gate.py`'s comment did not
-    misstate and is unchanged.
-  - Run as the step runs them at round 478's head, both controls passed
-    three times of three (511 and 919 tests). The Stage 3 control,
-    captured in round 478 in the step's environment: on the commit
-    before Stage 3 (`617fc9fb`, round 388's end, 466 tests) one thread
-    passes all and four fail three times of three (14 tests failed;
-    the process aborted; the process died of a segmentation fault); on
-    the commit before round 395 (`6d49b233`, 470 tests) four threads
-    pass three of three, so there it does not reproduce the crash, which
-    round 389 (Stage 3) had removed.
+  - Round 478: the two controls, written as one step of
+    `compat-runner.yml` after the cache's save (commit `75e51ec3`) and
+    taken out of the workflow again (see below). The lightweight control
+    takes its names from `grouped_gate.py --list-group lightweight`
+    (new: it prints what `classify_inventory` schedules in a group and
+    runs nothing) and runs them with one `--exact` invocation, so it is
+    no cargo stage of the gate, which stays as it was. `docs/testing.md`
+    ("The parallel controls"), HANDOVER's D43 entry and the honesty
+    audit's notes on rows 157 and 84. `frozen-run.yml`,
+    `module-eglot.yml`, `openpgp-linux.yml` and
+    `loader-timeout-diagnostic.yml` are unchanged, as decided;
+    `serial_grouped_gate.py`'s comment did not misstate and is
+    unchanged.
+  - Run by hand as the step ran them, both controls passed three times
+    of three at `75e51ec3` (511 and 919 tests) and once each at round
+    478's last source (512 and 920: the round added one test of
+    `lisp::alloc::`). The Stage 3 control, captured in round 478 in the
+    step's environment: on the commit before Stage 3 (`617fc9fb`, round
+    388's end, 466 tests) one thread passes all and four fail three
+    times of three (14 tests failed; the process aborted; the process
+    died of a segmentation fault); on the commit before round 395
+    (`6d49b233`, 470 tests) four threads pass three of three, so there
+    it does not reproduce the crash, which round 389 (Stage 3) had
+    removed.
 - **What did not.**
-  - The step cannot pass in `compat-runner.yml`'s job as that job
-    stands. Both controls boot GNU's Lisp from its built tree at
-    `../emacs`, as the gate's groups do (without it 373 of the first
-    control's 511 tests and 138 of the second's 919 fail), and the job
-    checks out Emaxx alone: Stage 3 called it "a cheap job" without that
-    reading. The step tests for the tree and fails the job without it.
-    The job needs the frozen run's checkout, cache and build of GNU, or
-    the controls a job that has them: more than the one step approved.
-  - No item is marked: `docs/milestones.md` is the landing side's, when
-    the control's logs exist. D43 also lacks a macOS run.
+  - No workflow runs the controls. The step could not pass in
+    `compat-runner.yml`'s job as that job stands: both controls boot
+    GNU's Lisp from its built tree at `../emacs`, as the gate's groups
+    do (without it 373 of the first control's 511 tests and 138 of the
+    second's 919 failed), and the job checks out Emaxx alone; Stage 3
+    called it "a cheap job" without that reading. The job would need the
+    frozen run's checkout, cache and build of GNU, or the controls a job
+    that has them: either is more than the one step the owner approved,
+    so the step was taken out before the round landed and its place
+    waits for the owner.
+  - A4.7, C5.1 and D43 are not marked: they wait for the controls' logs
+    from CI. D43 also lacks a macOS run.
   - C5.3: its gate was written twice and held back (rounds 396 and
     398), and the owner decided the item closes on hand-checks. Round
     478's hand-check (307 public functions listed by rustdoc, each
@@ -745,12 +751,15 @@ which says what stays and why.
     bound was `From<String>`, `SharedText::from_host_str` where it was
     `From<&str>`), so Lisp sees nothing change. No trait, token, marker
     type, feature or static is added. What shows the property:
-    - Twelve `compile_fail` examples in the two types' documentation,
-      one a constructor, each naming its trait impl in full so that it
-      depends on that impl alone. With the constructors public all
-      twelve compiled and the doc stage failed twelve times; now the
-      stage has 9 passing examples and 30 that fail to compile, each
-      for its own reason (rustc's code and message read for all 30).
+    - Thirteen `compile_fail` examples in the two types' documentation,
+      one a constructor, the eight for trait impls each naming the impl
+      in full so that it depends on that impl alone. With the
+      constructors public the first twelve compiled and the doc stage
+      failed twelve times; now the stage has 9 passing examples and 31
+      that fail to compile, each for its own reason (rustc's code and
+      message read for the first 30; the thirteenth, for
+      `RootedVec::from_iterator`, which the round itself wrote, fails
+      for privacy alone in a probe outside the crate).
       Rust 1.100.0's rustdoc does not check a fence's error code on the
       stable channel, so the stage shows that an example fails, not
       why.
@@ -764,7 +773,17 @@ which says what stays and why.
       are private, E0624).
 
     The hand-check's script and method are kept with the round's notes.
-    The item is the landing side's to mark.
+    The round's review tried the property again from outside the crate
+    and found no use that breaks it; C5.3 is marked done with the round
+    (`docs/milestones.md`).
+
+    The release's code is the base's but for the constructor's new name
+    and for the 575 functions that hold `SymbolName::intern_str` in
+    line: its closure's body now calls a function whose parameter is a
+    `&str`, so rustc captures the text by value where the generic
+    `From::from` made it capture the variable by address, and each site
+    passes the text in registers. What the probes read of it and the
+    trade taken are in HANDOVER's entry of round 478.
 
 ### Stage 9: unwinding and signals (A2.5's remaining half)
 
