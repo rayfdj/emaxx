@@ -15,7 +15,7 @@ pub(crate) fn module_suffix_values() -> Vec<Value> {
     let suffixes = [".dll"].as_slice();
     suffixes
         .iter()
-        .map(|suffix| Value::String((*suffix).into()))
+        .map(|suffix| Value::String(SharedText::from_host_str(suffix)))
         .collect()
 }
 
@@ -27,7 +27,7 @@ fn dynamic_library_suffixes_value() -> Value {
     let suffixes = [".dylib", ".so"];
     #[cfg(not(target_os = "macos"))]
     let suffixes = [module_file_suffix_text(), ""];
-    Value::list(suffixes.map(|suffix| Value::String(suffix.into())))
+    Value::list(suffixes.map(|suffix| Value::String(SharedText::from_host_str(suffix))))
 }
 
 /// MODULES_SUFFIX, which is DYNAMIC_LIB_SUFFIX.
@@ -42,7 +42,7 @@ fn module_file_suffix_text() -> &'static str {
 }
 
 fn module_file_suffix_value() -> Value {
-    Value::String(module_file_suffix_text().into())
+    Value::String(SharedText::from_host_str(module_file_suffix_text()))
 }
 
 impl InterpreterState {
@@ -501,9 +501,11 @@ impl Interpreter {
             "tty-defined-color-alist" => Some(Value::Nil),
 
             // GNU emacs.c defvar (":" on POSIX).
-            "path-separator" => Some(Value::String(":".into())),
+            "path-separator" => Some(Value::String(SharedText::from_host_str(":"))),
             // GNU callproc.c defvar (paths.h).
-            "configure-info-directory" => Some(Value::String("/usr/share/info".into())),
+            "configure-info-directory" => {
+                Some(Value::String(SharedText::from_host_str("/usr/share/info")))
+            }
 
             // GNU xdisp.c defvar; tests let-bind it around noisy calls.
             "inhibit-message" => Some(Value::Nil),
@@ -547,22 +549,22 @@ impl Interpreter {
             // interactive callback. They are special even in a lexical let.
             "clear-message-function" | "set-message-function" => Some(Value::Nil),
             "read-circle" => Some(Value::T),
-            "load-suffixes" => {
-                Some(Value::list(module_suffix_values().into_iter().chain([
-                    Value::String(".elc".into()),
-                    Value::String(".el".into()),
-                ])))
-            }
+            "load-suffixes" => Some(Value::list(module_suffix_values().into_iter().chain([
+                Value::String(SharedText::from_host_str(".elc")),
+                Value::String(SharedText::from_host_str(".el")),
+            ]))),
             "module-file-suffix" => Some(module_file_suffix_value()),
             "dynamic-library-suffixes" => Some(dynamic_library_suffixes_value()),
             // lread.c initializes this to just the empty representation.
             // Unchanged jka-compr Elisp owns installing compression suffixes.
-            "load-file-rep-suffixes" => Some(Value::list([Value::String(String::new().into())])),
+            "load-file-rep-suffixes" => {
+                Some(Value::list([Value::String(SharedText::new(String::new()))]))
+            }
             "after-load-alist" => Some(Value::Nil),
             "load-true-file-name" => Some(
                 self.current_load_file
                     .clone()
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil),
             ),
             // lread.c initializes nil; unchanged loadup.el installs
@@ -577,9 +579,9 @@ impl Interpreter {
                     .map(|name| Value::symbol(name)),
             )),
             "load-dangerous-libraries" | "force-load-messages" => Some(Value::Nil),
-            "bytecomp-version-regexp" => Some(Value::String(
-                "^;;;.\\(?:in Emacs version\\|bytecomp version FSF\\)".into(),
-            )),
+            "bytecomp-version-regexp" => Some(Value::String(SharedText::from_host_str(
+                "^;;;.\\(?:in Emacs version\\|bytecomp version FSF\\)",
+            ))),
             "lread--unescaped-character-literals" => Some(Value::Nil),
             "load-prefer-newer" | "load-no-native" => Some(Value::Nil),
             "read-symbol-shorthands" => Some(Value::Nil),
@@ -659,36 +661,30 @@ impl Interpreter {
             // (epaths.h PATH_DUMPLOADSEARCH), so it names the checkout whose
             // Lisp this image reconstructs.  It must never be derived from a
             // harness variable such as EMACS_TEST_DIRECTORY.
-            "source-directory" => Some(Value::String(
+            "source-directory" => Some(Value::String(SharedText::new(
                 crate::compat::canonicalize_path(&crate::compat::configured_gnu_source_root())
                     .map(|path| primitives::file_name_as_directory(&path.display().to_string()))
-                    .unwrap_or_else(|_| primitives::default_directory())
-                    .into(),
-            )),
-            "data-directory" | "doc-directory" => Some(Value::String(
-                primitives::compat_data_directory()
-                    .unwrap_or_else(primitives::default_directory)
-                    .into(),
-            )),
-            "user-login-name" => Some(Value::String(
-                primitives::current_user_login_name()
-                    .unwrap_or_else(|| "unknown".into())
-                    .into(),
-            )),
-            "user-real-login-name" => Some(Value::String(
-                primitives::current_real_user_login_name()
-                    .unwrap_or_else(|| "unknown".into())
-                    .into(),
-            )),
+                    .unwrap_or_else(|_| primitives::default_directory()),
+            ))),
+            "data-directory" | "doc-directory" => Some(Value::String(SharedText::new(
+                primitives::compat_data_directory().unwrap_or_else(primitives::default_directory),
+            ))),
+            "user-login-name" => Some(Value::String(SharedText::new(
+                primitives::current_user_login_name().unwrap_or_else(|| "unknown".into()),
+            ))),
+            "user-real-login-name" => Some(Value::String(SharedText::new(
+                primitives::current_real_user_login_name().unwrap_or_else(|| "unknown".into()),
+            ))),
             // sysdep.c initializes this dumped variable from the same host
             // identity returned by the `system-name' primitive.
-            "system-name" => Some(Value::String(primitives::system_name_value().into())),
-            "user-full-name" => Some(Value::String(
+            "system-name" => Some(Value::String(SharedText::new(
+                primitives::system_name_value(),
+            ))),
+            "user-full-name" => Some(Value::String(SharedText::new(
                 primitives::current_user_full_name()
                     .or_else(primitives::current_user_login_name)
-                    .unwrap_or_else(|| "unknown".into())
-                    .into(),
-            )),
+                    .unwrap_or_else(|| "unknown".into()),
+            ))),
             // buffer_defaults' slot; init_buffer gives the first buffer
             // (and the minibuffer) the working directory.
             "default-directory" => Some(Value::Nil),
@@ -709,7 +705,7 @@ impl Interpreter {
             "load-path" => Some(self.c_variables.load_path.get()),
             "installation-directory" => Some(
                 primitives::compat_installation_directory()
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil),
             ),
             "tab-width" => Some(Value::Integer(8)),
@@ -720,9 +716,9 @@ impl Interpreter {
                 Some(Value::Symbol("command-error-default-function".into()))
             }
             "system-type" => Some(Value::Symbol(primitives::gnu_system_type().into())),
-            "system-configuration" => {
-                Some(Value::String(primitives::system_configuration().into()))
-            }
+            "system-configuration" => Some(Value::String(SharedText::new(
+                primitives::system_configuration(),
+            ))),
             // Emaxx is not an autoconf build: it has no configure options
             // and none of GNU's feature-flag compile gates.  Empty strings
             // are the honest values; they are a disclosed divergence from
@@ -731,58 +727,59 @@ impl Interpreter {
             // capability actually exists: `--seccomp' (emacs.c's
             // load_seccomp) is implemented on GNU/Linux.
             #[cfg(target_os = "linux")]
-            "system-configuration-features" => Some(Value::String("SECCOMP".into())),
+            "system-configuration-features" => {
+                Some(Value::String(SharedText::from_host_str("SECCOMP")))
+            }
             #[cfg(not(target_os = "linux"))]
             "system-configuration-features" => Some(Value::String("".into())),
-            "system-configuration-options" => Some(Value::String("".into())),
+            "system-configuration-options" => Some(Value::String(SharedText::from_host_str(""))),
             // pdumper.c: "unique to each build of Emacs".  Computed from
             // the running executable, cached for the process lifetime --
             // never a copy of another binary's fingerprint.
-            "pdumper-fingerprint" => Some(Value::String(
+            "pdumper-fingerprint" => Some(Value::String(SharedText::new(
                 crate::lisp::primitives::pdumper::image::hex(
                     crate::lisp::primitives::pdumper::image::executable_fingerprint(),
-                )
-                .into(),
-            )),
+                ),
+            ))),
             "load-file-name" => Some(
                 self.current_load_file
                     .clone()
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil),
             ),
             "read-buffer-function" => Some(Value::Nil),
             "delete-by-moving-to-trash" => Some(Value::Nil),
-            "invocation-name" => Some(Value::String(
-                primitives::current_invocation_name()
-                    .unwrap_or_else(|| "emaxx".into())
-                    .into(),
-            )),
-            "invocation-directory" => Some(Value::String(
+            "invocation-name" => Some(Value::String(SharedText::new(
+                primitives::current_invocation_name().unwrap_or_else(|| "emaxx".into()),
+            ))),
+            "invocation-directory" => Some(Value::String(SharedText::new(
                 primitives::current_invocation_directory()
-                    .unwrap_or_else(primitives::default_directory)
-                    .into(),
-            )),
+                    .unwrap_or_else(primitives::default_directory),
+            ))),
             // callproc.c:2040 init_callproc: the SHELL environment
             // variable verbatim, "/bin/sh" only when it is unset.
-            "shell-file-name" => Some(Value::String(
+            "shell-file-name" => Some(Value::String(SharedText::new(
                 std::env::var("SHELL")
                     .ok()
-                    .unwrap_or_else(|| "/bin/sh".into())
-                    .into(),
-            )),
-            "emacs-version" => Some(Value::String(primitives::emacs_version_value().into())),
+                    .unwrap_or_else(|| "/bin/sh".into()),
+            ))),
+            "emacs-version" => Some(Value::String(SharedText::new(
+                primitives::emacs_version_value(),
+            ))),
 
-            "ctags-program-name" => Some(Value::String("ctags".into())),
-            "etags-program-name" => Some(Value::String("etags".into())),
-            "hexl-program-name" => Some(Value::String("hexl".into())),
+            "ctags-program-name" => Some(Value::String(SharedText::from_host_str("ctags"))),
+            "etags-program-name" => Some(Value::String(SharedText::from_host_str("etags"))),
+            "hexl-program-name" => Some(Value::String(SharedText::from_host_str("hexl"))),
             // The oracle's dumped default is the bare program name even in
             // an uninstalled build with lib-src/emacsclient present; the
             // old lib-src derivation rode on EMACS_TEST_DIRECTORY, which
             // finding 102 bans for dumped path variables.
-            "emacsclient-program-name" => Some(Value::String("emacsclient".into())),
-            "movemail-program-name" => Some(Value::String("movemail".into())),
-            "ebrowse-program-name" => Some(Value::String("ebrowse".into())),
-            "rcs2log-program-name" => Some(Value::String("rcs2log".into())),
+            "emacsclient-program-name" => {
+                Some(Value::String(SharedText::from_host_str("emacsclient")))
+            }
+            "movemail-program-name" => Some(Value::String(SharedText::from_host_str("movemail"))),
+            "ebrowse-program-name" => Some(Value::String(SharedText::from_host_str("ebrowse"))),
+            "rcs2log-program-name" => Some(Value::String(SharedText::from_host_str("rcs2log"))),
             // process-environment and initial-environment are stored
             // eagerly at Interpreter::new (emacs.c set_initial_environment)
             // so their cons chains keep GNU's structural identity; no lazy

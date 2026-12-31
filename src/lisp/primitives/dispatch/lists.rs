@@ -453,7 +453,7 @@ fn read_minibuffer_value_from_batch_stdin(
     if line.is_empty() && !terminated {
         return Err(LispError::SignalValue(Value::list([
             Value::Symbol("end-of-file".into()),
-            Value::String("Error reading from stdin".into()),
+            Value::String(SharedText::from_host_str("Error reading from stdin")),
         ])));
     }
     crate::lisp::primitives::make_string(line).map_err(|error| string_storage_error(interp, error))
@@ -491,7 +491,9 @@ fn string_to_object(
         {
             return Err(LispError::SignalValue(Value::list([
                 Value::Symbol("invalid-read-syntax".into()),
-                Value::String("Trailing garbage following expression".into()),
+                Value::String(SharedText::from_host_str(
+                    "Trailing garbage following expression",
+                )),
             ])));
         }
     }
@@ -1092,7 +1094,12 @@ define_dispatch!(
                 } else {
                     "Defining kbd macro..."
                 };
-                super::call(interp, "message", &[Value::String(status.into())], env)?;
+                super::call(
+                    interp,
+                    "message",
+                    &[Value::String(SharedText::from_host_str(status))],
+                    env,
+                )?;
                 interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::T);
                 Ok(Value::Nil)
             }
@@ -1124,7 +1131,9 @@ define_dispatch!(
                 super::call(
                     interp,
                     "message",
-                    &[Value::String("Keyboard macro defined".into())],
+                    &[Value::String(SharedText::from_host_str(
+                        "Keyboard macro defined",
+                    ))],
                     env,
                 )?;
                 if repeat == 0 {

@@ -2209,14 +2209,14 @@ mod tests {
             &mut interp,
             &program,
             &status,
-            &Value::String("foo".into()),
+            &Value::String(SharedText::from_host_str("foo")),
             false,
             false,
             &mut crate::lisp::types::Env::new(),
         )
         .expect("execute GNU's pgg CRC24 program");
 
-        assert_eq!(result, Value::String(String::new().into()));
+        assert_eq!(result, Value::String(SharedText::new(String::new())));
         let values = vector_items(&status).expect("status vector");
         assert_eq!(
             values,

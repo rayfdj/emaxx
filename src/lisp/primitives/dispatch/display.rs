@@ -227,7 +227,9 @@ pub(crate) fn redisplay_safe_call(
                 interp,
                 "format-message",
                 &[
-                    Value::String("Error during redisplay: %S signaled %S".into()),
+                    Value::String(SharedText::from_host_str(
+                        "Error during redisplay: %S signaled %S",
+                    )),
                     Value::list(std::iter::once(function).chain(args.iter().cloned())),
                     crate::lisp::eval::error_condition_value(&LispError::from(error.clone())),
                 ],
@@ -996,22 +998,18 @@ pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
     let Some(intervals) = state.props.intervals() else {
         return EchoSpans::new();
     };
-    intervals
-        .iter()
-        .filter_map(|(start, end, plist)| {
-            let face =
-                crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("face"));
-            let face = if face.is_nil() {
-                crate::lisp::primitives::strings::lisp_plist_get(
-                    plist,
-                    cached_symbol!("font-lock-face"),
-                )
-            } else {
-                face
-            };
-            (!face.is_nil()).then_some((start, end, face))
-        })
-        .collect()
+    EchoSpans::from_iterator(intervals.iter().filter_map(|(start, end, plist)| {
+        let face = crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("face"));
+        let face = if face.is_nil() {
+            crate::lisp::primitives::strings::lisp_plist_get(
+                plist,
+                cached_symbol!("font-lock-face"),
+            )
+        } else {
+            face
+        };
+        (!face.is_nil()).then_some((start, end, face))
+    }))
 }
 
 fn current_bidi_paragraph_direction_value(interp: &Interpreter) -> Value {
@@ -1988,10 +1986,11 @@ pub(crate) fn frames_window_list(interp: &Interpreter) -> WindowList {
 /// The live windows of the selected frame's tree that are no minibuffer
 /// window, in canonical order.
 pub(crate) fn live_ordinary_windows(interp: &Interpreter) -> WindowList {
-    window_tree_leaves(interp)
-        .into_iter()
-        .filter(|window| is_live_ordinary_window(interp, *window))
-        .collect()
+    WindowList::from_iterator(
+        window_tree_leaves(interp)
+            .into_iter()
+            .filter(|window| is_live_ordinary_window(interp, *window)),
+    )
 }
 
 /// One live window as the terminal frontend renders it: its frame rect,
@@ -2023,43 +2022,44 @@ pub(crate) fn window_render_layout(
     interp: &Interpreter,
 ) -> crate::lisp::alloc::RootedVec<WindowRenderInfo> {
     let selected_window = interp.selected_window_ref();
-    live_ordinary_windows(interp)
-        .into_iter()
-        .filter_map(|window| {
-            let selected = window == selected_window;
-            let buffer_id = window.live_buffer_id(interp)?;
-            let (width, height, left, top) = window_geometry(interp, window);
-            let (point_min, point_max) = buffer_point_bounds(interp, buffer_id);
-            let clamp = |value: i64| value.clamp(point_min as i64, point_max as i64) as usize;
-            let start = window_start_marker(interp, window, buffer_id);
-            let live_point = if buffer_id == interp.current_buffer_id() {
-                interp.current_buffer().pt()
-            } else {
-                interp
-                    .get_buffer_by_id(buffer_id)
-                    .map(|buffer| buffer.point())
-                    .unwrap_or(point_min)
-            };
-            let point = if selected {
-                live_point
-            } else {
-                window_marker_position(window, WindowMarker::Pointm)
-                    .map(|point| clamp(point as i64))
-                    .unwrap_or(live_point)
-            };
-            Some(WindowRenderInfo {
-                window,
-                buffer_id,
-                left: left.max(0) as usize,
-                top: top.max(0) as usize,
-                width: width.max(0) as usize,
-                height: height.max(0) as usize,
-                start,
-                point,
-                selected,
-            })
-        })
-        .collect()
+    crate::lisp::alloc::RootedVec::from_iterator(
+        live_ordinary_windows(interp)
+            .into_iter()
+            .filter_map(|window| {
+                let selected = window == selected_window;
+                let buffer_id = window.live_buffer_id(interp)?;
+                let (width, height, left, top) = window_geometry(interp, window);
+                let (point_min, point_max) = buffer_point_bounds(interp, buffer_id);
+                let clamp = |value: i64| value.clamp(point_min as i64, point_max as i64) as usize;
+                let start = window_start_marker(interp, window, buffer_id);
+                let live_point = if buffer_id == interp.current_buffer_id() {
+                    interp.current_buffer().pt()
+                } else {
+                    interp
+                        .get_buffer_by_id(buffer_id)
+                        .map(|buffer| buffer.point())
+                        .unwrap_or(point_min)
+                };
+                let point = if selected {
+                    live_point
+                } else {
+                    window_marker_position(window, WindowMarker::Pointm)
+                        .map(|point| clamp(point as i64))
+                        .unwrap_or(live_point)
+                };
+                Some(WindowRenderInfo {
+                    window,
+                    buffer_id,
+                    left: left.max(0) as usize,
+                    top: top.max(0) as usize,
+                    width: width.max(0) as usize,
+                    height: height.max(0) as usize,
+                    start,
+                    point,
+                    selected,
+                })
+            }),
+    )
 }
 
 /// dispextern.h's FACE_TTY_DEFAULT_COLOR, FACE_TTY_DEFAULT_FG_COLOR and
@@ -4135,7 +4135,9 @@ fn window_change_safe_call(
                 interp,
                 "format-message",
                 &[
-                    Value::String("Error muted by safe_call: %S signaled %S".into()),
+                    Value::String(SharedText::from_host_str(
+                        "Error muted by safe_call: %S signaled %S",
+                    )),
                     Value::list(std::iter::once(function).chain(args.iter().cloned())),
                     crate::lisp::eval::error_condition_value(&LispError::from(error)),
                 ],
@@ -4298,12 +4300,13 @@ fn run_window_change_functions_body(
     let mut run_window_state_change_hook = false;
     // FOR_EACH_FRAME's walk of Vframe_list across the functions' Lisp:
     // the frames are kept where the collector reads them.
-    let frames: crate::lisp::RootedVec<_> = interp
-        .frame_states
-        .iter()
-        .filter(|frame| frame.is_live())
-        .copied()
-        .collect();
+    let frames = crate::lisp::RootedVec::from_iterator(
+        interp
+            .frame_states
+            .iter()
+            .filter(|frame| frame.is_live())
+            .copied(),
+    );
     for &frame in frames.iter() {
         if !frame.is_live() || !frame.borrow().after_make_frame {
             continue;
@@ -5734,7 +5737,7 @@ define_dispatch!(
                         interp,
                         "read-from-minibuffer",
                         &[
-                            Value::String(prompt.clone().into()),
+                            Value::String(SharedText::new(prompt.clone())),
                             Value::Nil,
                             Value::Nil,
                             Value::Nil,
@@ -5755,7 +5758,9 @@ define_dispatch!(
                     let _ = crate::lisp::primitives::call_named_function(
                         interp,
                         "message",
-                        &[Value::String("Please answer yes or no.".into())],
+                        &[Value::String(SharedText::from_host_str(
+                            "Please answer yes or no.",
+                        ))],
                         env,
                     );
                     let _ = super::call(interp, "sleep-for", &[Value::Integer(2)], env);
@@ -7626,14 +7631,14 @@ define_dispatch!(
                 let selected_frame = interp.selected_frame();
                 let start = frame_selected_window(selected_frame).value();
                 let frames = window_list_frames(interp, selected_frame, &visible);
-                let showing: WindowList =
+                let showing = WindowList::from_iterator(
                     window_list_windows(interp, Some(&Value::Nil), Some(&start), &frames)
                         .into_iter()
                         .filter(|window| {
                             is_live_ordinary_window(interp, *window)
                                 && window.live_buffer_id(interp) == Some(buffer_id)
-                        })
-                        .collect();
+                        }),
+                );
                 for window in showing.iter().copied() {
                     mark_window_display_inaccurate(interp, window);
                     window.set_update_mode_line(true);
@@ -8379,7 +8384,7 @@ fn key_description(
     let meta_prefix_char = interp
         .symbol_value_key(cached_symbol!("meta-prefix-char"))
         .unwrap_or(Value::Integer(KEY_DESCRIPTION_META_PREFIX));
-    let sep = Value::String(" ".into());
+    let sep = Value::String(SharedText::from_host_str(" "));
     let mut args = Vec::new();
     let mut add_meta = false;
     for (list, listlen) in [(prefix, nprefix), (keys, nkeys)] {
@@ -8443,7 +8448,7 @@ fn key_description(
             env,
         )?);
     } else if args.is_empty() {
-        return Ok(Value::String("".into()));
+        return Ok(Value::String(SharedText::from_host_str("")));
     } else {
         args.pop();
     }
@@ -8470,9 +8475,13 @@ pub(crate) fn single_key_description(
         // An interval from a map-char-table.
         let start = single_key_description(interp, start, no_angles, env)?;
         let end = single_key_description(interp, end, no_angles, env)?;
-        return StringObjectRef::concatenate(&[start, Value::String("..".into()), end])
-            .map(Value::StringObject)
-            .map_err(|error| string_storage_error(interp, error));
+        return StringObjectRef::concatenate(&[
+            start,
+            Value::String(SharedText::from_host_str("..")),
+            end,
+        ])
+        .map(Value::StringObject)
+        .map_err(|error| string_storage_error(interp, error));
     }
     // EVENT_HEAD.
     if matches!(key.kind(), Kind::Cons(_)) {
@@ -8793,7 +8802,7 @@ mod tests {
             vec![
                 Value::symbol("signal"),
                 Value::symbol("error"),
-                Value::list([Value::String("callback failed".into())]),
+                Value::list([Value::String(SharedText::from_host_str("callback failed"))]),
             ],
         );
         super::super::call(
@@ -8889,8 +8898,8 @@ mod tests {
             .expect("allocate the minibuffer keymap");
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interp,
-            &Value::String("Prompt: ".into()),
-            &Value::String("input".into()),
+            &Value::String(SharedText::from_host_str("Prompt: ")),
+            &Value::String(SharedText::from_host_str("input")),
             map,
             &mut env,
         )
@@ -8930,8 +8939,8 @@ mod tests {
         let catcher = interp.push_active_catch_tag(tag);
         let result = crate::lisp::primitives::activate_minibuffer(
             &mut interp,
-            &Value::String("Prompt: ".into()),
-            &Value::String("input".into()),
+            &Value::String(SharedText::from_host_str("Prompt: ")),
+            &Value::String(SharedText::from_host_str("input")),
             Value::Nil,
             &mut env,
         );

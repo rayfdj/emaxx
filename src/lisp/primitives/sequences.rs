@@ -141,8 +141,9 @@ pub(crate) fn sort_sequence_items(
     interp.with_lisp_stack_roots(&functions, |interp| {
         // The original values and each computed key remain live while a
         // callback runs GC. Never substitute a parsed comparator body.
-        let mut keyed: crate::lisp::alloc::RootedVec<_> =
-            items.into_iter().map(|item| (item, Value::Nil)).collect();
+        let mut keyed = crate::lisp::alloc::RootedVec::from_iterator(
+            items.into_iter().map(|item| (item, Value::Nil)),
+        );
         let mut result = Ok(());
         for index in 0..keyed.len() {
             if !key_function.is_nil() {

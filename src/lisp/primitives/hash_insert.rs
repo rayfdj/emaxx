@@ -391,12 +391,12 @@ fn libxml_node_value(node: &LibxmlNode) -> Value {
             )
         }
         Some(LibxmlNodeType::TextNode | LibxmlNodeType::CDataSectionNode) => {
-            Value::String(node.get_content().into())
+            Value::String(SharedText::new(node.get_content()))
         }
         Some(LibxmlNodeType::CommentNode) => Value::list([
             Value::symbol("comment"),
             Value::Nil,
-            Value::String(node.get_content().into()),
+            Value::String(SharedText::new(node.get_content())),
         ]),
         _ => Value::Nil,
     }
@@ -429,7 +429,9 @@ fn libxml_attributes_in_source_order(node: &LibxmlNode) -> Vec<Value> {
         if !name.is_empty() {
             attributes.push(Value::cons(
                 Value::symbol(&name),
-                Value::String(node.get_property(&name).unwrap_or_default().into()),
+                Value::String(SharedText::new(
+                    node.get_property(&name).unwrap_or_default(),
+                )),
             ));
         }
         attribute = next;

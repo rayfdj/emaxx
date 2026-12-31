@@ -681,6 +681,110 @@ which says what stays and why.
     cargo stage after the groups.
 - **Records:** mark A4.7, C5.1, C5.3 and D43 done with the control logs.
   A2.5 is done for thread access only; see §4 for unwinding and aliasing.
+- **What landed.**
+  - Round 395, outside the workflows: `.cargo/config.toml` back to 2
+    with the resource reason; `grouped_gate.py`'s groups at one thread
+    with the scheduling reason; `serial_grouped_gate.py`'s comment;
+    `docs/testing.md`'s account of the counts.
+  - Round 478: the two controls, written as one step of
+    `compat-runner.yml` after the cache's save (commit `75e51ec3`) and
+    taken out of the workflow again (see below). The lightweight control
+    takes its names from `grouped_gate.py --list-group lightweight`
+    (new: it prints what `classify_inventory` schedules in a group and
+    runs nothing) and runs them with one `--exact` invocation, so it is
+    no cargo stage of the gate, which stays as it was. `docs/testing.md`
+    ("The parallel controls"), HANDOVER's D43 entry and the honesty
+    audit's notes on rows 157 and 84. `frozen-run.yml`,
+    `module-eglot.yml`, `openpgp-linux.yml` and
+    `loader-timeout-diagnostic.yml` are unchanged, as decided;
+    `serial_grouped_gate.py`'s comment did not misstate and is
+    unchanged.
+  - Run by hand as the step ran them, both controls passed three times
+    of three at `75e51ec3` (511 and 919 tests) and once each at round
+    478's last source (512 and 920: the round added one test of
+    `lisp::alloc::`). The Stage 3 control, captured in round 478 in the
+    step's environment: on the commit before Stage 3 (`617fc9fb`, round
+    388's end, 466 tests) one thread passes all and four fail three
+    times of three (14 tests failed; the process aborted; the process
+    died of a segmentation fault); on the commit before round 395
+    (`6d49b233`, 470 tests) four threads pass three of three, so there
+    it does not reproduce the crash, which round 389 (Stage 3) had
+    removed.
+- **What did not.**
+  - No workflow runs the controls. The step could not pass in
+    `compat-runner.yml`'s job as that job stands: both controls boot
+    GNU's Lisp from its built tree at `../emacs`, as the gate's groups
+    do (without it 373 of the first control's 511 tests and 138 of the
+    second's 919 failed), and the job checks out Emaxx alone; Stage 3
+    called it "a cheap job" without that reading. The job would need the
+    frozen run's checkout, cache and build of GNU, or the controls a job
+    that has them: either is more than the one step the owner approved,
+    so the step was taken out before the round landed and its place
+    waits for the owner.
+  - A4.7, C5.1 and D43 are not marked: they wait for the controls' logs
+    from CI. D43 also lacks a macOS run.
+  - C5.3: its gate was written twice and held back (rounds 396 and
+    398), and the owner decided the item closes on hand-checks. Round
+    478's hand-check (307 public functions listed by rustdoc, each
+    classed) found the property broken at its head. Since round 398
+    `emaxx::lisp::StringObjectRef` and `emaxx::lisp::RootedVec` were
+    made public for their doctests, and both are made and used from
+    outside the crate without a `Runtime`. A Lisp string made by
+    `StringObjectRef::new` and kept by its caller is no root of a
+    public entry's collection: in a probe written outside the crate,
+    safe code on one thread, 2,000 of 2,000 such strings read another
+    string's bytes after an entry that collected. A `RootedVec` enters
+    its buffer in the registry every collection reads, on a thread that
+    holds no runtime (by reading; a probe of it ran clean). Neither was
+    changed in the round's first part, which changed no source.
+  - C5.3, round 478's second part: the property is restored. The two
+    types stay nameable from outside, since their examples take a value
+    as a parameter and so check the real methods' signatures, and no
+    constructor of either is reachable there. `SharedText::new`,
+    `RootedVec::new`, `with_capacity` and `from_vec` are the crate's
+    own; the constructing trait impls are removed (`From<String>`,
+    `From<&str>`, `From<&String>`, `FromIterator<char>` and
+    `FromIterator<&char>` for the string; `Default`, `From<Vec<T>>` and
+    `FromIterator<T>` for the vector, whose iterator body is the
+    crate's `RootedVec::from_iterator`). The crate's 1,351 sites name
+    the constructor they reached before (`SharedText::new` where the
+    bound was `From<String>`, `SharedText::from_host_str` where it was
+    `From<&str>`), so Lisp sees nothing change. No trait, token, marker
+    type, feature or static is added. What shows the property:
+    - Thirteen `compile_fail` examples in the two types' documentation,
+      one a constructor, the eight for trait impls each naming the impl
+      in full so that it depends on that impl alone. With the
+      constructors public the first twelve compiled and the doc stage
+      failed twelve times; now the stage has 9 passing examples and 31
+      that fail to compile, each for its own reason (rustc's code and
+      message read for the first 30; the thirteenth, for
+      `RootedVec::from_iterator`, which the round itself wrote, fails
+      for privacy alone in a probe outside the crate).
+      Rust 1.100.0's rustdoc does not check a fence's error code on the
+      stable channel, so the stage shows that an example fails, not
+      why.
+    - The hand-check redone over fresh rustdoc JSON: 295 public
+      functions (the 307 less the twelve constructors), each classed,
+      none breaking the property. The 34 remaining methods of the two
+      types each take a value of the type, and no public function
+      makes or returns one.
+    - The first part's probe, which read 2,000 swept strings from
+      outside the crate, no longer compiles there (`new` and `from_vec`
+      are private, E0624).
+
+    The hand-check's script and method are kept with the round's notes.
+    The round's review tried the property again from outside the crate
+    and found no use that breaks it; C5.3 is marked done with the round
+    (`docs/milestones.md`).
+
+    The release's code is the base's but for the two constructors' new
+    names and for the functions that hold `SymbolName::intern_str` in
+    line (575 in both releases, and one natively compiled subr at the
+    head alone): its closure's body now calls a function whose
+    parameter is a `&str`, so rustc captures the text by value where
+    the generic `From::from` made it capture the variable by address,
+    and each site passes the text in registers. What the probes read of
+    it and the trade taken are in HANDOVER's entry of round 478.
 
 ### Stage 9: unwinding and signals (A2.5's remaining half)
 

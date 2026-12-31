@@ -1146,14 +1146,14 @@ define_dispatch!(
                     fn langinfo_vector(items: &[libc::nl_item]) -> Value {
                         Value::vector(items.iter().map(|item| {
                             langinfo_string(*item)
-                                .map(|name| Value::String(name.into()))
+                                .map(|name| Value::String(SharedText::new(name)))
                                 .unwrap_or(Value::Nil)
                         }))
                     }
                     if item.is_key(cached_symbol!("codeset")) {
                         return Ok(langinfo_string(libc::CODESET)
                             .filter(|name| !name.is_empty())
-                            .map(|name| Value::String(name.into()))
+                            .map(|name| Value::String(SharedText::new(name)))
                             .unwrap_or(Value::Nil));
                     }
                     if item.is_key(cached_symbol!("days")) {
@@ -1543,7 +1543,7 @@ define_dispatch!(
                     .filter(|i| bits[*i as usize])
                     .map(char::from)
                     .collect();
-                Ok(Value::String(text.into()))
+                Ok(Value::String(SharedText::new(text)))
             }
 
             "modify-category-entry" => {

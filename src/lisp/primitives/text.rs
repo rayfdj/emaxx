@@ -110,7 +110,7 @@ pub(crate) fn secure_hash_value(
     if binary.is_some_and(Value::is_truthy) {
         Ok(bytes_to_shared_unibyte_value(&digest))
     } else {
-        Ok(Value::String(digest_hex(&digest).into()))
+        Ok(Value::String(SharedText::new(digest_hex(&digest))))
     }
 }
 
@@ -127,7 +127,7 @@ pub(crate) fn buffer_hash_value(
             let buffer = interp.get_buffer_or_error(value)?;
             let Some(buffer_id) = interp.live_buffer_id(buffer) else {
                 let digest = secure_hash_digest("sha1", &[])?;
-                return Ok(Value::String(digest_hex(&digest).into()));
+                return Ok(Value::String(SharedText::new(digest_hex(&digest))));
             };
             buffer_id
         }
@@ -140,7 +140,7 @@ pub(crate) fn buffer_hash_value(
         internal_text_bytes(&buffer.full_buffer_string(), buffer.is_multibyte())?
     };
     let digest = secure_hash_digest("sha1", &bytes)?;
-    Ok(Value::String(digest_hex(&digest).into()))
+    Ok(Value::String(SharedText::new(digest_hex(&digest))))
 }
 
 pub(crate) fn text_byte_len(ch: char, multibyte: bool) -> usize {

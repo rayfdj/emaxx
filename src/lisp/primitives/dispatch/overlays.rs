@@ -51,7 +51,7 @@ fn overlay_range(
         {
             return Err(LispError::SignalValue(Value::list([
                 Value::symbol("error"),
-                Value::String("Marker points into wrong buffer".into()),
+                Value::String(SharedText::from_host_str("Marker points into wrong buffer")),
                 value,
             ])));
         }

@@ -131,8 +131,14 @@ fn setf_alist_get_updates_and_removes_entries() {
                    alist)"
         ),
         Value::list([
-            Value::cons(Value::String("b".into()), Value::Integer(2)),
-            Value::cons(Value::String("a".into()), Value::Integer(1)),
+            Value::cons(
+                Value::String(SharedText::from_host_str("b")),
+                Value::Integer(2)
+            ),
+            Value::cons(
+                Value::String(SharedText::from_host_str("a")),
+                Value::Integer(1)
+            ),
         ])
     );
     assert_eq!(
@@ -157,9 +163,9 @@ fn setf_plist_get_updates_and_adds_entries() {
         // like plist-put.
         Value::list([
             Value::Symbol(":secret".into()),
-            Value::String("pw".into()),
+            Value::String(SharedText::from_host_str("pw")),
             Value::Symbol(":host".into()),
-            Value::String("example.org".into()),
+            Value::String(SharedText::from_host_str("example.org")),
         ])
     );
     assert_eq!(
@@ -168,7 +174,10 @@ fn setf_plist_get_updates_and_adds_entries() {
                    (setf (plist-get plist \"host\" #'equal) \"new\")
                    plist)"
         ),
-        Value::list([Value::String("host".into()), Value::String("new".into()),])
+        Value::list([
+            Value::String(SharedText::from_host_str("host")),
+            Value::String(SharedText::from_host_str("new")),
+        ])
     );
 }
 
@@ -187,7 +196,7 @@ fn ert_with_temp_file_honors_text_keyword() {
                      (insert-file-contents sample-file)
                      (buffer-string)))"
         ),
-        Value::String("alpha\nbeta\n".into())
+        Value::String(SharedText::from_host_str("alpha\nbeta\n"))
     );
 }
 
@@ -227,9 +236,9 @@ fn setf_image_property_updates_image_descriptors() {
         Value::list([
             Value::Symbol("image".into()),
             Value::Symbol(":file".into()),
-            Value::String("demo.png".into()),
+            Value::String(SharedText::from_host_str("demo.png")),
             Value::Symbol(":data".into()),
-            Value::String("payload".into()),
+            Value::String(SharedText::from_host_str("payload")),
         ])
     );
 }
@@ -540,15 +549,12 @@ fn native_file_primitives_use_deterministic_metadata_not_wall_clock_races() {
                 .map(|&(bit, c)| if bits & bit != 0 { c } else { '-' })
                 .collect::<String>()
         };
-        Value::String(
-            format!(
-                "user::{}\ngroup::{}\nother::{}\n",
-                entry(mode >> 6),
-                entry(mode >> 3),
-                entry(mode)
-            )
-            .into(),
-        )
+        Value::String(SharedText::new(format!(
+            "user::{}\ngroup::{}\nother::{}\n",
+            entry(mode >> 6),
+            entry(mode >> 3),
+            entry(mode)
+        )))
     };
     #[cfg(not(target_os = "linux"))]
     let acl = Value::Nil;
@@ -577,7 +583,7 @@ fn native_file_primitives_use_deterministic_metadata_not_wall_clock_races() {
             Value::Nil,
             Value::list([Value::Nil, Value::Nil, Value::Nil, Value::Nil]),
             Value::Nil,
-            Value::String(root.join(eln_name).display().to_string().into()),
+            Value::String(SharedText::new(root.join(eln_name).display().to_string())),
         ])
     );
     fs::write(&alias, "updated through hard link").expect("write hard-link alias");
@@ -661,7 +667,7 @@ fn kill_process_is_a_native_command_and_accepts_a_process_name() {
         Value::list([
             Value::T,
             Value::T,
-            Value::String("native-kill-process".into()),
+            Value::String(SharedText::from_host_str("native-kill-process")),
             Value::symbol("signal"),
             Value::Integer(libc::SIGKILL.into()),
         ])
@@ -683,7 +689,9 @@ fn ert_with_test_buffer_kills_buffer_after_success() {
         // GNU ert--format-test-buffer-name derives the buffer name from
         // the running test (none here) and the :name form.
         Value::list([
-            Value::String("*Test buffer (<anonymous test>): jit-lock-test*".into()),
+            Value::String(SharedText::from_host_str(
+                "*Test buffer (<anonymous test>): jit-lock-test*"
+            )),
             Value::Nil,
         ])
     );
@@ -705,7 +713,9 @@ fn ert_with_test_buffer_keeps_buffer_after_error() {
         ),
         Value::list([
             Value::T,
-            Value::String("*Test buffer (<anonymous test>): jit-lock-test*".into()),
+            Value::String(SharedText::from_host_str(
+                "*Test buffer (<anonymous test>): jit-lock-test*"
+            )),
         ])
     );
 }
@@ -1028,7 +1038,7 @@ fn native_ert_runner_publishes_each_tests_gnu_result_record() {
                       'ert-test-skipped))))",
         );
 
-        let selector = Value::String("^result-chain-".into());
+        let selector = Value::String(SharedText::from_host_str("^result-chain-"));
         let summary = interp.run_ert_tests_with_selector(Some(&selector));
         assert_eq!(summary.total, 6, "{:#?}", interp.test_results);
         assert_eq!(summary.passed, 4, "{:#?}", interp.test_results);
@@ -1142,7 +1152,7 @@ fn read_string_preserves_non_string_defaults_on_empty_input() {
         Value::list([
             Value::Integer(6667),
             Value::Symbol("answer".into()),
-            Value::String(String::new().into()),
+            Value::String(SharedText::new(String::new())),
         ])
     );
 }
@@ -1191,9 +1201,9 @@ fn no_event_minibuffer_runs_setup_hook_before_batch_input_and_restores_state() {
         Value::list([
             Value::list([
                 Value::Integer(1),
-                Value::String("Prompt: ".into()),
+                Value::String(SharedText::from_host_str("Prompt: ")),
                 Value::Integer(13),
-                Value::String("seed".into()),
+                Value::String(SharedText::from_host_str("seed")),
                 Value::T,
             ]),
             Value::Integer(0),
@@ -1212,7 +1222,7 @@ fn simulated_minibuffer_keys_preserve_the_callers_prefix_argument() {
                    (list (read-string "Nick: ") current-prefix-arg)))"#
         ),
         Value::list([
-            Value::String("nick".into()),
+            Value::String(SharedText::from_host_str("nick")),
             Value::list([Value::Integer(4)]),
         ])
     );
@@ -1233,8 +1243,8 @@ fn simulated_input_translates_symbolic_return_at_gnu_key_boundaries() {
                  (ert-simulate-keys [return] (read-char)))"#
         ),
         Value::list([
-            Value::String("b2".into()),
-            Value::String("b2".into()),
+            Value::String(SharedText::from_host_str("b2")),
+            Value::String(SharedText::from_host_str("b2")),
             Value::Symbol("return".into()),
             Value::Integer(13),
             Value::Integer(13),
@@ -1250,7 +1260,7 @@ fn simulated_minibuffer_prefix_commands_repeat_the_following_input() {
             r#"(ert-simulate-keys (kbd "C-u C-u c a b RET")
                  (read-string "Text: "))"#
         ),
-        Value::String("ccccccccccccccccab".into())
+        Value::String(SharedText::from_host_str("ccccccccccccccccab"))
     );
 }
 
@@ -1270,7 +1280,11 @@ fn simulated_minibuffer_keys_do_not_run_prompting_buffer_local_hooks() {
                        (list answer calls
                              (eq prompting-buffer (current-buffer)))))))"#
         ),
-        Value::list([Value::String("nick".into()), Value::Integer(0), Value::T,])
+        Value::list([
+            Value::String(SharedText::from_host_str("nick")),
+            Value::Integer(0),
+            Value::T,
+        ])
     );
 }
 
@@ -1630,7 +1644,7 @@ fn auto_revert_mode_reloads_changed_file() {
     );
     assert_eq!(
         eval_str_with_upstream_batch(&form),
-        Value::String("another text".into())
+        Value::String(SharedText::from_host_str("another text"))
     );
     let _ = fs::remove_file(path);
 }
@@ -1726,7 +1740,7 @@ fn insert_file_contents_replace_never_prompts_about_supersession() {
     );
     assert_eq!(
         eval_str_with_upstream_batch_feature("cl-macs", &form),
-        Value::list([Value::String("new".into()), Value::Nil])
+        Value::list([Value::String(SharedText::from_host_str("new")), Value::Nil])
     );
     let _ = fs::remove_file(path);
 }
@@ -1829,7 +1843,7 @@ fn file_notifications_drive_global_auto_revert_without_polling() {
             Value::T,
             Value::T,
             Value::T,
-            Value::String("changed".into()),
+            Value::String(SharedText::from_host_str("changed")),
         ])
     );
     let _ = fs::remove_file(path);
@@ -2093,7 +2107,7 @@ fn make_indirect_buffer_preserves_text_point_and_restriction() {
                            (kill-buffer base)))))"#
         ),
         Value::list([
-            Value::String("first\nsecond".into()),
+            Value::String(SharedText::from_host_str("first\nsecond")),
             Value::Integer(8),
             Value::Integer(8),
             Value::Integer(20),
@@ -2131,7 +2145,7 @@ fn make_indirect_buffer_does_not_visit_the_base_buffers_file() {
     assert_eq!(
         eval_str_with_upstream_batch(&form),
         Value::list([
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
             Value::list([Value::Nil, Value::Nil, Value::Nil]),
             Value::list([Value::Nil, Value::Nil, Value::Nil]),
         ])
@@ -2196,19 +2210,19 @@ fn format_spec_applies_width_precision_and_flags() {
         eval_str_with_upstream_batch(
             r#"(format-spec "%2a%-3b%.1p%%" '((?a . "") (?b . "-") (?p . "99")))"#
         ),
-        Value::String("  -  9%".into())
+        Value::String(SharedText::from_host_str("  -  9%"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
             r#"(format-spec "%2a%-3b%.1p%%" '((?b . "-") (?p . "99")) 'delete)"#
         ),
-        Value::String("-  9%".into())
+        Value::String(SharedText::from_host_str("-  9%"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
             r#"(format-spec "%^a %_b %04c %<3d %>3e" '((?a . "abc") (?b . "XYZ") (?c . "7") (?d . "abcdef") (?e . "abcdef")))"#
         ),
-        Value::String("ABC xyz 0007 def abc".into())
+        Value::String(SharedText::from_host_str("ABC xyz 0007 def abc"))
     );
 }
 
@@ -2217,9 +2231,9 @@ fn format_spec_supports_function_values_and_split() {
     assert_eq!(
         eval_str_with_upstream_batch(r#"(format-spec "a%xb" `((?x . ,(lambda () "X"))) nil t)"#),
         Value::list([
-            Value::String("a".into()),
-            Value::String("X".into()),
-            Value::String("b".into()),
+            Value::String(SharedText::from_host_str("a")),
+            Value::String(SharedText::from_host_str("X")),
+            Value::String(SharedText::from_host_str("b")),
         ])
     );
 }
@@ -2232,7 +2246,7 @@ fn format_spec_renders_buffers_with_princ_semantics() {
                  (rename-buffer "#format-spec-buffer")
                  (format-spec "buffer=%b" `((?b . ,(current-buffer)))))"##
         ),
-        Value::String("buffer=#format-spec-buffer".into())
+        Value::String(SharedText::from_host_str("buffer=#format-spec-buffer"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -2249,12 +2263,12 @@ fn format_spec_renders_buffers_with_princ_semantics() {
                     (when (buffer-live-p buffer) (kill-buffer buffer))))"##
         ),
         Value::list([
-            Value::String("#buffer-print-after".into()),
-            Value::String("#<buffer #buffer-print-after>".into()),
-            Value::String("#buffer-print-after".into()),
+            Value::String(SharedText::from_host_str("#buffer-print-after")),
+            Value::String(SharedText::from_host_str("#<buffer #buffer-print-after>")),
+            Value::String(SharedText::from_host_str("#buffer-print-after")),
             Value::list([
-                Value::String("#<killed buffer>".into()),
-                Value::String("#<killed buffer>".into()),
+                Value::String(SharedText::from_host_str("#<killed buffer>")),
+                Value::String(SharedText::from_host_str("#<killed buffer>")),
             ]),
         ])
     );
@@ -2278,19 +2292,19 @@ fn custom_add_choice_extends_choice_types_without_duplicates() {
             Value::list([
                 Value::Symbol("const".into()),
                 Value::Symbol(":tag".into()),
-                Value::String("One".into()),
+                Value::String(SharedText::from_host_str("One")),
                 Value::Symbol("one".into()),
             ]),
             Value::list([
                 Value::Symbol("const".into()),
                 Value::Symbol(":tag".into()),
-                Value::String("Two".into()),
+                Value::String(SharedText::from_host_str("Two")),
                 Value::Symbol("two".into()),
             ]),
             Value::list([
                 Value::Symbol("const".into()),
                 Value::Symbol(":tag".into()),
-                Value::String("Two".into()),
+                Value::String(SharedText::from_host_str("Two")),
                 Value::Symbol("duplicate".into()),
             ]),
         ])
@@ -2332,7 +2346,7 @@ fn tab_bar_new_tab_choice_has_preloaded_custom_type() {
         Value::list([
             Value::Symbol("const".into()),
             Value::Symbol(":tag".into()),
-            Value::String("Current buffer".into()),
+            Value::String(SharedText::from_host_str("Current buffer")),
             Value::T,
         ])
     );
@@ -2483,8 +2497,8 @@ fn bidi_string_mark_left_to_right_marks_rtl_strings() {
                               (length (bidi-string-mark-left-to-right "א")))"#
         ),
         Value::list([
-            Value::String("abc".into()),
-            Value::String(".R".into()),
+            Value::String(SharedText::from_host_str("abc")),
+            Value::String(SharedText::from_host_str(".R")),
             Value::Integer(0),
             Value::Integer(2),
         ])
@@ -2515,7 +2529,7 @@ fn insert_file_contents_visit_marks_buffer_as_visiting_file() {
     assert_eq!(
         eval_str_with_upstream_batch(&form),
         Value::list([
-            Value::String(path_text.to_string().into()),
+            Value::String(SharedText::new(path_text.to_string())),
             Value::Nil,
             Value::T
         ])
@@ -2568,7 +2582,7 @@ fn no_conversion_file_reads_preserve_crlf_bytes() {
     );
     assert_eq!(
         eval_str_with_upstream_batch(&form),
-        Value::String("first\r\nsecond\r\n".into())
+        Value::String(SharedText::from_host_str("first\r\nsecond\r\n"))
     );
     let _ = fs::remove_file(path);
 }
@@ -2598,7 +2612,10 @@ fn revert_buffer_refreshes_related_indirect_buffers() {
     );
     assert_eq!(
         eval_str_with_upstream_batch(&form),
-        Value::list([Value::String("new".into()), Value::String("new".into())])
+        Value::list([
+            Value::String(SharedText::from_host_str("new")),
+            Value::String(SharedText::from_host_str("new"))
+        ])
     );
     let _ = fs::remove_file(path);
 }
@@ -2688,7 +2705,7 @@ fn call_interactively_reads_region_mark_and_point_codes() {
                        (call-interactively (lambda (m) (interactive \"m\") m))
                      (error e)))"
         ),
-        Value::String("The mark is not set now".into())
+        Value::String(SharedText::from_host_str("The mark is not set now"))
     );
     assert_eq!(
         eval_str(
@@ -2696,7 +2713,9 @@ fn call_interactively_reads_region_mark_and_point_codes() {
                        (call-interactively (lambda (b e) (interactive \"r\") (list b e)))
                      (error e)))"
         ),
-        Value::String("The mark is not set now, so there is no region".into())
+        Value::String(SharedText::from_host_str(
+            "The mark is not set now, so there is no region"
+        ))
     );
 }
 
@@ -2721,18 +2740,18 @@ fn call_interactively_rejects_invalid_control_letters() {
             "ert-x",
             "(cdr (should-error (call-interactively (lambda () (interactive \"ÿ\")))))"
         ),
-        Value::list([Value::String(
-            "Invalid control letter `ÿ' (#o377, #x00ff) in interactive calling string".into(),
-        )])
+        Value::list([Value::String(SharedText::from_host_str(
+            "Invalid control letter `ÿ' (#o377, #x00ff) in interactive calling string"
+        ),)])
     );
     assert_eq!(
         eval_str_with_upstream_batch_feature(
             "ert-x",
             r#"(cdr (should-error (call-interactively (lambda () (interactive "\xFF")))))"#
         ),
-        Value::list([Value::String(
-            "Invalid control letter `ÿ' (#o377, #x00ff) in interactive calling string".into(),
-        )])
+        Value::list([Value::String(SharedText::from_host_str(
+            "Invalid control letter `ÿ' (#o377, #x00ff) in interactive calling string"
+        ),)])
     );
 }
 
@@ -2772,9 +2791,9 @@ fn string_and_region_upcase_share_unicode_special_case_mappings() {
                           (get-char-code-property ?ß 'special-uppercase))))"#
         ),
         Value::list([
-            Value::String("STRASSE FISH".into()),
-            Value::String("STRASSE FISH".into()),
-            Value::String("SS".into()),
+            Value::String(SharedText::from_host_str("STRASSE FISH")),
+            Value::String(SharedText::from_host_str("STRASSE FISH")),
+            Value::String(SharedText::from_host_str("SS")),
         ])
     );
 }
@@ -2845,9 +2864,12 @@ fn zlib_decompress_region_uses_unibyte_octets_and_is_transactional() {
                        (error (car err))))))"#
         )),
         Value::list([
-            Value::list([Value::T, Value::String("foo\n".into())]),
+            Value::list([Value::T, Value::String(SharedText::from_host_str("foo\n"))]),
             Value::list([Value::Nil, Value::T]),
-            Value::list([Value::Integer(0), Value::String("foo\n".into())]),
+            Value::list([
+                Value::Integer(0),
+                Value::String(SharedText::from_host_str("foo\n"))
+            ]),
             Value::Symbol("error".into()),
         ])
     );
@@ -2863,8 +2885,8 @@ fn editfns_edge_contracts_preserve_float_character_and_undo_semantics() {
                         (= value (read (format "%s" value)))))"#,
         ),
         Value::list([
-            Value::String("1.8446744073709552e+19".into()),
-            Value::String("1.8446744073709552e+19".into()),
+            Value::String(SharedText::from_host_str("1.8446744073709552e+19")),
+            Value::String(SharedText::from_host_str("1.8446744073709552e+19")),
             Value::T,
         ])
     );
@@ -2877,7 +2899,10 @@ fn editfns_edge_contracts_preserve_float_character_and_undo_semantics() {
                  (list (translate-region-internal (point-min) (point-max) table)
                        (buffer-string))))",
         ),
-        Value::list([Value::Integer(1), Value::String("*".into())])
+        Value::list([
+            Value::Integer(1),
+            Value::String(SharedText::from_host_str("*"))
+        ])
     );
     assert_eq!(
         eval_str(
@@ -2893,7 +2918,7 @@ fn editfns_edge_contracts_preserve_float_character_and_undo_semantics() {
                              buffer-undo-list)))",
         ),
         Value::list([
-            Value::String("90".into()),
+            Value::String(SharedText::from_host_str("90")),
             Value::list([
                 Value::Symbol("string".into()),
                 Value::Symbol("string".into()),
@@ -2972,7 +2997,7 @@ fn local_symlink_targets_are_data_not_file_name_handler_candidates() {
         );
         let actual = eval_str_with_upstream_batch(&expression);
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(actual, Value::String("/:".into()));
+        assert_eq!(actual, Value::String(SharedText::from_host_str("/:")));
     });
 }
 
@@ -3005,7 +3030,7 @@ fn call_process_missing_program_signals_file_missing() {
         ),
         Value::list([
             Value::Symbol("file-missing".into()),
-            Value::String("Searching for program".into())
+            Value::String(SharedText::from_host_str("Searching for program"))
         ])
     );
 }
@@ -3025,7 +3050,7 @@ fn call_process_missing_default_directory_reports_directory_operation() {
         ),
         Value::list([
             Value::Symbol("file-missing".into()),
-            Value::String("Setting current directory".into())
+            Value::String(SharedText::from_host_str("Setting current directory"))
         ])
     );
 }
@@ -3252,7 +3277,7 @@ fn frame_predicates_track_the_single_live_frame() {
 fn url_insert_entities_in_string_escapes_html_markup_chars() {
     assert_eq!(
         eval_str_with_upstream_batch(r#"(url-insert-entities-in-string "<a b=\"c&d\">")"#),
-        Value::String("&lt;a b=&quot;c&amp;d&quot;&gt;".into())
+        Value::String(SharedText::from_host_str("&lt;a b=&quot;c&amp;d&quot;&gt;"))
     );
 }
 
@@ -3388,7 +3413,7 @@ fn base64_decode_string_supports_url_variant_and_invalid_handling() {
                     (string-bytes (base64-decode-string "!" nil t)))"#
         ),
         Value::list([
-            Value::String("Hello".into()),
+            Value::String(SharedText::from_host_str("Hello")),
             Value::Symbol("caught".into()),
             Value::Integer(0),
         ])
@@ -3456,8 +3481,12 @@ fn sha1_and_buffer_hash_match_for_ascii_buffer_contents() {
                       (buffer-hash)))"#
         ),
         Value::list([
-            Value::String("0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33".into()),
-            Value::String("0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33".into()),
+            Value::String(SharedText::from_host_str(
+                "0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33"
+            )),
+            Value::String(SharedText::from_host_str(
+                "0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33"
+            )),
         ])
     );
 }
@@ -3477,11 +3506,15 @@ fn secure_hash_supports_core_algorithms_and_iv_auto() {
     let items = result.to_vec().expect("hash result list");
     assert_eq!(
         items[0],
-        Value::String("3858f62230ac3c915f300c664312c63f".into())
+        Value::String(SharedText::from_host_str(
+            "3858f62230ac3c915f300c664312c63f"
+        ))
     );
     assert_eq!(
         items[1],
-        Value::String("8843d7f92416211de9ebb963ff4ce28125932878".into())
+        Value::String(SharedText::from_host_str(
+            "8843d7f92416211de9ebb963ff4ce28125932878"
+        ))
     );
     assert_eq!(items[2], Value::Integer(128));
 }
@@ -3491,11 +3524,11 @@ fn format_binary_negative() {
     // GNU 30.2's styled_format has no %b: it is an invalid operation.
     assert_eq!(
         eval_str(r#"(condition-case e (format "%b" #x-5A) (error (cadr e)))"#),
-        Value::String("Invalid format operation %b".into())
+        Value::String(SharedText::from_host_str("Invalid format operation %b"))
     );
     assert_eq!(
         eval_str(r#"(condition-case e (format "%b" #x5A) (error (cadr e)))"#),
-        Value::String("Invalid format operation %b".into())
+        Value::String(SharedText::from_host_str("Invalid format operation %b"))
     );
 }
 
@@ -3507,7 +3540,7 @@ fn backquote_dotted_pair() {
     );
     assert_eq!(
         eval_str(r#"(cdr '(#x-5A . "1011010"))"#),
-        Value::String("1011010".into())
+        Value::String(SharedText::from_host_str("1011010"))
     );
 }
 
@@ -3751,7 +3784,7 @@ fn format_binary_nonzero_simple() {
                           (sgn- (if (< n 0) "-" "")))
                      (concat sgn- bits))"#
         ),
-        Value::String("-1011010".into())
+        Value::String(SharedText::from_host_str("-1011010"))
     );
     // The actual assertion from the test
     assert_eq!(
@@ -3762,7 +3795,7 @@ fn format_binary_nonzero_simple() {
                          (string-equal (format "%b" n) (concat sgn- bits))
                        (error (cadr e))))"#
         ),
-        Value::String("Invalid format operation %b".into())
+        Value::String(SharedText::from_host_str("Invalid format operation %b"))
     );
 }
 
@@ -3788,7 +3821,10 @@ fn format_binary_via_dolist() {
 fn backtick_comma_in_dotted_pair() {
     assert_eq!(
         eval_str(r#"`(#xFFF . ,(make-string 12 ?1))"#),
-        Value::cons(Value::Integer(0xFFF), Value::String("111111111111".into()))
+        Value::cons(
+            Value::Integer(0xFFF),
+            Value::String(SharedText::from_host_str("111111111111"))
+        )
     );
 }
 
@@ -4012,7 +4048,7 @@ fn save_restriction_restores_end_after_insert_at_point_max() {
                   (buffer-string))
                 "#
         ),
-        Value::String("abc".into())
+        Value::String(SharedText::from_host_str("abc"))
     );
 }
 
@@ -4563,22 +4599,19 @@ fn columns_count_display_widths_and_skip_invisible_text_as_scan_for_column_does(
                       (prin1-to-string (nreverse r)))))
                 "#
         ),
-        Value::String(
-            concat!(
-                "((1 0 1 8 9 16 24 25) (2 0 1 3 4 6 7) (3 0 2 4 6 7 8 9 10) ",
-                "(4 0 1 2 3 8 8 8 8 8 9 10 11) (5 0 1 2 10 10 10 10 10 11 12) ",
-                "(6 0 1 2 4 4 4 5 6) (7 0 1 2 3 4 5 6 7 8 9) (8 0 1 2 3 5 6 7 8) ",
-                "(9 0 1 2 3 6 6 6 6 7 8 9 10) (10 0 1 2 3 4) ",
-                "(11 0 1 1 1 1 1 1 1 1 1 2 3 4 5 6 7 8) (12 0 0 0 0 0 0 0 0 0 0 1 2 3 4 5 6 7 8) ",
-                "((0 0 0) (1 1 1) (2 8 2) (5 8 2) (8 8 2) (9 9 3) (16 16 4) (17 24 5) (20 24 5)) ",
-                "((0 0 0) (1 2 1) (2 2 1) (3 4 2) (4 4 2) (6 6 3) (7 7 4) (9 9 6)) ",
-                "((0 0 0) (3 3 3) (4 4 4) (5 5 5) (6 6 6) (7 7 7) (8 8 8)) ",
-                "((0 0 0) (1 1 9) (3 3 11) (7 7 15)) ((0 0 9) (1 1 10) (3 3 12) (7 7 16)) ",
-                "(tw4 0 1 4 5 8 12 13) (noctl 0 1 5 6 10 11) (sel 0 1 2 3 3 3 3 3) ",
-                "(dt (0 1 4 7 8 12 13) (0 1 3 5 6 7 10 11)) (force 3 4 \"a  \tb\t\tc\"))"
-            )
-            .into()
-        )
+        Value::String(SharedText::from_host_str(concat!(
+            "((1 0 1 8 9 16 24 25) (2 0 1 3 4 6 7) (3 0 2 4 6 7 8 9 10) ",
+            "(4 0 1 2 3 8 8 8 8 8 9 10 11) (5 0 1 2 10 10 10 10 10 11 12) ",
+            "(6 0 1 2 4 4 4 5 6) (7 0 1 2 3 4 5 6 7 8 9) (8 0 1 2 3 5 6 7 8) ",
+            "(9 0 1 2 3 6 6 6 6 7 8 9 10) (10 0 1 2 3 4) ",
+            "(11 0 1 1 1 1 1 1 1 1 1 2 3 4 5 6 7 8) (12 0 0 0 0 0 0 0 0 0 0 1 2 3 4 5 6 7 8) ",
+            "((0 0 0) (1 1 1) (2 8 2) (5 8 2) (8 8 2) (9 9 3) (16 16 4) (17 24 5) (20 24 5)) ",
+            "((0 0 0) (1 2 1) (2 2 1) (3 4 2) (4 4 2) (6 6 3) (7 7 4) (9 9 6)) ",
+            "((0 0 0) (3 3 3) (4 4 4) (5 5 5) (6 6 6) (7 7 7) (8 8 8)) ",
+            "((0 0 0) (1 1 9) (3 3 11) (7 7 15)) ((0 0 9) (1 1 10) (3 3 12) (7 7 16)) ",
+            "(tw4 0 1 4 5 8 12 13) (noctl 0 1 5 6 10 11) (sel 0 1 2 3 3 3 3 3) ",
+            "(dt (0 1 4 7 8 12 13) (0 1 3 5 6 7 10 11)) (force 3 4 \"a  \tb\t\tc\"))"
+        )))
     );
 }
 
@@ -4613,7 +4646,7 @@ fn indent_to_uses_tabs_when_indent_tabs_mode_is_non_nil() {
         ),
         Value::list([
             Value::Integer(6),
-            Value::String("a\t  ".into()),
+            Value::String(SharedText::from_host_str("a\t  ")),
             Value::Integer(6),
         ])
     );
@@ -4633,7 +4666,7 @@ fn indent_to_honors_minimum_with_spaces_only() {
         ),
         Value::list([
             Value::Integer(7),
-            Value::String("abcd   ".into()),
+            Value::String(SharedText::from_host_str("abcd   ")),
             Value::Integer(7),
         ])
     );
@@ -4654,7 +4687,7 @@ fn indent_line_to_replaces_existing_indentation() {
         ),
         Value::list([
             Value::Nil,
-            Value::String("  value".into()),
+            Value::String(SharedText::from_host_str("  value")),
             Value::Integer(2),
         ])
     );
@@ -4683,7 +4716,7 @@ fn indent_relative_uses_previous_line_indent_points() {
                     (buffer-string)))
                 "#
         ),
-        Value::String("alpha beta\nx     ".into())
+        Value::String(SharedText::from_host_str("alpha beta\nx     "))
     );
 }
 
@@ -4737,8 +4770,8 @@ fn scan_sexps_uses_syntax_properties_for_comment_boundaries() {
                 "#
         ),
         Value::list([
-            Value::String("here's an opener ".into()),
-            Value::String("and here's a closer )".into()),
+            Value::String(SharedText::from_host_str("here's an opener ")),
+            Value::String(SharedText::from_host_str("and here's a closer )")),
         ])
     );
 }
@@ -4766,7 +4799,7 @@ fn syntax_ppss_moves_point_to_pos_like_gnu() {
 fn rx_compiles_common_test_patterns() {
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx-to-string '(seq "ab" eos) t)"#),
-        Value::String("ab\\'".into())
+        Value::String(SharedText::from_host_str("ab\\'"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -4775,7 +4808,7 @@ fn rx_compiles_common_test_patterns() {
         ),
         // GNU sorts the alternation and keeps the shy group here too
         // (probed on GNU 30.2).
-        Value::String("\\(?:\\`\\(?:bar\\|foo\\)\\'\\)".into())
+        Value::String(SharedText::from_host_str("\\(?:\\`\\(?:bar\\|foo\\)\\'\\)"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -4785,83 +4818,89 @@ fn rx_compiles_common_test_patterns() {
         // GNU regexp-opt sorts the branches and keeps the shy group when
         // the `\,' spelling routes through `rx' dynamic evaluation
         // (probed on GNU 30.2).
-        Value::String("\\(?:\\`\\(?:bar\\|foo\\)\\'\\)".into())
+        Value::String(SharedText::from_host_str("\\(?:\\`\\(?:bar\\|foo\\)\\'\\)"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx-to-string '(or) t)"#),
-        Value::String("\\`a\\`".into())
+        Value::String(SharedText::from_host_str("\\`a\\`"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx bot "body" eot)"#),
-        Value::String("\\`body\\'".into())
+        Value::String(SharedText::from_host_str("\\`body\\'"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx "\\(")"#),
-        Value::String("\\\\(".into())
+        Value::String(SharedText::from_host_str("\\\\("))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx bos (group (+ digit)) (+ blank) "Hi" eol)"#),
-        Value::String("\\`\\([[:digit:]]+\\)[[:blank:]]+Hi$".into())
+        Value::String(SharedText::from_host_str(
+            "\\`\\([[:digit:]]+\\)[[:blank:]]+Hi$"
+        ))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (group xdigit xdigit))"#),
-        Value::String("\\([[:xdigit:]][[:xdigit:]]\\)".into())
+        Value::String(SharedText::from_host_str("\\([[:xdigit:]][[:xdigit:]]\\)"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx bow "SECCOMP" eow)"#),
-        Value::String("\\<SECCOMP\\>".into())
+        Value::String(SharedText::from_host_str("\\<SECCOMP\\>"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (| "" (: bol "/" (+ digit))))"#),
-        Value::String("\\|^/[[:digit:]]+".into())
+        Value::String(SharedText::from_host_str("\\|^/[[:digit:]]+"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (not (any "/:|")))"#),
-        Value::String("[^/:|]".into())
+        Value::String(SharedText::from_host_str("[^/:|]"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (in " -Z\\^-~"))"#),
-        Value::String("[ -Z\\^-~]".into())
+        Value::String(SharedText::from_host_str("[ -Z\\^-~]"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (in alnum "-"))"#),
-        Value::String("[[:alnum:]-]".into())
+        Value::String(SharedText::from_host_str("[[:alnum:]-]"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (1+ (not (any "/|"))))"#),
-        Value::String("[^/|]+".into())
+        Value::String(SharedText::from_host_str("[^/|]+"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (zero-or-more ?a))"#),
-        Value::String("a*".into())
+        Value::String(SharedText::from_host_str("a*"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (one-or-more ?a))"#),
-        Value::String("a+".into())
+        Value::String(SharedText::from_host_str("a+"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (zero-or-one ?a))"#),
-        Value::String("a?".into())
+        Value::String(SharedText::from_host_str("a?"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (syntax whitespace))"#),
-        Value::String("\\s-".into())
+        Value::String(SharedText::from_host_str("\\s-"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (not-syntax whitespace))"#),
-        Value::String("\\S-".into())
+        Value::String(SharedText::from_host_str("\\S-"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx (group-n 2 (group-n 1 (+ digit)) ":" (+ digit)))"#),
-        Value::String("\\(?2:\\(?1:[[:digit:]]+\\):[[:digit:]]+\\)".into())
+        Value::String(SharedText::from_host_str(
+            "\\(?2:\\(?1:[[:digit:]]+\\):[[:digit:]]+\\)"
+        ))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(rx bol (regexp "\\(?:\\sw\\|\\s_\\|\\\\.\\)+") eol)"#),
-        Value::String("^\\(?:\\(?:\\sw\\|\\s_\\|\\\\.\\)+\\)$".into())
+        Value::String(SharedText::from_host_str(
+            "^\\(?:\\(?:\\sw\\|\\s_\\|\\\\.\\)+\\)$"
+        ))
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(let ((part "[[:alpha:]]+")) (rx bos (regexp part) eos))"#),
-        Value::String("\\`\\(?:[[:alpha:]]+\\)\\'".into())
+        Value::String(SharedText::from_host_str("\\`\\(?:[[:alpha:]]+\\)\\'"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -5152,7 +5191,7 @@ fn skip_syntax_backward_supports_negated_word_class() {
                   (buffer-substring-no-properties (point) (point-max)))
                 "#
         ),
-        Value::String(" ".into())
+        Value::String(SharedText::from_host_str(" "))
     );
 }
 
@@ -5342,7 +5381,7 @@ fn regexp_opt_builds_basic_alternations() {
     assert_eq!(
         eval_str_with_upstream_batch(r#"(regexp-opt '(".log" ".aux" ".log"))"#),
         // GNU factors the shared "." prefix (probed on GNU 30.2).
-        Value::String("\\(?:\\.\\(?:aux\\|log\\)\\)".into())
+        Value::String(SharedText::from_host_str("\\(?:\\.\\(?:aux\\|log\\)\\)"))
     );
     assert_ne!(
         eval_str_with_upstream_batch(r#"(string-match-p "\\(?:[^\\]\\|\\`\\)\\(\"\\)" "\"")"#),
@@ -5395,7 +5434,7 @@ fn assert_minibuffer_completion_primitives_cover_batch_cases() {
     );
     assert_eq!(
         eval_str_with_upstream_batch(r#"(try-completion "a" '("abc" "abba" "def"))"#),
-        Value::String("ab".into())
+        Value::String(SharedText::from_host_str("ab"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -5425,13 +5464,13 @@ fn assert_minibuffer_completion_primitives_cover_batch_cases() {
         eval_str_with_upstream_batch(
             r#"(let ((completion-ignore-case t)) (try-completion "bar" '("bAr" "barfoo")))"#
         ),
-        Value::String("bAr".into())
+        Value::String(SharedText::from_host_str("bAr"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
             r#"(let ((completion-ignore-case t)) (try-completion "baz" '("baz" "bAz")))"#
         ),
-        Value::String("baz".into())
+        Value::String(SharedText::from_host_str("baz"))
     );
     assert_eq!(
         eval_str_with_upstream_batch(
@@ -5445,10 +5484,10 @@ fn assert_minibuffer_completion_primitives_cover_batch_cases() {
                 "#
         ),
         Value::list([
-            Value::String("ab-".into()),
+            Value::String(SharedText::from_host_str("ab-")),
             Value::list([
-                Value::String("ab-one".into()),
-                Value::String("ab-two".into())
+                Value::String(SharedText::from_host_str("ab-one")),
+                Value::String(SharedText::from_host_str("ab-two"))
             ]),
             Value::T,
         ])
@@ -5529,7 +5568,7 @@ fn substitute_in_file_name_uses_the_lisp_process_environment() {
                   (substitute-in-file-name
                    "${EMAXX_DYNAMIC_SUBST}/$EMAXX_DYNAMIC_SUBST"))"#,
         ),
-        Value::String("dynamic/dynamic".into())
+        Value::String(SharedText::from_host_str("dynamic/dynamic"))
     );
 }
 
@@ -5558,8 +5597,10 @@ fn completion_observes_lexically_scoped_policy_with_real_cl_letf() {
                              (special-variable-p 'completion-auto-help))))))"#,
         ),
         Value::list([
-            Value::String("fooba".into()),
-            Value::list([Value::String("Next char not unique".into())]),
+            Value::String(SharedText::from_host_str("fooba")),
+            Value::list([Value::String(SharedText::from_host_str(
+                "Next char not unique"
+            ))]),
             Value::T,
         ])
     );
@@ -5589,7 +5630,9 @@ fn describe_char_observes_preloaded_eldoc_multiline_policy() {
             Value::list([
                 Value::Symbol("truncate-sym-name-if-fit".into()),
                 Value::T,
-                Value::String("U+2026: Horizontal ellipsis (Po: Punctuation, Other)".into()),
+                Value::String(SharedText::from_host_str(
+                    "U+2026: Horizontal ellipsis (Po: Punctuation, Other)"
+                )),
             ])
         );
     });
@@ -5613,7 +5656,10 @@ fn electric_newline_observes_c_basic_offset_binding() {
                    (list (buffer-string)
                          (special-variable-p 'c-basic-offset))))"#,
         ),
-        Value::list([Value::String("int main {\n    \n}".into()), Value::T,])
+        Value::list([
+            Value::String(SharedText::from_host_str("int main {\n    \n}")),
+            Value::T,
+        ])
     );
 }
 
@@ -5806,7 +5852,10 @@ fn lexical_onload_closure_can_define_a_function_in_a_dynamic_obarray() {
                             (and mode (fboundp mode))))))
                 "#
         ),
-        Value::list([Value::String("erc-lo2-mode".into()), Value::T]),
+        Value::list([
+            Value::String(SharedText::from_host_str("erc-lo2-mode")),
+            Value::T
+        ]),
     );
 }
 
@@ -5854,7 +5903,9 @@ fn standard_obarray_completion_enumerates_defined_functions() {
         Value::list([
             Value::T,
             Value::T,
-            Value::list([Value::String("sample-standard-obarray-command".into())]),
+            Value::list([Value::String(SharedText::from_host_str(
+                "sample-standard-obarray-command"
+            ))]),
         ])
     );
 }
@@ -6103,7 +6154,7 @@ fn boundary_heavy_searches_use_linear_candidates_without_weakening_symbol_bounda
             "#
         ),
         Value::list([
-            Value::String("M-x mapcar".into()),
+            Value::String(SharedText::from_host_str("M-x mapcar")),
             Value::Integer(8),
             Value::Integer(5),
         ])
@@ -6129,7 +6180,10 @@ fn backward_regexp_search_iterates_matches_not_every_buffer_character() {
             "#
         ),
         Value::list([
-            Value::list([Value::Integer(1), Value::String("30.2".into())]),
+            Value::list([
+                Value::Integer(1),
+                Value::String(SharedText::from_host_str("30.2"))
+            ]),
             Value::Integer(3),
         ])
     );
@@ -6175,8 +6229,8 @@ fn dumped_help_metadata_keymaps_and_window_entry_points_keep_their_gnu_shape() {
                 "#
             ),
             Value::list([
-                Value::String("Demo".into()),
-                Value::String("Demo".into()),
+                Value::String(SharedText::from_host_str("Demo")),
+                Value::String(SharedText::from_host_str("Demo")),
                 Value::Symbol("ignore".into()),
                 Value::T,
                 // GNU loads this Lisp definition as bytecode or as a native
@@ -6184,8 +6238,8 @@ fn dumped_help_metadata_keymaps_and_window_entry_points_keep_their_gnu_shape() {
                 // builtin substitute must not satisfy this ownership check.
                 Value::T,
                 Value::BuiltinFunc("re-search-forward".into()),
-                Value::String("subr.elc".into()),
-                Value::String("subr.elc".into()),
+                Value::String(SharedText::from_host_str("subr.elc")),
+                Value::String(SharedText::from_host_str("subr.elc")),
                 Value::T,
             ])
         );
@@ -6275,7 +6329,7 @@ fn batch_startup_preloads_the_gnu_help_surface() {
             ),
             Value::list([
                 Value::T,
-                Value::String("keymap.elc".into()),
+                Value::String(SharedText::from_host_str("keymap.elc")),
                 Value::list([
                     Value::T,
                     Value::Symbol("forward-char".into()),
@@ -6287,14 +6341,14 @@ fn batch_startup_preloads_the_gnu_help_surface() {
                 Value::T,
                 Value::T,
                 Value::Symbol("abort-recursive-edit".into()),
-                Value::String("C-]".into()),
-                Value::String("C-]".into()),
-                Value::String("C-M-x".into()),
-                Value::String("C-n".into()),
-                Value::String("M-g c".into()),
-                Value::String("C-x C-s".into()),
-                Value::String("redirected\n".into()),
-                Value::String("‘x’".into()),
+                Value::String(SharedText::from_host_str("C-]")),
+                Value::String(SharedText::from_host_str("C-]")),
+                Value::String(SharedText::from_host_str("C-M-x")),
+                Value::String(SharedText::from_host_str("C-n")),
+                Value::String(SharedText::from_host_str("M-g c")),
+                Value::String(SharedText::from_host_str("C-x C-s")),
+                Value::String(SharedText::from_host_str("redirected\n")),
+                Value::String(SharedText::from_host_str("‘x’")),
                 Value::list([
                     Value::Integer(2),
                     Value::Symbol("forward-char".into()),
@@ -6346,8 +6400,8 @@ fn where_is_all_orders_character_bindings_before_symbolic_events() {
                        (where-is-internal 'forward-word))"#,
         ),
         Value::list([
-            Value::String("M-f".into()),
-            Value::String("ESC <right>".into()),
+            Value::String(SharedText::from_host_str("M-f")),
+            Value::String(SharedText::from_host_str("ESC <right>")),
         ]),
     );
 }
@@ -6378,12 +6432,15 @@ fn where_is_all_orders_sequences_shortest_first_across_maps() {
         ),
         Value::list([
             Value::list([
-                Value::String("C-y".into()),
-                Value::String("<f7>".into()),
-                Value::String("C-c 8".into()),
+                Value::String(SharedText::from_host_str("C-y")),
+                Value::String(SharedText::from_host_str("<f7>")),
+                Value::String(SharedText::from_host_str("C-c 8")),
             ]),
-            Value::list([Value::String("<f9>".into()), Value::String("C-x t".into()),]),
-            Value::String("C-x t".into()),
+            Value::list([
+                Value::String(SharedText::from_host_str("<f9>")),
+                Value::String(SharedText::from_host_str("C-x t")),
+            ]),
+            Value::String(SharedText::from_host_str("C-x t")),
         ]),
     );
 }
@@ -6407,10 +6464,10 @@ fn where_is_ranks_a_direct_symbolic_binding_before_a_prefixed_pair() {
         ),
         Value::list([
             Value::list([
-                Value::String("<emaxx-nonkey-event>".into()),
-                Value::String("C-c g".into()),
+                Value::String(SharedText::from_host_str("<emaxx-nonkey-event>")),
+                Value::String(SharedText::from_host_str("C-c g")),
             ]),
-            Value::list([Value::String("C-c g".into())]),
+            Value::list([Value::String(SharedText::from_host_str("C-c g"))]),
         ]),
     );
 }
@@ -6537,7 +6594,7 @@ fn help_symbol_regexp_uses_current_syntax_table_for_operator_symbols() {
             Value::list(
                 ["interactive", "`", "=", "+", "-", "*", "/", "%"]
                     .into_iter()
-                    .map(|value| Value::String(value.into())),
+                    .map(|value| Value::String(SharedText::from_host_str(value))),
             )
         );
     });
@@ -6968,13 +7025,19 @@ fn regexp_syntax_atoms_honor_position_specific_syntax_properties() {
                 Value::Integer(3),
                 Value::T,
                 Value::Nil,
-                Value::list([Value::Integer(4), Value::String("xy\n".into())]),
+                Value::list([
+                    Value::Integer(4),
+                    Value::String(SharedText::from_host_str("xy\n"))
+                ]),
                 Value::T,
-                Value::list([Value::Integer(10), Value::String("y_max".into())]),
                 Value::list([
                     Value::Integer(10),
-                    Value::String("sub".into()),
-                    Value::String("y_max".into()),
+                    Value::String(SharedText::from_host_str("y_max"))
+                ]),
+                Value::list([
+                    Value::Integer(10),
+                    Value::String(SharedText::from_host_str("sub")),
+                    Value::String(SharedText::from_host_str("y_max")),
                 ]),
                 Value::list([Value::T, Value::Nil]),
                 Value::T,
@@ -7272,8 +7335,8 @@ fn buffer_list_is_mru_ordered_after_switches() {
         .take(2)
         .collect::<Vec<_>>(),
         vec![
-            Value::String("second".into()),
-            Value::String("first".into()),
+            Value::String(SharedText::from_host_str("second")),
+            Value::String(SharedText::from_host_str("first")),
         ]
     );
 }

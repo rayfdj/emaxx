@@ -858,11 +858,11 @@ fn collate_operand_codes(value: &Value) -> Result<Vec<i64>, LispError> {
             &named
         }
         Kind::Nil => {
-            named = Value::String("nil".into());
+            named = Value::String(SharedText::from_host_str("nil"));
             &named
         }
         Kind::T => {
-            named = Value::String("t".into());
+            named = Value::String(SharedText::from_host_str("t"));
             &named
         }
         other => &other.value(),

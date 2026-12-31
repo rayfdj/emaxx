@@ -70,7 +70,7 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("args-out-of-range"),
                     *value,
-                    Value::String("Width must be from 1 to 16".into()),
+                    Value::String(SharedText::from_host_str("Width must be from 1 to 16")),
                 ])));
             }
             width
@@ -514,7 +514,9 @@ define_dispatch!(
             "md5" => {
                 need_arg_range(name, args, 1, 5)?;
                 let bytes = md5_source_bytes(interp, args, env)?;
-                Ok(Value::String(crate::lisp::md5::md5_hex(&bytes).into()))
+                Ok(Value::String(SharedText::new(crate::lisp::md5::md5_hex(
+                    &bytes,
+                ))))
             }
             "secure-hash" => {
                 need_arg_range(name, args, 2, 5)?;
@@ -1107,7 +1109,7 @@ define_dispatch!(
                 need_args(name, args, 0)?;
                 let value = interp.symbol_value(name).unwrap_or(Value::Nil);
                 Ok(string_like(&value)
-                    .map(|string| Value::String(string.text.into()))
+                    .map(|string| Value::String(SharedText::new(string.text)))
                     .unwrap_or(value))
             }
             "Snarf-documentation" => {
@@ -1549,19 +1551,23 @@ define_dispatch!(
                 let Kind::Integer(new_size) = args[0].kind() else {
                     return Err(LispError::SignalValue(Value::list([
                         Value::symbol("user-error"),
-                        Value::String("Value must be a positive integer".into()),
+                        Value::String(SharedText::from_host_str(
+                            "Value must be a positive integer",
+                        )),
                     ])));
                 };
                 if new_size < 0 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::symbol("user-error"),
-                        Value::String("Value must be a positive integer".into()),
+                        Value::String(SharedText::from_host_str(
+                            "Value must be a positive integer",
+                        )),
                     ])));
                 }
                 if new_size < 100 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::symbol("user-error"),
-                        Value::String("Value must be >= 100".into()),
+                        Value::String(SharedText::from_host_str("Value must be >= 100")),
                     ])));
                 }
                 interp.lossage_size = new_size;
@@ -1994,7 +2000,7 @@ fn get_doc_string(
                     .map(|decoded| Value::StringObject(StringObjectRef::from_unibyte(decoded)))
             } else {
                 decode_doc_string(&bytes, offset as i64, dynamic)?
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
             })
         }
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound) => {
@@ -2002,9 +2008,9 @@ fn get_doc_string(
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or_else(|| path.to_str().unwrap_or(""));
-            Ok(Some(Value::String(
-                format!("Cannot open doc string file \"{filename}\"\n").into(),
-            )))
+            Ok(Some(Value::String(SharedText::new(format!(
+                "Cannot open doc string file \"{filename}\"\n"
+            )))))
         }
         Err(error) => Err(LispError::SignalValue(file_error_value(
             &error.to_string(),
@@ -2109,7 +2115,11 @@ fn snarf_documentation(
     if build_files_unset && let Some(names) = crate::lisp::primitives::gnu_build_files() {
         interp.set_symbol_value_key(
             cached_symbol!("build-files"),
-            Value::list(names.iter().map(|name| Value::String((*name).into()))),
+            Value::list(
+                names
+                    .iter()
+                    .map(|name| Value::String(SharedText::from_host_str(name))),
+            ),
         );
     }
     // report_file_errno ("Opening doc string file", build_string (name)).
@@ -2133,7 +2143,7 @@ fn snarf_documentation(
                 entries
                     .iter()
                     .filter(|entry| entry.kind == b'S')
-                    .map(|entry| Value::String(entry.name.clone().into())),
+                    .map(|entry| Value::String(SharedText::new(entry.name.clone()))),
             ),
         );
     }
@@ -2300,7 +2310,7 @@ fn documentation(
                 let offset = ensure_builtin_doc_offset(interp, &name)?;
                 if offset == 0 {
                     fallback_function_documentation(interp, &name)
-                        .map(|value| Value::String(value.into()))
+                        .map(|value| Value::String(SharedText::new(value)))
                         .unwrap_or(Value::Nil)
                 } else {
                     resolve_doc_reference(interp, &Value::Integer(offset))?.unwrap_or(Value::Nil)
@@ -2313,7 +2323,7 @@ fn documentation(
         && let Kind::Symbol(symbol) = args[0].kind()
     {
         doc = fallback_function_documentation(interp, &symbol.name_text())
-            .map(|value| Value::String(value.into()))
+            .map(|value| Value::String(SharedText::new(value)))
             .unwrap_or(Value::Nil);
     }
     if doc == Value::Integer(0) {

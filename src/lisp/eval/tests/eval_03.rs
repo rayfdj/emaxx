@@ -212,10 +212,9 @@ fn cl_prin1_preserves_native_counter_and_public_table_boundaries() {
                     "##
             ),
             Value::list([
-                Value::String(
+                Value::String(SharedText::from_host_str(
                     "(#1=(1) #1# #2=\"hello\" #2#)(#1=#2=#:gN #1#)((1) \"hello\" #1=#2#)\"hello\""
-                        .into(),
-                ),
+                ),),
                 Value::Integer(1),
                 Value::Integer(2),
             ])
@@ -239,8 +238,8 @@ fn native_printer_continuous_numbering_uses_the_public_hash_table() {
             "#,
         ),
         Value::list([
-            Value::String("(#1=(1) #1#)".into()),
-            Value::String("#1#".into()),
+            Value::String(SharedText::from_host_str("(#1=(1) #1#)")),
+            Value::String(SharedText::from_host_str("#1#")),
             Value::T,
             Value::Integer(1),
         ])
@@ -330,8 +329,8 @@ fn cl_prin1_to_string_marks_simple_circular_ellipsis() {
                     "##
             ),
             Value::list([
-                Value::String("#1=(0 1 2 3 ...)".into()),
-                Value::String("#1#".into()),
+                Value::String(SharedText::from_host_str("#1=(0 1 2 3 ...)")),
+                Value::String(SharedText::from_host_str("#1#")),
             ])
         );
     });
@@ -499,8 +498,8 @@ fn princ_and_terpri_respect_output_streams() {
                 "#
         ),
         Value::list([
-            Value::String("abc\nxyz".into()),
-            Value::String("seedabc\n".into()),
+            Value::String(SharedText::from_host_str("abc\nxyz")),
+            Value::String(SharedText::from_host_str("seedabc\n")),
         ])
     );
 }
@@ -548,7 +547,7 @@ fn terpri_ensure_tracks_batch_standard_output_and_rejects_functions() {
             ]),
             Value::list([
                 Value::Symbol("error".into()),
-                Value::String("Unsupported function argument".into()),
+                Value::String(SharedText::from_host_str("Unsupported function argument")),
                 Value::T,
             ]),
         ])
@@ -633,9 +632,9 @@ fn documentation_form_is_recorded_for_defun_and_lambda() {
             "#
         ),
         Value::list([
-            Value::String("lambda documentation".into()),
+            Value::String(SharedText::from_host_str("lambda documentation")),
             Value::Symbol("ok".into()),
-            Value::String("lambda documentation".into()),
+            Value::String(SharedText::from_host_str("lambda documentation")),
         ])
     );
 }
@@ -701,13 +700,13 @@ fn interpreted_closure_slots_follow_gnu_metadata_layout() {
         Value::list([
             Value::Integer(6),
             Value::list([Value::Integer(1)]),
-            Value::String("doc".into()),
+            Value::String(SharedText::from_host_str("doc")),
             Value::T,
-            Value::String("p".into()),
+            Value::String(SharedText::from_host_str("p")),
             Value::list([Value::Symbol("foo".into()), Value::Symbol("bar".into())]),
             Value::list([
                 Value::Symbol("interactive".into()),
-                Value::String("p".into()),
+                Value::String(SharedText::from_host_str("p")),
             ]),
             Value::list([Value::Symbol("foo".into()), Value::Symbol("bar".into())]),
             Value::Symbol("args-out-of-range".into()),
@@ -736,8 +735,10 @@ fn interpreted_closure_printing_and_arity_condition_use_readable_slots() {
             "#
         ),
         Value::list([
-            Value::String("#[(x) ((+ x y)) ((y . 5))]".into()),
-            Value::String("(wrong-number-of-arguments #[(x) ((+ x y)) ((y . 5))] 0)".into(),),
+            Value::String(SharedText::from_host_str("#[(x) ((+ x y)) ((y . 5))]")),
+            Value::String(SharedText::from_host_str(
+                "(wrong-number-of-arguments #[(x) ((+ x y)) ((y . 5))] 0)"
+            ),),
         ])
     );
 }
@@ -757,7 +758,7 @@ fn interpreted_closure_printing_omits_unused_internal_activation_bindings() {
         ),
         Value::list([
             Value::Integer(3),
-            Value::String("#[(x) ((+ x 1)) (t)]".into()),
+            Value::String(SharedText::from_host_str("#[(x) ((+ x 1)) (t)]")),
         ])
     );
 }
@@ -773,7 +774,7 @@ fn interpreted_closure_print_circle_tracks_the_closure_identity() {
                     (prin1-to-string fun)))
             "#
         ),
-        Value::String("#1=#[nil (fun) ((fun . #1#))]".into())
+        Value::String(SharedText::from_host_str("#1=#[nil (fun) ((fun . #1#))]"))
     );
 }
 
@@ -1243,7 +1244,7 @@ fn literal_file_bytes_keep_the_unibyte_buffer_decoding_contract() {
         Value::list([
             Value::Nil,
             Value::list([Value::Integer(0xc3), Value::Integer(0xa4)]),
-            Value::String("ä".into()),
+            Value::String(SharedText::from_host_str("ä")),
             Value::T,
         ])
     );
@@ -1811,8 +1812,8 @@ fn buffer_file_name_accepts_explicit_buffer_argument() {
                          (buffer-file-name second)))"
         ),
         Value::list([
-            Value::String("/tmp/first-file".into()),
-            Value::String("/tmp/second-file".into()),
+            Value::String(SharedText::from_host_str("/tmp/first-file")),
+            Value::String(SharedText::from_host_str("/tmp/second-file")),
         ])
     );
 }
@@ -1830,7 +1831,7 @@ fn dead_buffer_objects_retain_their_visited_file_name() {
                         (buffer-live-p buffer)))"#,
         ),
         Value::list([
-            Value::String("/tmp/dead-file-buffer".into()),
+            Value::String(SharedText::from_host_str("/tmp/dead-file-buffer")),
             Value::Nil,
             Value::Nil,
         ])
@@ -2292,7 +2293,7 @@ fn kbd_parses_multi_event_and_symbolic_key_specs() {
             Value::Integer(2),
             Value::Integer('I' as i64),
             Value::Symbol("up".into()),
-            Value::String("ESC ESC ESC".into()),
+            Value::String(SharedText::from_host_str("ESC ESC ESC")),
         ])
     );
 }
@@ -2642,9 +2643,9 @@ fn make_local_variable_does_not_shadow_native_always_local_slots() {
                                            (current-buffer))))"#
         ),
         Value::list([
-            Value::String("fooobar".into()),
-            Value::String("fooobar".into()),
-            Value::String("fooobar".into()),
+            Value::String(SharedText::from_host_str("fooobar")),
+            Value::String(SharedText::from_host_str("fooobar")),
+            Value::String(SharedText::from_host_str("fooobar")),
         ])
     );
 }
@@ -2829,7 +2830,7 @@ fn loaded_gnu_eieio_instances_use_completed_inherited_slot_records() {
                              nil)))))"
             ),
             Value::list([
-                Value::String("source.cpp".into()),
+                Value::String(SharedText::from_host_str("source.cpp")),
                 Value::Integer(7),
                 Value::list([Value::Symbol("file".into()), Value::Symbol("own".into()),]),
             ])
@@ -3119,8 +3120,11 @@ fn cl_defmethod_can_widen_a_generic_with_an_optional_argument() {
                 "#
         ),
         Value::list([
-            Value::list([Value::String("first".into()), Value::Nil]),
-            Value::list([Value::String("second".into()), Value::T]),
+            Value::list([
+                Value::String(SharedText::from_host_str("first")),
+                Value::Nil
+            ]),
+            Value::list([Value::String(SharedText::from_host_str("second")), Value::T]),
         ])
     );
 }
@@ -3261,7 +3265,7 @@ fn cl_defmethod_dispatches_over_unspecialized_and_parent_eieio_methods() {
                    (sample-method-file
                     (make-instance 'sample-method-table :file \"a.c\")))"
         ),
-        Value::String("a.c".into())
+        Value::String(SharedText::from_host_str("a.c"))
     );
 }
 
@@ -3331,7 +3335,7 @@ fn cl_defmethod_dispatches_semanticdb_full_filename_shape() {
                      (setf (slot-value table 'parent-db) db)
                      (sample-db-full-filename table)))"
         ),
-        Value::String("/tmp/sys/cdefs.h".into())
+        Value::String(SharedText::from_host_str("/tmp/sys/cdefs.h"))
     );
 }
 
@@ -3799,9 +3803,9 @@ fn eieio_class_slots_return_slot_descriptor_records() {
             Value::Symbol("base-slot".into()),
             Value::Integer(1),
             Value::Symbol("own-slot".into()),
-            Value::String("hi".into()),
+            Value::String(SharedText::from_host_str("hi")),
             Value::T,
-            Value::String("Own slot".into()),
+            Value::String(SharedText::from_host_str("Own slot")),
             Value::list([
                 Value::cons(
                     Value::Symbol(":base-slot".into()),
@@ -4033,9 +4037,9 @@ fn defclass_constructor_initializes_and_updates_slots() {
         Value::list([
             Value::Symbol("sample-backend".into()),
             Value::Symbol("password-store".into()),
-            Value::String(".".into()),
-            Value::String(".".into()),
-            Value::String("example.org".into()),
+            Value::String(SharedText::from_host_str(".")),
+            Value::String(SharedText::from_host_str(".")),
+            Value::String(SharedText::from_host_str("example.org")),
         ])
     );
 }
@@ -4089,8 +4093,8 @@ fn setf_slot_value_updates_eieio_instances() {
                            (slot-value object 'path))))"
         ),
         Value::list([
-            Value::String("new".into()),
-            Value::String("/tmp/sample".into()),
+            Value::String(SharedText::from_host_str("new")),
+            Value::String(SharedText::from_host_str("/tmp/sample")),
         ])
     );
 }
@@ -4114,7 +4118,7 @@ fn macroexpanded_setf_follows_preferred_builtin_function_alias() {
         ),
         Value::list([
             Value::Symbol("eieio-oref".into()),
-            Value::String("new".into()),
+            Value::String(SharedText::from_host_str("new")),
         ])
     );
 }
@@ -4520,14 +4524,17 @@ fn cl_defmethod_dispatches_head_specializers() {
         Value::list([
             Value::list([Value::Symbol("a".into())]),
             Value::list([
-                Value::String("quatre".into()),
+                Value::String(SharedText::from_host_str("quatre")),
                 Value::list([Value::Integer(4)]),
             ]),
             Value::list([
-                Value::String("cinq".into()),
+                Value::String(SharedText::from_host_str("cinq")),
                 Value::list([Value::Integer(5)]),
             ]),
-            Value::list([Value::String("six".into()), Value::Symbol("a".into())]),
+            Value::list([
+                Value::String(SharedText::from_host_str("six")),
+                Value::Symbol("a".into())
+            ]),
         ])
     );
 }
@@ -4921,7 +4928,9 @@ fn align_c_function_declaration_matches_resource_output() {
                            (align (point-min) (point-max))
                            (buffer-string)))"#
             ),
-            Value::String("int\nmain (int\t argc,\n      char\t*argv[]);\n".into())
+            Value::String(SharedText::from_host_str(
+                "int\nmain (int\t argc,\n      char\t*argv[]);\n"
+            ))
         );
     });
 }
@@ -5118,9 +5127,9 @@ fn align_css_resource_case_matches_output() {
         load_gnu_batch_runtime(&mut interp);
 
         assert_eq!(
-                eval_str_with(
-                    &mut interp,
-                    r#"(progn
+            eval_str_with(
+                &mut interp,
+                r#"(progn
                          (require 'align)
                          (with-temp-buffer
                            (let ((indent-tabs-mode nil))
@@ -5128,12 +5137,11 @@ fn align_css_resource_case_matches_output() {
                              (insert "div {\n  border: 1px solid black;\n  padding: 25px 50px 75px 100px;\n  background-color: lightblue;\n}\np.center {\n  text-align: center;\n  color: red;\n}\n")
                              (align (point-min) (point-max))
                              (buffer-string))))"#
-                ),
-                Value::String(
-                    "div {\n  border:           1px solid black;\n  padding:          25px 50px 75px 100px;\n  background-color: lightblue;\n}\np.center {\n  text-align: center;\n  color:      red;\n}\n"
-                        .into()
-                )
-            );
+            ),
+            Value::String(SharedText::from_host_str(
+                "div {\n  border:           1px solid black;\n  padding:          25px 50px 75px 100px;\n  background-color: lightblue;\n}\np.center {\n  text-align: center;\n  color:      red;\n}\n"
+            ))
+        );
     });
 }
 
@@ -5621,7 +5629,7 @@ fn print_quoted_does_not_consume_an_elided_print_level() {
                    (print-quoted t))
                (prin1-to-string ''(a (b))))"
         ),
-        Value::String("'(a ...)".into())
+        Value::String(SharedText::from_host_str("'(a ...)"))
     );
 }
 
@@ -5702,8 +5710,11 @@ fn pcase_dolist_matches_or_and_let_nil_patterns() {
                    (nreverse pairs))"
         ),
         Value::list([
-            Value::list([Value::String("0.9".into()), Value::Nil]),
-            Value::list([Value::String("1.0".into()), Value::String("2.0".into()),]),
+            Value::list([Value::String(SharedText::from_host_str("0.9")), Value::Nil]),
+            Value::list([
+                Value::String(SharedText::from_host_str("1.0")),
+                Value::String(SharedText::from_host_str("2.0")),
+            ]),
         ])
     );
 }
@@ -6596,13 +6607,15 @@ fn kmacro_frontier_region_extractor_copies_deletes_and_rejects_an_unset_mark() {
         Value::list([
             Value::list([
                 Value::Symbol("error".into()),
-                Value::String("The mark is not set now, so there is no region".into()),
+                Value::String(SharedText::from_host_str(
+                    "The mark is not set now, so there is no region"
+                )),
             ]),
             Value::list([
                 Value::list([Value::cons(Value::Integer(2), Value::Integer(4))]),
-                Value::String("bc".into()),
+                Value::String(SharedText::from_host_str("bc")),
             ]),
-            Value::list([Value::Nil, Value::String("ad".into())]),
+            Value::list([Value::Nil, Value::String(SharedText::from_host_str("ad"))]),
         ])
     );
 }
@@ -6657,7 +6670,7 @@ fn rx_define_registers_custom_atoms_for_rx() {
             "rx",
             "(progn (rx-define sample-rx \"ab\") (rx sample-rx))",
         ),
-        Value::String("ab".into())
+        Value::String(SharedText::from_host_str("ab"))
     );
 }
 
@@ -6665,11 +6678,11 @@ fn rx_define_registers_custom_atoms_for_rx() {
 fn rx_repeat_supports_exact_repetition() {
     assert_eq!(
         eval_str_with_upstream_batch_feature("rx", "(rx (repeat 3 \"ab\"))"),
-        Value::String("\\(?:ab\\)\\{3\\}".into())
+        Value::String(SharedText::from_host_str("\\(?:ab\\)\\{3\\}"))
     );
     assert_eq!(
         eval_str_with_upstream_batch_feature("rx", "(rx (= 3 digit))"),
-        Value::String("[[:digit:]]\\{3\\}".into())
+        Value::String(SharedText::from_host_str("[[:digit:]]\\{3\\}"))
     );
     assert_eq!(
         eval_str_with_upstream_batch_feature(
@@ -6698,8 +6711,8 @@ fn rx_literal_evaluates_and_quotes_string_forms() {
                 "#
         ),
         Value::list([
-            Value::String("a\\.b".into()),
-            Value::String("^a\\.b\\?$".into()),
+            Value::String(SharedText::from_host_str("a\\.b")),
+            Value::String(SharedText::from_host_str("^a\\.b\\?$")),
             Value::Integer(0),
             Value::Nil,
         ])
@@ -6765,7 +6778,11 @@ fn setenv_is_lisp_local_and_does_not_mutate_the_host_process() {
                       (getenv name)))"#
             )
         ),
-        Value::list([Value::Nil, Value::String("lisp-only".into()), Value::Nil])
+        Value::list([
+            Value::Nil,
+            Value::String(SharedText::from_host_str("lisp-only")),
+            Value::Nil
+        ])
     );
     assert!(std::env::var_os(&name).is_none());
 }
@@ -6799,8 +6816,8 @@ fn expand_file_name_uses_lisp_home_environment() {
             )
         ),
         Value::list([
-            Value::String(home.into()),
-            Value::String(expected_child.into()),
+            Value::String(SharedText::new(home)),
+            Value::String(SharedText::new(expected_child)),
         ])
     );
 }
@@ -7107,8 +7124,8 @@ fn interpreted_macro_calls_reexpand_at_each_evaluation_like_gnu_eval_c() {
         ),
         Value::list([
             Value::Nil,
-            Value::String("fresh".into()),
-            Value::String("fresh".into()),
+            Value::String(SharedText::from_host_str("fresh")),
+            Value::String(SharedText::from_host_str("fresh")),
         ])
     );
 }
@@ -7478,7 +7495,7 @@ fn defalias_evaluates_computed_names_and_optional_docstrings() {
         Value::list([
             Value::Symbol("sample-computed-alias".into()),
             Value::Nil,
-            Value::String("computed alias documentation".into()),
+            Value::String(SharedText::from_host_str("computed alias documentation")),
         ])
     );
 }
@@ -7531,7 +7548,11 @@ fn functionp_and_funcall_accept_quoted_lambdas_but_cl_functionp_does_not() {
                    (cl-functionp '(lambda () t))
                    (funcall '(lambda (value) (concat value \"bar\")) \"foo\"))"
         ),
-        Value::list([Value::T, Value::Nil, Value::String("foobar".into())])
+        Value::list([
+            Value::T,
+            Value::Nil,
+            Value::String(SharedText::from_host_str("foobar"))
+        ])
     );
 }
 
@@ -7564,7 +7585,7 @@ fn positioned_source_lambdas_obey_the_dynamic_callable_contract() {
             Value::list([
                 Value::T,
                 Value::cons(Value::Integer(0), Value::Integer(1)),
-                Value::list([Value::String("some-executable".into())]),
+                Value::list([Value::String(SharedText::from_host_str("some-executable"))]),
             ]),
         ])
     );
@@ -7732,7 +7753,7 @@ fn pcase_seq_pattern_supports_seq_let_rest() {
             Value::list([
                 Value::Integer(1),
                 Value::Integer(4),
-                Value::list([Value::String("foobarbaz".into())]),
+                Value::list([Value::String(SharedText::from_host_str("foobarbaz"))]),
                 Value::list([
                     Value::Symbol(":display-sort-function".into()),
                     Value::Symbol("identity".into()),

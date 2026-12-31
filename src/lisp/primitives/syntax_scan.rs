@@ -93,7 +93,7 @@ fn error(message: &str) -> LispError {
 fn scan_error(message: &str, last_good: i64, from: i64) -> LispError {
     LispError::SignalValue(Value::list([
         Value::Symbol("scan-error".into()),
-        Value::String(message.into()),
+        Value::String(SharedText::from_host_str(message)),
         Value::Integer(last_good),
         Value::Integer(from),
     ]))

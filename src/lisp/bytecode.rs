@@ -1422,7 +1422,9 @@ pub(crate) mod tests {
             .code
             .with_bytes(|code| assert_eq!(code, &[0o211, 0o207]));
         assert_eq!(object.stack_depth, 3);
-        slots[1] = Value::String("\u{89}\u{87}".into());
+        slots[1] = Value::String(crate::lisp::types::SharedText::from_host_str(
+            "\u{89}\u{87}",
+        ));
         assert_eq!(
             ByteCodeObject::from_slots(&slots).unwrap_err(),
             ByteCodeError::NonUnibyteCode { char_index: 0 }
@@ -1461,14 +1463,14 @@ pub(crate) mod tests {
         // Genuine shape but with an undefined opcode byte.
         let slots = [
             Value::Integer(0),
-            Value::String("\u{53}".into()), // 0o123 is Sub1 — fine; use 0o153
+            Value::String(crate::lisp::types::SharedText::from_host_str("\u{53}")), // 0o123 is Sub1 — fine; use 0o153
             Value::vector([]),
             Value::Integer(2),
         ];
         assert!(ByteCodeObject::from_slots(&slots).unwrap().is_some());
         let slots = [
             Value::Integer(0),
-            Value::String("\u{6B}".into()), // 0o153: undefined in GNU 30.2
+            Value::String(crate::lisp::types::SharedText::from_host_str("\u{6B}")), // 0o153: undefined in GNU 30.2
             Value::vector([]),
             Value::Integer(2),
         ];

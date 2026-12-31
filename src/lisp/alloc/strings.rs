@@ -114,6 +114,49 @@ unsafe fn set_free(cell: *mut StringCell) {
 /// The index of `u.s.data' among a cell's words.
 const DATA_WORD: usize = SharedStringState::DATA_OFFSET / std::mem::size_of::<usize>();
 
+/// A Lisp string by its cell's address: a handle copied without a count,
+/// which keeps nothing alive.
+///
+/// Code outside the crate makes none: a string made there with no
+/// runtime and kept across a public entry's collection would be no root
+/// of it, and would be swept under its holder.  An example for `new'
+/// and one for each conversion that would make one, none of which
+/// compiles; the other functions that make one are the crate's own or
+/// private.  `new':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::StringObjectRef::new(String::new());
+/// ```
+///
+/// `From<String>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::StringObjectRef as From<String>>::from(String::new());
+/// ```
+///
+/// `From<&str>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::StringObjectRef as From<&str>>::from("");
+/// ```
+///
+/// `From<&String>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::StringObjectRef as From<&String>>::from(&String::new());
+/// ```
+///
+/// `FromIterator<char>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::StringObjectRef as FromIterator<char>>::from_iter(['a']);
+/// ```
+///
+/// `FromIterator<&char>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::StringObjectRef as FromIterator<&char>>::from_iter(&['a']);
+/// ```
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 pub struct StringObjectRef(NonNull<StringCell>);

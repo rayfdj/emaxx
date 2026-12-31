@@ -390,7 +390,7 @@ impl<'a> ModeLine<'a> {
         let mut literal = false;
         'tail_recurse: loop {
             if depth > 100 {
-                elt = Value::String("*too-deep*".into());
+                elt = Value::String(SharedText::from_host_str("*too-deep*"));
             }
             depth += 1;
             match elt.kind() {
@@ -455,7 +455,7 @@ impl<'a> ModeLine<'a> {
                         // (SYMBOL THEN [ELSE]).
                         let value = symbol_value(interp, env, car)?;
                         let Kind::Cons(branches) = cdr.kind() else {
-                            elt = Value::String("*invalid*".into());
+                            elt = Value::String(SharedText::from_host_str("*invalid*"));
                             continue 'tail_recurse;
                         };
                         if value.is_some_and(|value| !value.is_nil()) {
@@ -470,7 +470,7 @@ impl<'a> ModeLine<'a> {
                                 continue 'tail_recurse;
                             }
                             _ => {
-                                elt = Value::String("*invalid*".into());
+                                elt = Value::String(SharedText::from_host_str("*invalid*"));
                                 continue 'tail_recurse;
                             }
                         }
@@ -547,7 +547,7 @@ impl<'a> ModeLine<'a> {
                     break 'tail_recurse;
                 }
                 _ => {
-                    elt = Value::String("*invalid*".into());
+                    elt = Value::String(SharedText::from_host_str("*invalid*"));
                     continue 'tail_recurse;
                 }
             }
@@ -752,7 +752,8 @@ impl<'a> ModeLine<'a> {
                             n += self.store_noprop(interp, &spec, field, prec);
                         }
                         Target::String => {
-                            let tem = Value::String(spec.iter().collect::<String>().into());
+                            let tem =
+                                Value::String(SharedText::new(spec.iter().collect::<String>()));
                             props = primitive(
                                 interp,
                                 env,
@@ -825,7 +826,7 @@ impl<'a> ModeLine<'a> {
         let face_symbol = Value::Symbol(cached_symbol!("face").symbol());
         if empty {
             len = 0;
-            lisp_string = Value::String(String::new().into());
+            lisp_string = Value::String(SharedText::new(String::new()));
             if props.is_nil() {
                 props = self.string_face_prop;
             } else if !self.string_face.is_nil() {
@@ -1269,7 +1270,9 @@ fn log_redisplay_error(
                 interp,
                 "format-message",
                 &[
-                    Value::String("Error during redisplay: %S signaled %S".into()),
+                    Value::String(SharedText::from_host_str(
+                        "Error during redisplay: %S signaled %S",
+                    )),
                     Value::list(std::iter::once(function).chain(args.iter().cloned())),
                     crate::lisp::eval::error_condition_value(&LispError::from(error)),
                 ],
@@ -1961,7 +1964,7 @@ pub(super) fn format_mode_line(
     // Formatting is a no-op when noninteractive (the frame is only half
     // made); a frontend that publishes window geometry is interactive.
     if format.is_nil() || interactive_window_metrics().is_none() {
-        return Ok(Value::String(String::new().into()));
+        return Ok(Value::String(SharedText::new(String::new())));
     }
     let no_props = face.integer_value().is_some();
     if no_props {
@@ -2069,11 +2072,13 @@ impl ModeLine<'_> {
     /// concatenated.
     fn result(&mut self, interp: &mut Interpreter, env: &mut Env) -> Result<Value, LispError> {
         match self.target {
-            Target::NoProp => Ok(Value::String(std::mem::take(&mut self.noprop).into())),
+            Target::NoProp => Ok(Value::String(SharedText::new(std::mem::take(
+                &mut self.noprop,
+            )))),
             _ => {
                 let pieces: Vec<Value> = self.strings.iter().copied().collect();
                 if pieces.is_empty() {
-                    return Ok(Value::String(String::new().into()));
+                    return Ok(Value::String(SharedText::new(String::new())));
                 }
                 primitive(interp, env, "concat", &pieces)
             }
@@ -2168,5 +2173,8 @@ pub(super) fn display_mode_line(
     // Fill up with spaces.
     ml.display_string(interp, env, Some(vec![' ']), None, None, 0, 10_000, -1)?;
     let row = ml.row.take().expect("display row");
-    Ok((row.text, row.faces.iter().copied().collect()))
+    Ok((
+        row.text,
+        FaceSpans::from_iterator(row.faces.iter().copied()),
+    ))
 }

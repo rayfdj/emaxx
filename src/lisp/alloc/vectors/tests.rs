@@ -319,7 +319,9 @@ fn hold_symbol_in_large_vector(
     let symbol = crate::lisp::primitives::call(
         interpreter,
         "make-symbol",
-        &[Value::String("held".into())],
+        &[Value::String(
+            crate::lisp::types::SharedText::from_host_str("held"),
+        )],
         &mut Env::new(),
     )
     .expect("make a symbol");

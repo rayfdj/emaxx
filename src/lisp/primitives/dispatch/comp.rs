@@ -22,8 +22,8 @@ fn source_hash(path: &Path) -> Result<String, LispError> {
         LispError::SignalValue(Value::list([
             Value::symbol("file-error"),
             Value::string("Opening source file"),
-            Value::String(error.to_string().into()),
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(error.to_string())),
+            Value::String(SharedText::new(path.display().to_string())),
         ]))
     })?;
     let digest = if path.extension().is_some_and(|extension| extension == "gz") {
@@ -35,7 +35,7 @@ fn source_hash(path: &Path) -> Result<String, LispError> {
         LispError::SignalValue(Value::list([
             Value::symbol("file-notify-error"),
             Value::string("hashing failed"),
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
         ]))
     })?;
     let mut hex = crate::lisp::md5::hex_digest(digest);
@@ -86,7 +86,7 @@ fn loadsearch_regexps(interp: &mut Interpreter, env: &mut Env) -> Result<[Value;
         interp,
         env,
         "regexp-quote",
-        &[Value::String(relative.into())],
+        &[Value::String(SharedText::new(relative))],
     )?;
     let system = c_primitive(
         interp,
@@ -124,7 +124,7 @@ pub(crate) fn comp_el_to_eln_rel_filename(
     if !c_primitive(interp, env, "file-exists-p", &[Value::string(&filename)])?.is_truthy() {
         return Err(LispError::SignalValue(Value::list([
             Value::symbol("file-missing"),
-            Value::String(filename.into()),
+            Value::String(SharedText::new(filename)),
         ])));
     }
     let content_hash = source_hash(Path::new(&filename))?;
@@ -280,7 +280,7 @@ fn comp_el_to_eln_filename(
         interp,
         env,
         "expand-file-name",
-        &[Value::String(relative.into()), base_dir],
+        &[Value::String(SharedText::new(relative)), base_dir],
     )
 }
 
@@ -418,7 +418,7 @@ define_dispatch!(
             "comp-el-to-eln-rel-filename" => {
                 need_args(name, args, 1)?;
                 comp_el_to_eln_rel_filename(interp, &args[0], env)
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
             }
             "comp-el-to-eln-filename" => {
                 need_arg_range(name, args, 1, 2)?;
@@ -438,7 +438,7 @@ define_dispatch!(
                 acquired.map_err(|message| {
                     LispError::SignalValue(Value::list([
                         Value::symbol("native-compiler-error"),
-                        Value::String(message.into()),
+                        Value::String(SharedText::new(message)),
                     ]))
                 })?;
                 // Fcomp__init_ctxt: "Return t on success."

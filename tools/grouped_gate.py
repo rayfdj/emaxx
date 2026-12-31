@@ -6,6 +6,9 @@ each process may safely reuse EMAXX_IMAGE_TEMPLATE.  Only measured pairs run
 at the same time.  The script discovers the libtest inventory from the exact
 binary it built and refuses missing, duplicate, or newly-unclassified eval
 groups.  It never retries a failed test.
+
+`--list-group NAME' prints the names this schedule gives one library group
+and runs no test: a run made outside the gate takes its selection from it.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from typing import BinaryIO, Sequence
 
@@ -648,6 +652,33 @@ def run_cargo_stage(
     }
 
 
+def group_names(name: str, profile: str) -> list[str]:
+    """The names classify_inventory gives the library group NAME, from the
+    inventory of the library test binary discover_test_binary builds for
+    PROFILE: what main schedules for that group.  For `--list-group',
+    which runs no test."""
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            test_binary = discover_test_binary(profile, Path(directory))
+        except GateError:
+            build_log = Path(directory) / "build.log"
+            if build_log.is_file():
+                sys.stderr.write(build_log.read_text(errors="replace"))
+            raise
+    listing = subprocess.run(
+        [str(test_binary), "--list", "--format=terse"],
+        cwd=PROJECT_ROOT,
+        env=gate_environment(False),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if listing.returncode != 0:
+        raise GateError(f"listing tests failed with {listing.returncode}")
+    groups, _ = classify_inventory(parse_inventory(listing.stdout), "lib")
+    return groups[name]
+
+
 def write_summary(path: Path, summary: dict[str, object]) -> None:
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
@@ -682,11 +713,25 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         type=Path,
         help="new output directory (default: target/grouped-gate/run-...)",
     )
+    parser.add_argument(
+        "--list-group",
+        choices=[spec.name for phase in LIB_PHASES for spec in phase],
+        help="print the names of the library tests this gate schedules in "
+        "the group, one a line, and run none",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.list_group is not None:
+        try:
+            names = group_names(args.list_group, args.profile)
+        except (GateError, OSError, subprocess.SubprocessError) as error:
+            print(f"GROUPED GATE LISTING FAILED: {error}", file=sys.stderr)
+            return 1
+        print("\n".join(names))
+        return 0
     artifact_root = args.artifact_root or (
         PROJECT_ROOT
         / "target"

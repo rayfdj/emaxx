@@ -5404,14 +5404,11 @@ fn serial_configuration(
     plist_items_put(
         &mut contact_items,
         cached_symbol!(":summary"),
-        Value::String(
-            format!(
-                "{}{parity_summary}{}",
-                bytesize.as_integer()?,
-                stopbits.as_integer()?
-            )
-            .into(),
-        ),
+        Value::String(SharedText::new(format!(
+            "{}{parity_summary}{}",
+            bytesize.as_integer()?,
+            stopbits.as_integer()?
+        ))),
     );
     Ok((config, Value::list(contact_items)))
 }
@@ -5705,7 +5702,10 @@ pub(crate) fn run_process_sentinel(
                     call_function_value(
                         interp,
                         &sentinel,
-                        &[process_id.value(), Value::String(event.to_string().into())],
+                        &[
+                            process_id.value(),
+                            Value::String(SharedText::new(event.to_string())),
+                        ],
                         env,
                     )?;
                 } else {
@@ -5736,7 +5736,7 @@ fn run_process_log(
             &[
                 server_id.value(),
                 client_id.value(),
-                Value::String(message.to_string().into()),
+                Value::String(SharedText::new(message.to_string())),
             ],
             env,
         )?;
@@ -6729,7 +6729,7 @@ fn server_accept_connection(
                     &[
                         server_id.value(),
                         Value::Nil,
-                        Value::String(format!("accept failed with code{code}\n").into()),
+                        Value::String(SharedText::new(format!("accept failed with code{code}\n"))),
                     ],
                     env,
                 )?;
@@ -6777,7 +6777,7 @@ fn server_accept_connection(
             plist_items_put(
                 &mut contact_items,
                 cached_symbol!(":host"),
-                Value::String(host.clone().unwrap_or_default().into()),
+                Value::String(SharedText::new(host.clone().unwrap_or_default())),
             );
             plist_items_put(
                 &mut contact_items,
@@ -6805,7 +6805,7 @@ fn server_accept_connection(
             plist_items_put(
                 &mut contact_items,
                 cached_symbol!(":remote"),
-                Value::String(String::new().into()),
+                Value::String(SharedText::new(String::new())),
             );
             String::new()
         }

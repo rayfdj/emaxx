@@ -673,15 +673,15 @@ impl Interpreter {
             RootSlot::RememberedScalars,
             Value::list([
                 pair(
-                    Value::String("next-buffer-id".into()),
+                    Value::String(SharedText::from_host_str("next-buffer-id")),
                     Value::Integer(self.next_buffer_id as i64),
                 ),
                 pair(
-                    Value::String("lossage-size".into()),
+                    Value::String(SharedText::from_host_str("lossage-size")),
                     Value::Integer(self.lossage_size),
                 ),
                 pair(
-                    Value::String("builtin-doc-offsets".into()),
+                    Value::String(SharedText::from_host_str("builtin-doc-offsets")),
                     Value::list(
                         doc_offsets.into_iter().map(|(name, offset)| {
                             pair(Value::symbol(name), Value::Integer(*offset))
@@ -689,7 +689,7 @@ impl Interpreter {
                     ),
                 ),
                 pair(
-                    Value::String("finalizers-run".into()),
+                    Value::String(SharedText::from_host_str("finalizers-run")),
                     Value::Integer(self.finalizers_run as i64),
                 ),
             ]),

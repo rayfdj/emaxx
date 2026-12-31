@@ -119,7 +119,7 @@ fn preloaded_latin_charset_coding_preserves_ascii_and_non_ascii_bytes() {
         &mut interp,
         "encode-coding-string",
         &[
-            Value::String("foó".into()),
+            Value::String(SharedText::from_host_str("foó")),
             Value::Symbol("sample-latin-charset".into()),
         ],
         &mut env,
@@ -231,7 +231,7 @@ fn funcall_message_builtin_from_lambda() {
         .iter()
         .try_fold(Value::Nil, |_, form| interp.eval(form, &mut env))
         .expect("direct message-call should evaluate");
-    assert_eq!(result, Value::String("value=42".into()));
+    assert_eq!(result, Value::String(SharedText::from_host_str("value=42")));
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn apply_format_message_from_lambda() {
         .iter()
         .try_fold(Value::Nil, |_, form| interp.eval(form, &mut env))
         .expect("format-message lambda should evaluate");
-    assert_eq!(result, Value::String("value=42".into()));
+    assert_eq!(result, Value::String(SharedText::from_host_str("value=42")));
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn apply_format_message_top_level() {
         .iter()
         .try_fold(Value::Nil, |_, form| interp.eval(form, &mut env))
         .expect("top-level apply format-message should evaluate");
-    assert_eq!(result, Value::String("value=42".into()));
+    assert_eq!(result, Value::String(SharedText::from_host_str("value=42")));
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn direct_format_message_top_level() {
         .iter()
         .try_fold(Value::Nil, |_, form| interp.eval(form, &mut env))
         .expect("top-level direct format-message should evaluate");
-    assert_eq!(result, Value::String("value=42".into()));
+    assert_eq!(result, Value::String(SharedText::from_host_str("value=42")));
 }
 
 #[test]
@@ -575,7 +575,7 @@ fn make_temp_file_creates_a_file_for_relative_prefix() {
         &mut interp,
         &mut env,
         "make-temp-file",
-        &[Value::String("emaxx-compat-".into())],
+        &[Value::String(SharedText::from_host_str("emaxx-compat-"))],
     )
     .expect("create temp file")
     .as_string()
@@ -595,30 +595,33 @@ fn file_name_extension_helpers_match_archive_usage() {
             &mut interp,
             &mut env,
             "file-name-base",
-            &[Value::String("/tmp/demo.tar.gz".into())],
+            &[Value::String(SharedText::from_host_str("/tmp/demo.tar.gz"))],
         )
         .expect("base name"),
-        Value::String("demo.tar".into())
+        Value::String(SharedText::from_host_str("demo.tar"))
     );
     assert_eq!(
         crate::test_support::call_lisp_function(
             &mut interp,
             &mut env,
             "file-name-sans-extension",
-            &[Value::String("demo.tar.gz".into())],
+            &[Value::String(SharedText::from_host_str("demo.tar.gz"))],
         )
         .expect("strip suffix"),
-        Value::String("demo.tar".into())
+        Value::String(SharedText::from_host_str("demo.tar"))
     );
     assert_eq!(
         crate::test_support::call_lisp_function(
             &mut interp,
             &mut env,
             "file-name-extension",
-            &[Value::String("demo.tar.gz".into()), Value::T],
+            &[
+                Value::String(SharedText::from_host_str("demo.tar.gz")),
+                Value::T
+            ],
         )
         .expect("extension with period"),
-        Value::String(".gz".into())
+        Value::String(SharedText::from_host_str(".gz"))
     );
 }
 
@@ -647,7 +650,7 @@ fn rename_visited_file_moves_disk_file_and_updates_buffer_path() {
         &mut interp,
         &mut env,
         "rename-visited-file",
-        &[Value::String(new_path.clone().into())],
+        &[Value::String(SharedText::new(new_path.clone()))],
     )
     .expect("rename visited file");
 
@@ -815,7 +818,7 @@ fn write_region_checks_supersession_when_lockfile_creation_is_disabled() {
         &[
             Value::Nil,
             Value::Nil,
-            Value::String(path.clone().into()),
+            Value::String(SharedText::new(path.clone())),
             Value::Nil,
             Value::T,
         ],
@@ -966,7 +969,7 @@ fn revert_buffer_dynamic_nil_suppresses_buffer_local_revert_function() {
         )
         .expect("evaluate revert form");
 
-        assert_eq!(result, Value::String("fresh".into()));
+        assert_eq!(result, Value::String(SharedText::from_host_str("fresh")));
         std::fs::remove_file(path).expect("cleanup dynamic revert file");
     });
 }
@@ -994,7 +997,7 @@ fn get_byte_reads_unibyte_buffer_positions() {
         call(
             &mut interp,
             "get-byte",
-            &[Value::Nil, Value::String("A".into())],
+            &[Value::Nil, Value::String(SharedText::from_host_str("A"))],
             &mut env,
         )
         .expect("read first string byte"),
@@ -1005,7 +1008,7 @@ fn get_byte_reads_unibyte_buffer_positions() {
         call(
             &mut interp,
             "get-byte",
-            &[Value::Nil, Value::String(String::new().into())],
+            &[Value::Nil, Value::String(SharedText::new(String::new()))],
             &mut env,
         )
         .expect("read terminating NUL from an empty string"),
@@ -1098,7 +1101,10 @@ fn call_process_sends_stderr_to_its_file_and_output_to_the_buffer() {
         .join(format!("emaxx-process-stderr-test-{}", std::process::id()))
         .display()
         .to_string();
-    let destination = Value::list([Value::T, Value::String(stderr_path.clone().into())]);
+    let destination = Value::list([
+        Value::T,
+        Value::String(SharedText::new(stderr_path.clone())),
+    ]);
 
     // Pin the read coding: under LANG=C the process-output decode answers
     // Latin-1 for byte 0xFF on BOTH binaries (GNU: char 255), while the
@@ -1215,7 +1221,7 @@ fn process_coding_alist_overrides_the_default_for_synchronous_output() {
     interp.set_symbol_value_cell(
         "process-coding-system-alist",
         Value::list([Value::cons(
-            Value::String("\\`sh\\'".into()),
+            Value::String(SharedText::from_host_str("\\`sh\\'")),
             Value::cons(
                 Value::Symbol("raw-text-unix".into()),
                 Value::Symbol("raw-text-unix".into()),
@@ -1324,7 +1330,7 @@ fn file_regular_p_distinguishes_files_from_directories() {
         call(
             &mut interp,
             "file-regular-p",
-            &[Value::String(file.display().to_string().into())],
+            &[Value::String(SharedText::new(file.display().to_string()))],
             &mut env,
         )
         .expect("regular file"),
@@ -1334,7 +1340,7 @@ fn file_regular_p_distinguishes_files_from_directories() {
         call(
             &mut interp,
             "file-regular-p",
-            &[Value::String(dir.display().to_string().into())],
+            &[Value::String(SharedText::new(dir.display().to_string()))],
             &mut env,
         )
         .expect("directory"),
@@ -1357,9 +1363,9 @@ fn write_region_reports_output_errors_as_file_error() {
         &mut interp,
         "write-region",
         &[
-            Value::String("content".into()),
+            Value::String(SharedText::from_host_str("content")),
             Value::Nil,
-            Value::String(path.clone().into()),
+            Value::String(SharedText::new(path.clone())),
         ],
         &mut env,
     )
@@ -1371,9 +1377,11 @@ fn write_region_reports_output_errors_as_file_error() {
     assert_eq!(items.first(), Some(&Value::Symbol("file-error".into())));
     assert_eq!(
         items.get(1),
-        Some(&Value::String("Opening output file".into()))
+        Some(&Value::String(SharedText::from_host_str(
+            "Opening output file"
+        )))
     );
-    assert_eq!(items.get(3), Some(&Value::String(path.into())));
+    assert_eq!(items.get(3), Some(&Value::String(SharedText::new(path))));
     std::fs::remove_dir_all(directory).expect("cleanup temp directory");
 }
 
@@ -1398,7 +1406,7 @@ fn value_less_vectors_break_ties_after_equal_prefix_values() {
     let cases = vec![
         ("number", Value::Integer(1)),
         ("symbol", Value::Symbol("a".into())),
-        ("string", Value::String("a".into())),
+        ("string", Value::String(SharedText::from_host_str("a"))),
         ("list", Value::list([Value::Integer(1), Value::Integer(2)])),
         (
             "vector",
@@ -1503,14 +1511,14 @@ fn value_less_selected_upstream_ordered_cases_match_emacs() {
     let uninterned_a = call(
         &mut interp,
         "make-symbol",
-        &[Value::String("a".into())],
+        &[Value::String(SharedText::from_host_str("a"))],
         &mut env,
     )
     .expect("make uninterned a");
     let uninterned_b = call(
         &mut interp,
         "make-symbol",
-        &[Value::String("b".into())],
+        &[Value::String(SharedText::from_host_str("b"))],
         &mut env,
     )
     .expect("make uninterned b");
@@ -1845,7 +1853,7 @@ fn value_less_selected_upstream_unordered_cases_match_emacs() {
     let uninterned_a = call(
         &mut interp,
         "make-symbol",
-        &[Value::String("a".into())],
+        &[Value::String(SharedText::from_host_str("a"))],
         &mut env,
     )
     .expect("make uninterned a");
@@ -1969,7 +1977,7 @@ fn value_less_selected_upstream_type_mismatch_cases_match_emacs() {
     let values = vec![
         ("number", Value::Integer(1)),
         ("symbol", Value::Symbol("a".into())),
-        ("string", Value::String("a".into())),
+        ("string", Value::String(SharedText::from_host_str("a"))),
         (
             "list",
             Value::list([Value::Symbol("a".into()), Value::Symbol("b".into())]),
@@ -2192,7 +2200,10 @@ fn member_ignore_case_matches_strings_case_insensitively_on_the_image() {
         )
         .expect("member-ignore-case on the dumped image"),
         Value::list([
-            Value::list([Value::String("foo".into()), Value::String("baz".into())]),
+            Value::list([
+                Value::String(SharedText::from_host_str("foo")),
+                Value::String(SharedText::from_host_str("baz"))
+            ]),
             Value::Nil,
             Value::Nil,
         ])
@@ -2218,7 +2229,7 @@ fn unicode_property_registry_uses_the_c_owned_symbol_value_cell() {
     interp.set_symbol_value_cell("char-code-property-alist", global_registry);
     let lexical_registry = Value::list([Value::cons(
         Value::symbol("probe"),
-        Value::String("wrong.el".into()),
+        Value::String(SharedText::from_host_str("wrong.el")),
     )]);
     let mut env = crate::lisp::types::Env::from_vec(vec![crate::lisp::types::EnvFrame::bindings(
         [("char-code-property-alist".into(), lexical_registry)],

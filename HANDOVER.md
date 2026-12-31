@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 11 of 30 done
+### M2: structure and performance — 12 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -543,6 +543,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 442: the closing audit; a key sequence's array and
   make-process's arguments kept as GNU's code keeps them, and every
   site of the three corrected censuses read, none left.  A2.5 closes.
+  Round 478: stage 8's two controls (the plan's stage 3 command and the
+  gate's lightweight group, each at four test threads in one process)
+  pass by hand and are in no workflow, the approved step's job having no
+  tree of GNU's; C5.3's property, found broken by two types made public
+  for their examples, is restored and the item done; A4.7, C5.1 and D43
+  wait for the controls' logs from CI.
 - **Done: A2.5** (round 442).  Its condition holds: the aliasing
   plan's stages A0 to A7 landed (rounds 401 to 430); every site of the
   unbind sweep, redone in round 442 (158 lines), is fixed or holds no
@@ -551,6 +557,16 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   audit (m2/a25-close.md on the notes branch) and its review found two
   holes, the key sequence's array and make-process's arguments, both
   fixed in round 442, and the fix's review found no other.
+- **Done: C5.3** (round 478).  No public function of the library that
+  can run Lisp or touch the heap is reached from outside the crate
+  without a `Runtime': rustdoc's listing of the public API, 295
+  functions, classed by hand with none breaking the property; a probe
+  outside the crate that read 2,000 swept strings no longer compiles;
+  thirteen examples that must not compile guard the constructors of the
+  two heap types that are public by name; the round's review could write
+  no use that breaks it.  The owner decided the item closes on
+  hand-checks, its gate having been written twice and held back (rounds
+  396 and 398).
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -29265,6 +29281,167 @@ setup_process_coding_systems's check now refuses). A 13-form
   growth, which aborts where GNU signals memory_full, is added to D133.
   The owner approved stage 8's CI control of the plan of runtime
   ownership on 28 December 2026; it is round 478.
+- **Round 478: stage 8 of the plan of runtime ownership, the two
+  parallel controls and the records; C5.3's property found broken and
+  restored (M2; C5.3 done, A4.7, C5.1 and D43 not closed).**  **GNU**:
+  one global_lock (thread.c) lets one thread at a time run Lisp, and
+  code outside the core, a module, reaches Lisp values only through its
+  `emacs_env' (emacs-module.h; module.c roots what it hands out):
+  make_string and the specpdl are not a module's to call.  **Before**:
+  stage 8's controls were not written.  And two types of the heap, made
+  public for the examples in their documentation after round 398's
+  hand-check of C5.3, had public constructors: from outside the crate,
+  in safe code and with no `Runtime',
+  `emaxx::lisp::StringObjectRef::new' and its `From' and `FromIterator'
+  impls made Lisp strings, and `emaxx::lisp::RootedVec' entered its
+  buffer in the registry every collection reads.  A probe outside the
+  crate kept 2,000 such strings across a public entry that collected,
+  and 2,000 of 2,000 then read another string's bytes; the vector's race
+  is by reading (its probe ran clean).  Of the 307 public functions
+  rustdoc lists, 46 broke the property.  **The controls**: the command
+  of the plan's stage 3 (`lisp::types::', `lisp::alloc::' and `eval_01',
+  512 tests) and the gate's whole lightweight group (920 tests), each in
+  one test process at `--test-threads=4'; the second takes its names
+  from `tools/grouped_gate.py --list-group lightweight' (new: it prints
+  what classify_inventory schedules in a group and runs nothing), so no
+  list is kept by hand and the gate is unchanged.  Run by hand as the
+  step ran them, both pass: three times of three at 75e51ec3 (511 and
+  919 tests) and once each at the library's last source; on the commit
+  before the plan's stage 3 (617fc9fb) the first fails three times of
+  three at four threads (14 tests failed, an abort, a segmentation
+  fault) and passes at one, and on the commit before round 395
+  (6d49b233) it passes three of three.  libtest takes `--test-threads'
+  before RUST_TEST_THREADS, and another step's variable does not reach
+  the step.  **The step is in no workflow.**  The owner approved one
+  step of compat-runner.yml; written there (75e51ec3) it cannot pass,
+  since both controls boot GNU's Lisp from its built tree at `../emacs'
+  (without it 373 of 511 and 138 of 919 tests failed) and that job
+  checks out Emaxx alone.  A step that always fails does not land, and
+  any place that works (the frozen run's job, or GNU's checkout, cache
+  and build copied into compat-runner.yml) is more than was approved:
+  the step was taken out again before landing and its place is the
+  owner's to decide.  docs/testing.md ("The parallel controls") gives
+  the two commands; the plan's stage 8 and D43's entry here say what ran
+  and what did not; the honesty audit's rows 157 and 84 have notes (Lisp
+  runs on the main OS thread now, so row 157's difference no longer
+  shows: the probe reads "R" and 1 on both).  **C5.3 restored**: the two
+  types stay nameable from outside, since their examples take a value as
+  a parameter and so check the real methods' signatures, and no
+  constructor of either is reachable there.  `SharedText::new',
+  `RootedVec::new', `with_capacity' and `from_vec' are the crate's own;
+  the constructing impls are removed (`From<String>', `From<&str>',
+  `From<&String>', `FromIterator<char>' and `FromIterator<&char>' of the
+  string; `Default', `From<Vec<T>>' and `FromIterator<T>' of the vector,
+  whose iterator body is the crate's `RootedVec::from_iterator').  1,351
+  sites in 73 files name the function the removed impl called (1,322
+  strings: `SharedText::new' at 240 where the bound was `From<String>',
+  `SharedText::from_host_str' at 1,082 where it was `From<&str>'; 29
+  vectors), 295 of them outside test code.  No trait, token, marker
+  type, feature, cfg, static or wrapper is added.  What shows the
+  property: rustdoc's listing of the public API classed by hand again,
+  295 functions and none breaking it (the 34 remaining methods of the
+  two types each take a value of the type, which no public function
+  makes or returns); the probe no longer compiles (E0624 on `new' and
+  `from_vec'); and thirteen `compile_fail' examples, one a constructor.
+  **Tests**: the first twelve examples in their own commit before the
+  change, where all twelve compiled and the doc stage failed twelve of
+  thirty; the thirteenth, for `from_iterator', after the review; all
+  thirty-one of the crate fail for their own reason (thirty flipped to
+  plain examples and rustc's code and message read, the thirty-first
+  read from a probe outside the crate: 1.100.0's rustdoc does not check
+  a fence's code on the stable channel).  RootedVec's four older
+  examples take the vector as a parameter, and the passing one's
+  assertion, with its values, is the library test
+  `cells_and_set_store_into_the_buffer', which holds the runtime.
+  cli_parity's test of a CPU profile across the backtrace's growth is
+  two tests, GNU 30.2 having died in round 477's CI run of its own race
+  (the note on that run, below): the comparison with GNU grows the
+  backtrace before the profiler starts, and the profile taken while it
+  grows is a test of Emaxx alone against what GNU printed in each of the
+  588 runs of 600 it survived.  **The review** (one reviewer, the whole
+  round): the workflow diff, the controls, the listing mode, the runs'
+  logs, the sites, the tests and the property pass.  It could write no
+  use from outside the crate that makes, obtains or keeps a handle into
+  the heap; its script explains 695 of the diff's 740 hunks by the
+  rewrite forms and it read the other 45; each of the 111 sites where
+  `SharedText::new' holds a conversion kept the receiver it had.  Four
+  findings, all corrected and closed by its re-check, whose five smaller
+  ones (a comment that gave GNU's nine memory exhaustions to the race
+  gdb showed for its three faults, three sentences of the records, and
+  the plan's two references to this entry and to the item's mark) are
+  corrected too: ten sentences of the records placed the step in CI
+  (they now say it is in no workflow); the controls' counts and "the
+  round's head" were 75e51ec3's (the figures above are the last
+  source's); `from_iterator' had no example (the thirteenth); the plan
+  said each example names its trait impl in full (eight do; four are
+  inherent functions).  **Validation** of the round's source, gate
+  profile, one test thread a process, run as a user other than root, on
+  c0bfc396 (the two commits after it change this file and the
+  milestones' mark): the grouped gate 3,921 passed, 0 failed, 2 ignored;
+  cli 30, cli_parity 324, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 31 that
+  must fail to compile; the harness's own tests 59.  A gate begun on
+  c1a780c8 was stopped twelve minutes in, the re-check's findings
+  changing a comment of tests/cli_parity.rs, no test having failed.  At
+  a4ac1562, the library's last source: the first control 512 of 512 (54,
+  43 and 415) and the second 920 of 920, each at four threads, and the
+  doc stage.  cli_parity's two profile tests pass on the gate profile.
+  The library's tests at 5db6e4d6's source, plain and under
+  EMAXX_GC_VERIFY=1 and run as root: 3,918 passed, 2 ignored, and the
+  same 3 failed both ways, tests that expect a write to be refused and
+  pass as the gate's user.  The round audit reports no hard finding (43
+  assertion lines rewritten with their constructor's new name, their
+  values the base's; one tool changed, grouped_gate.py's listing mode),
+  4,362 changed lines with two tests added: the library's
+  `cells_and_set_store_into_the_buffer' and cli_parity's profile taken
+  while the backtrace grows.  Clippy `-D warnings' and rustfmt clean.
+  **Cost** (callgrind, the minimal environment, the base b478a, round
+  477's code, the head h478b, 5db6e4d6's code; the commits after it
+  change tests, comments, an example and records, and the clean release
+  of the round's last source has the same `.text').  The release's
+  `.text' is 18,208 bytes smaller.  11,966 of its functions are the
+  base's but for the two constructors' new names; 576 differ, the 575
+  that hold `SymbolName::intern_str' in line in both releases and one
+  natively compiled subr that holds it at the head alone.  The cause is
+  one closure: its body called the generic `From::from', which made
+  rustc capture `text' by address; it now calls a function whose
+  parameter is a `&str', the argument is reborrowed, and the closure
+  holds the text itself, so each of the 1,285 sites passes it in two
+  registers where it stored it and passed the slot's address, and LLVM
+  assigned those functions' registers and aligned their blocks anew.
+  Every native probe is within 0.8 of the base and interp-ignore,
+  apply-11, string-match and upcase-unibyte within 0.7; callint -54.6,
+  callint-p -10.5, replace-match -10.2.  Dearer, each taken apart by
+  function and by kind of instruction (env/insn.py on the notes branch:
+  callgrind's count of each executed address, the padding told from the
+  rest by the release's disassembly): lex-rec +23.5, of which executed
+  padding +29.0 and the rest -5.6, and dyn-rec +16.4, padding +15.0,
+  both in `funcall_interpreted_lambda', two nops a call and no other
+  instruction of it executed more often: layout.  mapcar-bc +2.7 on the
+  means of five runs each, the ranges overlapping (33,490.0 to 33,498.4
+  against 33,492.3 to 33,503.2; a randomly seeded map's insert): the
+  run's own spread.  killall +18.9, of which +18.0 is
+  `resolve_variable_symbol', whose source the round does not touch: LLVM
+  now keeps its result's tag in r12 and moves it to rax at the return,
+  one instruction a call.  Startup +5,061 (0.0045%; padding -3,414, the
+  rest +8,475: `standard_hash_entry' +5,527, the intern's instance
+  +2,260, one more store at each of 2,260 misses).  **A trade, decided
+  by the landing side**: killall's 18.9 a unit (0.056%) and startup's
+  5,000 instructions are taken for C5.3's property, against callint,
+  callint-p and replace-match cheaper and 18 KB less code.  Two other
+  forms were weighed.  The miss arm out of line (`#[inline(never)]', as
+  `find_interned_in_buckets' is; built and measured) reads lex-rec
+  -10.0, dyn-rec -15.4, callint -306.7, callint-p -14.3 and startup
+  below the base, but killall +36.6 and string-match +4.0: it adds a
+  function and is not better in every respect, so it is not taken.  The
+  base's capture by address can be written only with a statement that
+  exists for the capture alone, an invention with no purpose in the
+  source; not built.  **Milestones**: C5.3 is done (12 of 30 in M2): its
+  property holds, shown by the listing, the probe, the examples and the
+  review, and the owner decided it closes on hand-checks.  A4.7, C5.1
+  and D43 wait for the controls' logs from CI, which wait for the step's
+  place.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34357,6 +34534,41 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 1.98), semantic-utest-ia (3.39 against 2.69), package-tests
   (6.67 against 6.14) and electric-tests (0.94 against 0.59).
 
+**On `91d0901`** (round 477): the Rust gate (run 52820061685) failed its
+  first attempt in one test and passed its second, the one re-run a
+  failed job is given.  The failure was tests/cli_parity.rs's CPU
+  profile of a recursion past the backtrace's growth (322 passed, 1
+  failed): Emaxx printed `(t t t)' and exited 0, and GNU printed nothing
+  and was killed by a signal.  That is GNU's own race and no fault of
+  Emaxx's: `grow_specpdl_allocation' (eval.c:2466) has `xpalloc' move
+  the backtrace before `specpdl' and `specpdl_ptr' are set, and a
+  SIGPROF taken in that gap reads through the old pointer in
+  `backtrace_top' (eval.c:178).  GNU alone on the test's program died in
+  12 of 600 runs (three segmentation faults, which under gdb are
+  `backtrace_top' beneath `handle_profiler_signal' inside the
+  reallocation, and nine `Memory exhausted'), and in none of 600 with
+  the backtrace grown before the profiler starts.  Round 478 gives the
+  compared test that program and keeps the growth under the profiler as
+  a test of Emaxx alone.  The second attempt passed: 3,920 library
+  tests, the eight integration targets (388, tests/cli_parity.rs's 323
+  among them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 52820084495) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides, 6.09
+  s and 6.18 s).  Setup 58.3 s against 55.6 s (1.050), test bodies 247.1
+  s against 245.3 s (1.007), in all 1.015 (GNU's suite took 301 s);
+  process-tests' bodies took 2.00 s against 1.60 s,
+  `process-tests/multiple-threads-waiting' 3.9 ms of them against GNU's
+  3.6 ms, round 427's wait not met in this run; without process-tests
+  the bodies read 1.006, without it and the eglot file 1.010, and over
+  the 36 files whose body took GNU more than a second the median of the
+  per-file body ratios is 1.014.  The widest body gaps are tramp-tests
+  (17.47 s against 15.65 s), comp-tests (13.84 against 13.28),
+  mule-tests (2.13 against 1.61), package-tests (6.30 against 5.88),
+  semantic-utest-ia (2.48 against 2.13) and electric-tests (0.67 against
+  0.45).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -34383,6 +34595,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 478), outside the round.**  One
+  line each: the honesty audit's row 157 still reads OPEN beside its
+  note, and E157 here keeps its old text; `Runtime::with_host_symbols'
+  runs its closure under the runtime's state lock;
+  `tools/grouped_gate.py' builds with the shell's toolchain, without
+  `--locked' or `-j2'; Rust 1.100.0's rustdoc checks no `compile_fail'
+  error code on the stable channel, so the codes the crate's examples
+  carry are not checked by the doc stage (all are right, read in round
+  478); `root_buffer_tests'' older tests make a registered RootedVec
+  without taking the runtime first (tests only); three library tests
+  fail when the tests run as root, since they expect a write to be
+  refused (byte-compile-file's unwritable target, file-writable-p in an
+  unwritable directory, save-buffer of an unchanged file), and pass as
+  the gate's user; `init_process_nofile_limit''s comment and
+  `#[cfg(unix)]' sit on `init_atimer' in src/lisp/mod.rs;
+  `resolve_variable_symbol' follows the alias chain with a vector of the
+  symbols seen and interns `cyclic-variable-indirection' by its text,
+  where data.c's indirect_variable walks tortoise and hare and names
+  Qcyclic_variable_indirection; its return's one move more (round 478's
+  killall) would go with that.
 - **Found after the scope lock (round 477), outside the round.**  One
   line each: make_gap's floor of (Z - BEG) / 64 (insdel.c 589) is
   missing from the growth itself, so `gap-size' after a growth differs
@@ -37258,9 +37490,23 @@ ert-tests as a whole 26,307 ms against 27,211.
 - Library tests shared one process heap and were not thread-safe (D43):
   since round 395 the runtime serializes them, the whole library passes
   at four test threads, and an ordinary `cargo test` runs two
-  (`.cargo/config.toml`); the gate and CI stay at one for timing.  D43
-  is not marked done: the control in CI awaits the owner, and no macOS
-  run has been made.
+  (`.cargo/config.toml`); the gate and CI stay at one for timing.
+  Round 478 wrote the two controls the plan's stage 8 names: the command
+  of the plan's stage 3 (512 tests) and the gate's whole lightweight
+  group (920 tests, selected by `grouped_gate.py --list-group
+  lightweight`), each at four test threads in one test process
+  (docs/testing.md, "The parallel controls").  Run by hand they pass:
+  three times of three at 75e51ec3 (511 and 919 tests), and once each at
+  the round's last source.  The first control fails three times of three
+  on the commit before the plan's stage 3 (617fc9fb, round 388's end,
+  466 tests: 14 failed, then an abort, then a segmentation fault, where
+  one thread passes all), and passes three of three on the commit before
+  round 395 (6d49b233, 470 tests): round 389 had removed the crash.  D43
+  is not marked done: no workflow runs the controls.  The step the owner
+  approved on 28 December 2026 for compat-runner.yml was written
+  (75e51ec3) and taken out again, since both controls need GNU's built
+  tree and that job checks out Emaxx alone; where the step goes is the
+  owner's to decide.  No macOS run has been made.
 - Keeping the interpreter state behind `Option` costs a test and branch per
   field access (about 18 of the 108 instructions `eval_sub` spends per list
   form). Removing the check would make a parked shell's use undefined

@@ -756,12 +756,12 @@ pub(crate) fn current_invocation_path() -> PathBuf {
 pub(crate) fn command_line_args_value() -> Value {
     let invocation = current_invocation_path().display().to_string();
     let mut args = std::env::args_os()
-        .map(|value| Value::String(value.to_string_lossy().into_owned().into()))
+        .map(|value| Value::String(SharedText::new(value.to_string_lossy().into_owned())))
         .collect::<Vec<_>>();
     if let Some(first) = args.first_mut() {
-        *first = Value::String(invocation.into());
+        *first = Value::String(SharedText::new(invocation));
     } else {
-        args.push(Value::String(invocation.into()));
+        args.push(Value::String(SharedText::new(invocation)));
     }
     Value::list(args)
 }
@@ -969,12 +969,12 @@ pub(crate) fn process_attributes_value(pid: i64) -> Value {
     let uid = metadata.uid();
     push("euid", Value::Integer(i64::from(uid)));
     if let Some(user) = user_name_from_uid(uid) {
-        push("user", Value::String(user.into()));
+        push("user", Value::String(SharedText::new(user)));
     }
     let gid = metadata.gid();
     push("egid", Value::Integer(i64::from(gid)));
     if let Ok(Some(group)) = group_name_from_gid(i64::from(gid)) {
-        push("group", Value::String(group.into()));
+        push("group", Value::String(SharedText::new(group)));
     }
 
     // The C reads at most 1024 bytes of /proc/PID/stat.
@@ -993,7 +993,7 @@ pub(crate) fn process_attributes_value(pid: i64) -> Value {
             comm = String::from_utf8_lossy(&stat[open + 1..close]).into_owned();
             after_close = Some(close + 1);
         }
-        push("comm", Value::String(comm.clone().into()));
+        push("comm", Value::String(SharedText::new(comm.clone())));
 
         // state ppid pgrp sess tty tpgid flags minflt cminflt majflt cmajflt
         // utime stime cutime cstime priority nice thcount itrealvalue start
@@ -1051,13 +1051,15 @@ pub(crate) fn process_attributes_value(pid: i64) -> Value {
             rss,
         ))) = parsed
         {
-            push("state", Value::String(state.to_string().into()));
+            push("state", Value::String(SharedText::new(state.to_string())));
             push("ppid", Value::Integer(ppid));
             push("pgrp", Value::Integer(pgrp));
             push("sess", Value::Integer(sess));
             push(
                 "ttname",
-                Value::String(procfs_ttyname(u64::try_from(tty).unwrap_or(0)).into()),
+                Value::String(SharedText::new(procfs_ttyname(
+                    u64::try_from(tty).unwrap_or(0),
+                ))),
             );
             push("tpgid", Value::Integer(tpgid));
             push("minflt", Value::Integer(minflt as i64));
@@ -1141,7 +1143,7 @@ pub(crate) fn process_attributes_value(pid: i64) -> Value {
             }
             String::from_utf8_lossy(&escaped).into_owned()
         };
-        push("args", Value::String(args.into()));
+        push("args", Value::String(SharedText::new(args)));
     }
 
     attributes.reverse();
@@ -1775,8 +1777,8 @@ pub(crate) fn expand_file_name_runtime(
             interp,
             env,
             handler,
-            Value::String(path.to_string().into()),
-            base.map(|value| Value::String(value.to_string().into()))
+            Value::String(SharedText::new(path.to_string())),
+            base.map(|value| Value::String(SharedText::new(value.to_string())))
                 .unwrap_or(Value::Nil),
         )?;
         return string_text(&handled);
@@ -2121,7 +2123,7 @@ pub(crate) fn validate_file_name(path: &str) -> Result<(), LispError> {
     if path.contains('\0') {
         Err(LispError::WrongTypeArgument(
             "filenamep".into(),
-            Value::String(path.into()),
+            Value::String(SharedText::from_host_str(path)),
         ))
     } else {
         Ok(())
@@ -3559,17 +3561,17 @@ pub(crate) fn default_charset_plist(
     if canonical.is(cached_symbol!("ascii")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
-            Value::String("ASCII".into()),
+            Value::String(SharedText::from_host_str("ASCII")),
         ]))
     } else if canonical.is(cached_symbol!("unicode")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
-            Value::String("Unicode".into()),
+            Value::String(SharedText::from_host_str("Unicode")),
         ]))
     } else if canonical.is(cached_symbol!("eight-bit")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
-            Value::String("Eight-bit".into()),
+            Value::String(SharedText::from_host_str("Eight-bit")),
         ]))
     } else {
         None
@@ -3740,7 +3742,7 @@ pub fn set_build_details(enabled: bool) {
 /// process was started with `--no-build-details'.
 pub(crate) fn system_name_lisp_value() -> Value {
     if BUILD_DETAILS.load(std::sync::atomic::Ordering::Relaxed) {
-        Value::String(system_name_value().into())
+        Value::String(SharedText::new(system_name_value()))
     } else {
         Value::Nil
     }

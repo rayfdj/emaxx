@@ -3615,7 +3615,7 @@ fn compare_buffer_substrings_accepts_current_buffer_and_bounds_as_nil() {
     call(
         &mut interp,
         "insert",
-        &[Value::String("abcabc".into())],
+        &[Value::String(SharedText::from_host_str("abcabc"))],
         &mut env,
     )
     .expect("insert comparison text");
@@ -4765,7 +4765,7 @@ fn subr_frontier_replace_match_distinguishes_string_and_buffer_escapes() {
             .eval(&form, &mut crate::lisp::types::Env::new())
             .expect("replace-match escape contract should evaluate"),
         Value::list([
-            Value::String("\\,\\?ba".into()),
+            Value::String(SharedText::from_host_str("\\,\\?ba")),
             Value::Symbol("error".into()),
             Value::Symbol("error".into()),
         ])
@@ -5159,7 +5159,10 @@ fn native_kill_emacs_is_noncatchable_runs_hooks_and_preserves_c_exit_mapping() {
         "emacs.c uses FIXNUMP, so a bignum is not an exit status"
     );
     assert_eq!(
-        termination_for(&[Value::String("terminal input".into()), Value::T]),
+        termination_for(&[
+            Value::String(SharedText::from_host_str("terminal input")),
+            Value::T
+        ]),
         EmacsTermination {
             exit_code: 0,
             restart: true,
@@ -5196,7 +5199,7 @@ fn native_user_ptr_predicate_is_exhaustive_over_the_module_free_value_model() {
         Value::Integer(1),
         Value::big_integer(BigInt::from(i64::MAX) + 1),
         Value::float(1.5),
-        Value::String("inline string".into()),
+        Value::String(SharedText::from_host_str("inline string")),
         string_object,
         Value::symbol("symbol"),
         Value::cons(Value::Integer(1), Value::Nil),
@@ -8254,7 +8257,7 @@ fn module_load_validates_and_initializes_real_libraries() {
         Value::symbol("error-data"),
         Value::list([
             Value::symbol("module-load"),
-            Value::String(library.display().to_string().into()),
+            Value::String(SharedText::new(library.display().to_string())),
         ]),
         Value::list([Value::symbol("error"), Value::symbol("error-data")]),
     ]);
@@ -8630,7 +8633,10 @@ fn regex_helper_and_rx_patterns_match_like_gnu() {
             call(
                 &mut interp,
                 "string-match",
-                &[Value::String(pattern.into()), Value::String(text.into())],
+                &[
+                    Value::String(SharedText::from_host_str(pattern)),
+                    Value::String(SharedText::from_host_str(text))
+                ],
                 &mut env,
             )
             .expect("match a GNU Lisp pattern"),
@@ -8649,7 +8655,10 @@ fn subregexp_context_rejects_classes_bounds_and_trailing_escape() {
         call_via_lisp(
             &mut interp,
             "subregexp-context-p",
-            &[Value::String("a[b]".into()), Value::Integer(2)],
+            &[
+                Value::String(SharedText::from_host_str("a[b]")),
+                Value::Integer(2)
+            ],
             &mut env,
         )
         .expect("inside a character class is not a subregexp context"),
@@ -8659,7 +8668,10 @@ fn subregexp_context_rejects_classes_bounds_and_trailing_escape() {
         call_via_lisp(
             &mut interp,
             "subregexp-context-p",
-            &[Value::String(r"a\(".into()), Value::Integer(3)],
+            &[
+                Value::String(SharedText::from_host_str(r"a\(")),
+                Value::Integer(3)
+            ],
             &mut env,
         )
         .expect("unfinished group is still a subregexp context"),
@@ -8669,7 +8681,10 @@ fn subregexp_context_rejects_classes_bounds_and_trailing_escape() {
         call_via_lisp(
             &mut interp,
             "subregexp-context-p",
-            &[Value::String(r"a\".into()), Value::Integer(2)],
+            &[
+                Value::String(SharedText::from_host_str(r"a\")),
+                Value::Integer(2)
+            ],
             &mut env,
         )
         .expect("trailing escape is not a subregexp context"),
@@ -8717,7 +8732,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String("-".into())],
+            &[Value::String(SharedText::from_host_str("-"))],
             &mut env,
         )
         .expect("hyphen whitespace syntax alias"),
@@ -8727,7 +8742,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String(".".into())],
+            &[Value::String(SharedText::from_host_str("."))],
             &mut env,
         )
         .expect("punctuation syntax"),
@@ -8737,7 +8752,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String(". 1234".into())],
+            &[Value::String(SharedText::from_host_str(". 1234"))],
             &mut env,
         )
         .expect("comment flag syntax"),
@@ -8747,7 +8762,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String(". nb".into())],
+            &[Value::String(SharedText::from_host_str(". nb"))],
             &mut env,
         )
         .expect("nested style-b syntax"),
@@ -8757,7 +8772,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String("(] 1234".into())],
+            &[Value::String(SharedText::from_host_str("(] 1234"))],
             &mut env,
         )
         .expect("matching paren syntax"),
@@ -8767,7 +8782,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String("@".into())],
+            &[Value::String(SharedText::from_host_str("@"))],
             &mut env,
         )
         .expect("inherit syntax"),
@@ -8777,7 +8792,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String(". c".into())],
+            &[Value::String(SharedText::from_host_str(". c"))],
             &mut env,
         )
         .expect("comment style-c syntax"),
@@ -8787,7 +8802,7 @@ fn string_to_syntax_encodes_classes_flags_and_matching_characters() {
         call(
             &mut interp,
             "string-to-syntax",
-            &[Value::String("z".into())],
+            &[Value::String(SharedText::from_host_str("z"))],
             &mut env,
         )
         .expect_err("invalid syntax descriptors must signal")
@@ -8951,7 +8966,10 @@ fn fontp_matches_the_gnu_font_record_contract() {
     let font = call(
         &mut interp,
         "font-spec",
-        &[Value::Symbol(":name".into()), Value::String("x".into())],
+        &[
+            Value::Symbol(":name".into()),
+            Value::String(SharedText::from_host_str("x")),
+        ],
         &mut env,
     )
     .expect("font-spec should create a font record");
@@ -9876,8 +9894,11 @@ fn read_coding_system_matches_the_gnu_coding_primitive_contract() {
             &mut interp,
             "command-error-default-function",
             &[
-                Value::list([Value::Symbol("error".into()), Value::String("boom".into())]),
-                Value::String(String::new().into()),
+                Value::list([
+                    Value::Symbol("error".into()),
+                    Value::String(SharedText::from_host_str("boom"))
+                ]),
+                Value::String(SharedText::new(String::new())),
                 Value::Nil,
             ],
             &mut env,
@@ -10115,7 +10136,9 @@ fn native_delete_terminal_tracks_liveness_and_runs_its_hook_before_removal() {
             Value::T,
             Value::list([
                 Value::symbol("error"),
-                Value::String("Attempt to delete the sole active display terminal".into()),
+                Value::String(SharedText::from_host_str(
+                    "Attempt to delete the sole active display terminal"
+                )),
             ]),
             Value::Nil,
             Value::list([Value::T, Value::T]),
@@ -12477,7 +12500,9 @@ fn directory_files_returns_mutable_sorted_names_with_dot_entries() {
     let result = call(
         &mut interp,
         "directory-files",
-        &[Value::String(directory.display().to_string().into())],
+        &[Value::String(SharedText::new(
+            directory.display().to_string(),
+        ))],
         &mut env,
     )
     .expect("directory-files should succeed");
@@ -12485,32 +12510,32 @@ fn directory_files_returns_mutable_sorted_names_with_dot_entries() {
     assert_eq!(
         result,
         Value::list([
-            Value::String(".".into()),
-            Value::String("..".into()),
-            Value::String("ext4".into()),
+            Value::String(SharedText::from_host_str(".")),
+            Value::String(SharedText::from_host_str("..")),
+            Value::String(SharedText::from_host_str("ext4")),
         ])
     );
 
     interp.set_symbol_value_key(
         cached_symbol!("default-directory"),
-        Value::String(format!("{}/", directory.display()).into()),
+        Value::String(SharedText::new(format!("{}/", directory.display()))),
     );
     let relative_full = call(
         &mut interp,
         "directory-files",
         &[
-            Value::String(".".into()),
+            Value::String(SharedText::from_host_str(".")),
             Value::T,
-            Value::String("\\`[^.]".into()),
+            Value::String(SharedText::from_host_str("\\`[^.]")),
         ],
         &mut env,
     )
     .expect("relative directory-files should honor dynamic default-directory");
     assert_eq!(
         relative_full,
-        Value::list([Value::String(
-            directory.join("ext4").display().to_string().into(),
-        )])
+        Value::list([Value::String(SharedText::new(
+            directory.join("ext4").display().to_string()
+        ),)])
     );
 
     let file_name = result.to_vec().expect("directory entries")[2];
@@ -12548,11 +12573,11 @@ fn seq_uniq_preserves_first_occurrence_order() {
         &mut interp,
         "seq-uniq",
         &[Value::list([
-            Value::String("/".into()),
-            Value::String("/proc".into()),
-            Value::String("/".into()),
-            Value::String("/dev".into()),
-            Value::String("/proc".into()),
+            Value::String(SharedText::from_host_str("/")),
+            Value::String(SharedText::from_host_str("/proc")),
+            Value::String(SharedText::from_host_str("/")),
+            Value::String(SharedText::from_host_str("/dev")),
+            Value::String(SharedText::from_host_str("/proc")),
         ])],
         &mut env,
     )
@@ -12561,9 +12586,9 @@ fn seq_uniq_preserves_first_occurrence_order() {
     assert_eq!(
         result,
         Value::list([
-            Value::String("/".into()),
-            Value::String("/proc".into()),
-            Value::String("/dev".into()),
+            Value::String(SharedText::from_host_str("/")),
+            Value::String(SharedText::from_host_str("/proc")),
+            Value::String(SharedText::from_host_str("/dev")),
         ])
     );
 }
@@ -12643,7 +12668,10 @@ fn unicode_char_property_helpers_cover_names_and_general_categories_inner() {
         ],
     )
     .expect("get-char-code-property should return Unicode names");
-    assert_eq!(name, Value::String("HORIZONTAL ELLIPSIS".into()));
+    assert_eq!(
+        name,
+        Value::String(SharedText::from_host_str("HORIZONTAL ELLIPSIS"))
+    );
 
     let category = crate::test_support::call_lisp_function(
         &mut interp,
@@ -12664,7 +12692,10 @@ fn unicode_char_property_helpers_cover_names_and_general_categories_inner() {
         &[Value::Symbol("general-category".into()), category],
     )
     .expect("char-code-property-description should describe general categories");
-    assert_eq!(description, Value::String("Punctuation, Other".into()));
+    assert_eq!(
+        description,
+        Value::String(SharedText::from_host_str("Punctuation, Other"))
+    );
 
     for (code, expected_name, expected_category) in [
         (0x16100, None, "Cn"),
@@ -12688,7 +12719,9 @@ fn unicode_char_property_helpers_cover_names_and_general_categories_inner() {
                 &[Value::Integer(code), Value::Symbol("name".into())],
             )
             .expect("read the Unicode 15.1 name property"),
-            expected_name.map_or(Value::Nil, |name| Value::String(name.into()))
+            expected_name.map_or(Value::Nil, |name| Value::String(SharedText::from_host_str(
+                name
+            )))
         );
         assert_eq!(
             crate::test_support::call_lisp_function(
@@ -12878,8 +12911,8 @@ fn unicode_property_internal_encoders_follow_gnu_decision_table() {
 fn plain_regexp_cache_hits_match_repeatedly() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    let pattern = Value::String("-[0-9A-F]+\\'".into());
-    let haystack = Value::String("CJK IDEOGRAPH-4E00".into());
+    let pattern = Value::String(SharedText::from_host_str("-[0-9A-F]+\\'"));
+    let haystack = Value::String(SharedText::from_host_str("CJK IDEOGRAPH-4E00"));
 
     for _ in 0..10_000 {
         assert_eq!(
@@ -12899,7 +12932,10 @@ fn syntax_word_classes_follow_table_mutation() {
         call(
             &mut interp,
             "string-match",
-            &[Value::String(pattern.into()), Value::String("word!".into())],
+            &[
+                Value::String(SharedText::from_host_str(pattern)),
+                Value::String(SharedText::from_host_str("word!")),
+            ],
             &mut env,
         )
         .expect("match a syntax-table-dependent regexp");
@@ -12908,7 +12944,10 @@ fn syntax_word_classes_follow_table_mutation() {
     call(
         &mut interp,
         "modify-syntax-entry",
-        &[Value::Integer('!' as i64), Value::String("w".into())],
+        &[
+            Value::Integer('!' as i64),
+            Value::String(SharedText::from_host_str("w")),
+        ],
         &mut env,
     )
     .expect("mutate the current syntax table");
@@ -12916,7 +12955,10 @@ fn syntax_word_classes_follow_table_mutation() {
         call(
             &mut interp,
             "string-match",
-            &[Value::String("\\w".into()), Value::String("!".into())],
+            &[
+                Value::String(SharedText::from_host_str("\\w")),
+                Value::String(SharedText::from_host_str("!"))
+            ],
             &mut env,
         )
         .expect("match through the updated syntax table"),
@@ -12934,7 +12976,10 @@ fn syntax_classes_read_only_the_current_table_chain() {
         call(
             interp,
             "string-match",
-            &[Value::String("\\w".into()), Value::String(text.into())],
+            &[
+                Value::String(SharedText::from_host_str("\\w")),
+                Value::String(SharedText::from_host_str(text)),
+            ],
             env,
         )
         .expect("match a syntax-table-dependent regexp")
@@ -12965,7 +13010,11 @@ fn syntax_classes_read_only_the_current_table_chain() {
     call(
         &mut interp,
         "modify-syntax-entry",
-        &[Value::Integer('!' as i64), Value::String("w".into()), other],
+        &[
+            Value::Integer('!' as i64),
+            Value::String(SharedText::from_host_str("w")),
+            other,
+        ],
         &mut env,
     )
     .expect("write a table the current one does not inherit from");
@@ -12979,7 +13028,7 @@ fn syntax_classes_read_only_the_current_table_chain() {
         "modify-syntax-entry",
         &[
             Value::Integer('!' as i64),
-            Value::String("w".into()),
+            Value::String(SharedText::from_host_str("w")),
             standard,
         ],
         &mut env,
@@ -13015,7 +13064,10 @@ fn large_bounded_repeats_over_a_bracket_expression_match_like_gnu() {
             call(
                 &mut interp,
                 "string-match",
-                &[Value::String(pattern.into()), Value::String(text.into())],
+                &[
+                    Value::String(SharedText::from_host_str(pattern)),
+                    Value::String(SharedText::from_host_str(text))
+                ],
                 &mut env,
             )
             .expect("match a bounded repeat"),
@@ -13116,7 +13168,7 @@ fn equal_string_hash_tables_scale_without_losing_public_semantics() {
             &mut interp,
             "puthash",
             &[
-                Value::String(format!("UNICODE NAME {index}").into()),
+                Value::String(SharedText::new(format!("UNICODE NAME {index}"))),
                 Value::Integer(index),
                 table,
             ],
@@ -13129,7 +13181,10 @@ fn equal_string_hash_tables_scale_without_losing_public_semantics() {
             call(
                 &mut interp,
                 "gethash",
-                &[Value::String(format!("UNICODE NAME {index}").into()), table,],
+                &[
+                    Value::String(SharedText::new(format!("UNICODE NAME {index}"))),
+                    table,
+                ],
                 &mut env,
             )
             .expect("look up an indexed string key"),
@@ -13151,7 +13206,10 @@ fn equal_string_hash_tables_scale_without_losing_public_semantics() {
         call(
             &mut interp,
             "gethash",
-            &[Value::String("SHARED UNICODE NAME".into()), table,],
+            &[
+                Value::String(SharedText::from_host_str("SHARED UNICODE NAME")),
+                table,
+            ],
             &mut env,
         )
         .expect("plain and shared strings compare equal as hash keys"),
@@ -13179,7 +13237,7 @@ fn equal_string_hash_tables_scale_without_losing_public_semantics() {
         &mut interp,
         "puthash",
         &[
-            Value::String("UNICODE NAME 9999".into()),
+            Value::String(SharedText::from_host_str("UNICODE NAME 9999")),
             Value::Integer(-1),
             table,
         ],
@@ -13190,7 +13248,10 @@ fn equal_string_hash_tables_scale_without_losing_public_semantics() {
         call(
             &mut interp,
             "gethash",
-            &[Value::String("UNICODE NAME 9999".into()), copy,],
+            &[
+                Value::String(SharedText::from_host_str("UNICODE NAME 9999")),
+                copy,
+            ],
             &mut env,
         )
         .expect("the copied table remains independent"),
@@ -13221,7 +13282,7 @@ fn equal_structured_hash_tables_use_structural_buckets() {
             Value::Symbol("macroexp-warning".into()),
             Value::list([
                 Value::Integer(index),
-                Value::String(format!("generated form {index}").into()),
+                Value::String(SharedText::new(format!("generated form {index}"))),
             ]),
         ]);
         call(
@@ -13243,7 +13304,7 @@ fn equal_structured_hash_tables_use_structural_buckets() {
             Value::Symbol("macroexp-warning".into()),
             Value::list([
                 Value::Integer(index),
-                Value::String(format!("generated form {index}").into()),
+                Value::String(SharedText::new(format!("generated form {index}"))),
             ]),
         ]);
         assert_eq!(
@@ -13469,7 +13530,11 @@ fn primitive_undo_consumes_marker_adjustments_with_their_deletion() {
         .expect("evaluate marker-adjustment undo contract");
     assert_eq!(
         result,
-        Value::list([Value::String("abc".into()), Value::Integer(2), Value::Nil])
+        Value::list([
+            Value::String(SharedText::from_host_str("abc")),
+            Value::Integer(2),
+            Value::Nil
+        ])
     );
 }
 
@@ -13540,11 +13605,11 @@ fn substitute_in_file_name_runs_env_el_and_keeps_an_unchanged_name() {
             .eval(&form, &mut crate::lisp::types::Env::new())
             .expect("substitution contract should evaluate"),
         Value::list([
-            Value::String("value/value/$".into()),
-            Value::String("/file".into()),
-            Value::String("/file".into()),
-            Value::String("/abs/y".into()),
-            Value::String("$UNSET_EMAXX/z".into()),
+            Value::String(SharedText::from_host_str("value/value/$")),
+            Value::String(SharedText::from_host_str("/file")),
+            Value::String(SharedText::from_host_str("/file")),
+            Value::String(SharedText::from_host_str("/abs/y")),
+            Value::String(SharedText::from_host_str("$UNSET_EMAXX/z")),
             Value::T,
             Value::T,
         ])
@@ -13727,7 +13792,7 @@ fn insert_file_contents_reports_missing_input_as_file_missing() {
     let error = call(
         &mut interp,
         "insert-file-contents",
-        &[Value::String(path.display().to_string().into())],
+        &[Value::String(SharedText::new(path.display().to_string()))],
         &mut env,
     )
     .expect_err("a nonexistent input file must signal");
@@ -13738,7 +13803,7 @@ fn insert_file_contents_reports_missing_input_as_file_missing() {
     let error = call(
         &mut interp,
         "insert-file-contents",
-        &[Value::String(path.clone().into()), Value::T],
+        &[Value::String(SharedText::new(path.clone())), Value::T],
         &mut env,
     )
     .expect_err("visiting a nonexistent input file must still signal");
@@ -13775,7 +13840,7 @@ fn insert_file_contents_replace_collapses_point_in_the_differing_middle() {
         &mut interp,
         "insert-file-contents",
         &[
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
             Value::T,
             Value::Nil,
             Value::Nil,
@@ -13805,7 +13870,7 @@ fn system_move_file_to_trash_preserves_gnu_missing_file_contract() {
     let error = call(
         &mut interp,
         "system-move-file-to-trash",
-        &[Value::String(path.clone().into())],
+        &[Value::String(SharedText::new(path.clone()))],
         &mut env,
     )
     .expect_err("moving a nonexistent file to trash must signal");
@@ -13831,9 +13896,9 @@ fn system_move_file_to_trash_preserves_gnu_missing_file_contract() {
         *condition,
         Value::list([
             Value::Symbol("file-missing".into()),
-            Value::String("Removing old name".into()),
-            Value::String("No such file or directory".into()),
-            Value::String(path.into()),
+            Value::String(SharedText::from_host_str("Removing old name")),
+            Value::String(SharedText::from_host_str("No such file or directory")),
+            Value::String(SharedText::new(path)),
         ])
     );
 }
@@ -13964,18 +14029,21 @@ fn process_lines_uses_default_directory_as_subprocess_cwd() {
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(
         cached_symbol!("default-directory"),
-        Value::String(cwd.display().to_string().into()),
+        Value::String(SharedText::new(cwd.display().to_string())),
     );
 
     let result = call_via_lisp(
         &mut interp,
         "process-lines",
-        &[Value::String("/bin/pwd".into())],
+        &[Value::String(SharedText::from_host_str("/bin/pwd"))],
         &mut env,
     )
     .expect("process-lines should succeed");
 
-    assert_eq!(result, Value::list([Value::String(expected.into())]));
+    assert_eq!(
+        result,
+        Value::list([Value::String(SharedText::new(expected))])
+    );
 
     let _ = std::fs::remove_dir_all(&cwd);
 }
@@ -13998,9 +14066,9 @@ fn process_send_string_and_region_route_output_to_the_process_buffer() {
         &mut interp,
         "start-process",
         &[
-            Value::String("cat".into()),
+            Value::String(SharedText::from_host_str("cat")),
             buffer,
-            Value::String("/bin/cat".into()),
+            Value::String(SharedText::from_host_str("/bin/cat")),
         ],
         &mut env,
     )
@@ -14030,14 +14098,20 @@ fn process_send_string_and_region_route_output_to_the_process_buffer() {
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("secret\n".into())],
+        &[
+            process,
+            Value::String(SharedText::from_host_str("secret\n")),
+        ],
         &mut env,
     )
     .expect("process-send-string should succeed");
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("second\n".into())],
+        &[
+            process,
+            Value::String(SharedText::from_host_str("second\n")),
+        ],
         &mut env,
     )
     .expect("second process-send-string should succeed");
@@ -14106,7 +14180,10 @@ fn process_list_is_newest_first_and_excludes_deleted_processes() {
     let first = call(
         &mut interp,
         "make-pipe-process",
-        &[Value::Symbol(":name".into()), Value::String("first".into())],
+        &[
+            Value::Symbol(":name".into()),
+            Value::String(SharedText::from_host_str("first")),
+        ],
         &mut env,
     )
     .expect("create first pipe process");
@@ -14115,7 +14192,7 @@ fn process_list_is_newest_first_and_excludes_deleted_processes() {
         "make-pipe-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("second".into()),
+            Value::String(SharedText::from_host_str("second")),
         ],
         &mut env,
     )
@@ -14195,20 +14272,20 @@ fn process_connection_probe_with_default(
         default_connection_type,
     );
     let (buffer_id, _) = interp.create_buffer(&format!("*{name}*"));
-    let mut process_args =
-        vec![
+    let mut process_args = vec![
         Value::Symbol(":name".into()),
-        Value::String(name.into()),
+        Value::String(SharedText::from_host_str(name)),
         Value::Symbol(":buffer".into()),
-        interp.buffer_value(buffer_id).expect("existing buffer object"),
+        interp
+            .buffer_value(buffer_id)
+            .expect("existing buffer object"),
         Value::Symbol(":command".into()),
         Value::list([
-            Value::String("/bin/sh".into()),
-            Value::String("-c".into()),
-            Value::String(
-                "printf x; [ -t 0 ] && printf i; [ -t 1 ] && printf o; [ -t 2 ] && printf e >&2"
-                    .into(),
-            ),
+            Value::String(SharedText::from_host_str("/bin/sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str(
+                "printf x; [ -t 0 ] && printf i; [ -t 1 ] && printf o; [ -t 2 ] && printf e >&2",
+            )),
         ]),
         Value::Symbol(":sentinel".into()),
         Value::symbol("ignore"),
@@ -14315,11 +14392,11 @@ fn process_send_eof_uses_the_pty_eof_character_and_drains_final_output() {
         "make-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("pty-eof".into()),
+            Value::String(SharedText::from_host_str("pty-eof")),
             Value::Symbol(":buffer".into()),
             buffer,
             Value::Symbol(":command".into()),
-            Value::list([Value::String("/bin/cat".into())]),
+            Value::list([Value::String(SharedText::from_host_str("/bin/cat"))]),
             Value::Symbol(":connection-type".into()),
             Value::Nil,
             Value::Symbol(":sentinel".into()),
@@ -14331,7 +14408,7 @@ fn process_send_eof_uses_the_pty_eof_character_and_drains_final_output() {
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("hello\n".into())],
+        &[process, Value::String(SharedText::from_host_str("hello\n"))],
         &mut env,
     )
     .expect("send PTY input");
@@ -14384,11 +14461,11 @@ fn process_send_eof_keeps_a_split_input_pty_alive_until_the_child_reads_eof() {
         "make-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("split-pty-eof".into()),
+            Value::String(SharedText::from_host_str("split-pty-eof")),
             Value::Symbol(":buffer".into()),
             buffer,
             Value::Symbol(":command".into()),
-            Value::list([Value::String("/bin/cat".into())]),
+            Value::list([Value::String(SharedText::from_host_str("/bin/cat"))]),
             Value::Symbol(":connection-type".into()),
             Value::cons(Value::Nil, Value::Symbol("pipe".into())),
             Value::Symbol(":sentinel".into()),
@@ -14400,7 +14477,7 @@ fn process_send_eof_keeps_a_split_input_pty_alive_until_the_child_reads_eof() {
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("hello\n".into())],
+        &[process, Value::String(SharedText::from_host_str("hello\n"))],
         &mut env,
     )
     .expect("send split PTY input");
@@ -14450,10 +14527,10 @@ fn signal_process_preserves_os_signal_status_and_sentinel_event() {
         &mut interp,
         "start-process",
         &[
-            Value::String("signal-target".into()),
+            Value::String(SharedText::from_host_str("signal-target")),
             Value::Nil,
-            Value::String("/bin/sleep".into()),
-            Value::String("30".into()),
+            Value::String(SharedText::from_host_str("/bin/sleep")),
+            Value::String(SharedText::from_host_str("30")),
         ],
         &mut env,
     )
@@ -14590,9 +14667,9 @@ fn deleted_process_is_not_returned_for_buffer() {
         &mut interp,
         "start-process",
         &[
-            Value::String("cat".into()),
+            Value::String(SharedText::from_host_str("cat")),
             buffer,
-            Value::String("/bin/cat".into()),
+            Value::String(SharedText::from_host_str("/bin/cat")),
         ],
         &mut env,
     )
@@ -14637,21 +14714,28 @@ fn string_limit_supports_end_flag() {
         call_via_lisp(
             &mut interp,
             "string-limit",
-            &[Value::String("foobar".into()), Value::Integer(3)],
+            &[
+                Value::String(SharedText::from_host_str("foobar")),
+                Value::Integer(3)
+            ],
             &mut env,
         )
         .expect("string-limit should succeed"),
-        Value::String("foo".into())
+        Value::String(SharedText::from_host_str("foo"))
     );
     assert_eq!(
         call_via_lisp(
             &mut interp,
             "string-limit",
-            &[Value::String("foobar".into()), Value::Integer(3), Value::T,],
+            &[
+                Value::String(SharedText::from_host_str("foobar")),
+                Value::Integer(3),
+                Value::T,
+            ],
             &mut env,
         )
         .expect("string-limit with end flag should succeed"),
-        Value::String("bar".into())
+        Value::String(SharedText::from_host_str("bar"))
     );
 }
 
@@ -14729,11 +14813,11 @@ fn accept_process_output_honors_seconds_with_no_millis_argument() {
         &mut interp,
         "start-process",
         &[
-            Value::String("accept-output-test".into()),
+            Value::String(SharedText::from_host_str("accept-output-test")),
             buffer,
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("printf ready".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("printf ready")),
         ],
         &mut env,
     )
@@ -14787,11 +14871,11 @@ fn accept_process_output_without_timeout_waits_for_requested_process() {
         &mut interp,
         "start-process",
         &[
-            Value::String("accept-output-no-timeout".into()),
+            Value::String(SharedText::from_host_str("accept-output-no-timeout")),
             buffer,
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("printf ready".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("printf ready")),
         ],
         &mut env,
     )
@@ -14825,7 +14909,7 @@ fn accept_process_output_ignores_distractor_output_until_target_delivers() {
     let target_buffer = call_via_lisp(
         &mut interp,
         "generate-new-buffer",
-        &[Value::String(" *accept-target*".into())],
+        &[Value::String(SharedText::from_host_str(" *accept-target*"))],
         &mut env,
     )
     .expect("create target buffer");
@@ -14835,7 +14919,9 @@ fn accept_process_output_ignores_distractor_output_until_target_delivers() {
     let distractor_buffer = call_via_lisp(
         &mut interp,
         "generate-new-buffer",
-        &[Value::String(" *accept-distractor*".into())],
+        &[Value::String(SharedText::from_host_str(
+            " *accept-distractor*",
+        ))],
         &mut env,
     )
     .expect("create distractor buffer");
@@ -14843,11 +14929,11 @@ fn accept_process_output_ignores_distractor_output_until_target_delivers() {
         &mut interp,
         "start-process",
         &[
-            Value::String("accept-target".into()),
+            Value::String(SharedText::from_host_str("accept-target")),
             target_buffer,
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("sleep 0.15; printf target".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("sleep 0.15; printf target")),
         ],
         &mut env,
     )
@@ -14856,11 +14942,11 @@ fn accept_process_output_ignores_distractor_output_until_target_delivers() {
         &mut interp,
         "start-process",
         &[
-            Value::String("accept-distractor".into()),
+            Value::String(SharedText::from_host_str("accept-distractor")),
             distractor_buffer,
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("printf distractor".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("printf distractor")),
         ],
         &mut env,
     )
@@ -14946,10 +15032,10 @@ fn accept_process_output_just_this_one_suspends_distractor_filters_like_emacs() 
             .expect("JUST-THIS-ONE contract should evaluate"),
         Value::list([
             Value::T,
-            Value::String("".into()),
-            Value::String("target".into()),
+            Value::String(SharedText::from_host_str("")),
+            Value::String(SharedText::from_host_str("target")),
             Value::T,
-            Value::String("distractor".into()),
+            Value::String(SharedText::from_host_str("distractor")),
         ])
     );
 }
@@ -14988,9 +15074,9 @@ fn zero_duration_sleep_does_not_dispatch_ready_process_output_like_emacs() {
             .eval(&form, &mut env)
             .expect("zero-duration sleep contract should evaluate"),
         Value::list([
-            Value::String("".into()),
+            Value::String(SharedText::from_host_str("")),
             Value::T,
-            Value::String("ready".into()),
+            Value::String(SharedText::from_host_str("ready")),
         ])
     );
 }
@@ -15070,13 +15156,13 @@ fn make_network_process_ipv4_family_prefers_an_ipv4_listener() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("ipv4-listener".into()),
+            Value::String(SharedText::from_host_str("ipv4-listener")),
             Value::Symbol(":server".into()),
             Value::T,
             Value::Symbol(":family".into()),
             Value::Symbol("ipv4".into()),
             Value::Symbol(":host".into()),
-            Value::String("localhost".into()),
+            Value::String(SharedText::from_host_str("localhost")),
             Value::Symbol(":service".into()),
             Value::T,
         ],
@@ -15128,7 +15214,7 @@ fn make_network_process_ipv6_family_uses_an_ipv6_listener() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("ipv6-listener".into()),
+            Value::String(SharedText::from_host_str("ipv6-listener")),
             Value::Symbol(":server".into()),
             Value::T,
             Value::Symbol(":family".into()),
@@ -15231,7 +15317,7 @@ fn localhost_family_fallback_opens_without_polluting_the_process_buffer() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("clean-open-server".into()),
+            Value::String(SharedText::from_host_str("clean-open-server")),
             Value::Symbol(":server".into()),
             Value::T,
             Value::Symbol(":family".into()),
@@ -15254,7 +15340,9 @@ fn localhost_family_fallback_opens_without_polluting_the_process_buffer() {
     let buffer = call_via_lisp(
         &mut interp,
         "generate-new-buffer",
-        &[Value::String(" *clean-network-open*".into())],
+        &[Value::String(SharedText::from_host_str(
+            " *clean-network-open*",
+        ))],
         &mut env,
     )
     .expect("client buffer should be created");
@@ -15266,11 +15354,11 @@ fn localhost_family_fallback_opens_without_polluting_the_process_buffer() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("clean-open-client".into()),
+            Value::String(SharedText::from_host_str("clean-open-client")),
             Value::Symbol(":buffer".into()),
             buffer,
             Value::Symbol(":host".into()),
-            Value::String("localhost".into()),
+            Value::String(SharedText::from_host_str("localhost")),
             Value::Symbol(":service".into()),
             port,
         ],
@@ -15300,13 +15388,13 @@ fn make_network_process_nowait_opens_through_the_event_pump() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("nowait-server".into()),
+            Value::String(SharedText::from_host_str("nowait-server")),
             Value::Symbol(":server".into()),
             Value::T,
             Value::Symbol(":family".into()),
             Value::Symbol("ipv4".into()),
             Value::Symbol(":host".into()),
-            Value::String("127.0.0.1".into()),
+            Value::String(SharedText::from_host_str("127.0.0.1")),
             Value::Symbol(":service".into()),
             Value::T,
         ],
@@ -15334,11 +15422,11 @@ fn make_network_process_nowait_opens_through_the_event_pump() {
         "make-network-process",
         &[
             Value::Symbol(":name".into()),
-            Value::String("nowait-client".into()),
+            Value::String(SharedText::from_host_str("nowait-client")),
             Value::Symbol(":family".into()),
             Value::Symbol("ipv4".into()),
             Value::Symbol(":host".into()),
-            Value::String("127.0.0.1".into()),
+            Value::String(SharedText::from_host_str("127.0.0.1")),
             Value::Symbol(":service".into()),
             port,
             Value::Symbol(":nowait".into()),
@@ -15397,7 +15485,7 @@ fn make_network_process_nowait_opens_through_the_event_pump() {
     );
     assert_eq!(
         interp.symbol_value("nowait-event"),
-        Some(Value::String("open\n".into()))
+        Some(Value::String(SharedText::from_host_str("open\n")))
     );
 }
 
@@ -15426,9 +15514,9 @@ fn process_command_reports_child_argv_and_nil_for_connection_records() {
         )
         .expect("read child command"),
         Value::list([
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("printf child".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("printf child")),
         ])
     );
     assert_eq!(
@@ -15521,7 +15609,7 @@ fn insert_signals_buffer_read_only_unless_inhibited() {
     interp.set_symbol_value_key(cached_symbol!("buffer-read-only"), Value::T);
 
     assert!(matches!(
-        call(&mut interp, "insert", &[Value::String("x".into())], &mut env).map_err(LispError::into_kind),
+        call(&mut interp, "insert", &[Value::String(SharedText::from_host_str("x"))], &mut env).map_err(LispError::into_kind),
         Err(LispErrorKind::SignalValue(value))
             if matches!(value.to_vec().ok().as_deref().map(crate::lisp::types::kinds).as_deref(), Some([
                 Kind::Symbol(name),
@@ -15533,7 +15621,7 @@ fn insert_signals_buffer_read_only_unless_inhibited() {
     call(
         &mut interp,
         "insert",
-        &[Value::String("x".into())],
+        &[Value::String(SharedText::from_host_str("x"))],
         &mut env,
     )
     .expect("inhibit-read-only should allow insertion");
@@ -15561,7 +15649,7 @@ fn failed_search_with_move_noerror_moves_to_bound() {
             &mut interp,
             "search-forward",
             &[
-                Value::String("z".into()),
+                Value::String(SharedText::from_host_str("z")),
                 Value::Integer(5),
                 Value::Symbol("move".into()),
             ],
@@ -15578,7 +15666,7 @@ fn failed_search_with_move_noerror_moves_to_bound() {
             &mut interp,
             "re-search-forward",
             &[
-                Value::String("z+".into()),
+                Value::String(SharedText::from_host_str("z+")),
                 Value::Integer(6),
                 Value::Symbol("move".into()),
             ],
@@ -15651,7 +15739,7 @@ fn looking_at_p_preserves_existing_match_data() {
     call(
         &mut interp,
         "re-search-forward",
-        &[Value::String("a".into())],
+        &[Value::String(SharedText::from_host_str("a"))],
         &mut env,
     )
     .expect("re-search-forward should set match data");
@@ -15661,7 +15749,7 @@ fn looking_at_p_preserves_existing_match_data() {
     let result = call_via_lisp(
         &mut interp,
         "looking-at-p",
-        &[Value::String("z".into())],
+        &[Value::String(SharedText::from_host_str("z"))],
         &mut env,
     )
     .expect("looking-at-p should return nil for a failed match");
@@ -15896,7 +15984,7 @@ fn native_file_lock_primitives_share_the_buffer_lock_state_machine() {
             .as_nanos()
     ));
     fs::write(&path, []).expect("create file-lock fixture");
-    let path_value = Value::String(path.display().to_string().into());
+    let path_value = Value::String(SharedText::new(path.display().to_string()));
 
     let locked = call(
         &mut interp,
@@ -16006,8 +16094,8 @@ fn native_message_dialog_fallbacks_share_the_headless_message_contract() {
             .eval(&form, &mut env)
             .expect("headless dialog messages should answer their formatted text"),
         Value::list([
-            Value::String("value=7".into()),
-            Value::String("value=8".into()),
+            Value::String(SharedText::from_host_str("value=7")),
+            Value::String(SharedText::from_host_str("value=8")),
             Value::Nil,
             Value::Nil,
             Value::T,
@@ -16043,7 +16131,7 @@ fn native_mutex_name_reads_the_shared_mutex_state() {
             .eval(&form, &mut env)
             .expect("mutex-name should expose the stored mutex name"),
         Value::list([
-            Value::String("gate".into()),
+            Value::String(SharedText::from_host_str("gate")),
             Value::Nil,
             Value::T,
             Value::list([Value::Symbol("arg1".into())]),
@@ -21902,7 +21990,7 @@ fn operating_system_release_is_wired_to_the_uname_syscall() {
     let result = interp
         .eval(&form, &mut crate::lisp::types::Env::new())
         .expect("evaluate operating-system-release");
-    assert_eq!(result, Value::String(expected.into()));
+    assert_eq!(result, Value::String(SharedText::new(expected)));
 }
 
 #[test]
@@ -22123,22 +22211,22 @@ fn text_quoting_policy_is_shared_by_the_query_and_substitution_primitives() {
             Value::list([
                 Value::Nil,
                 Value::Symbol("curve".into()),
-                Value::String("‘foo’".into()),
+                Value::String(SharedText::from_host_str("‘foo’")),
             ]),
             Value::list([
                 Value::Symbol("grave".into()),
                 Value::Symbol("grave".into()),
-                Value::String("`foo'".into()),
+                Value::String(SharedText::from_host_str("`foo'")),
             ]),
             Value::list([
                 Value::Symbol("straight".into()),
                 Value::Symbol("straight".into()),
-                Value::String("'foo'".into()),
+                Value::String(SharedText::from_host_str("'foo'")),
             ]),
             Value::list([
                 Value::Symbol("curve".into()),
                 Value::Symbol("curve".into()),
-                Value::String("‘foo’".into()),
+                Value::String(SharedText::from_host_str("‘foo’")),
             ]),
         ])
     );
@@ -23690,7 +23778,10 @@ fn looking_back_matches_text_before_point_with_limit() {
     let result = call_via_lisp(
         &mut interp,
         "looking-back",
-        &[Value::String("b\\(eta\\)".into()), Value::Integer(7)],
+        &[
+            Value::String(SharedText::from_host_str("b\\(eta\\)")),
+            Value::Integer(7),
+        ],
         &mut env,
     )
     .expect("looking-back should match text ending at point");
@@ -23704,7 +23795,10 @@ fn looking_back_matches_text_before_point_with_limit() {
         call_via_lisp(
             &mut interp,
             "looking-back",
-            &[Value::String("alpha".into()), Value::Integer(7)],
+            &[
+                Value::String(SharedText::from_host_str("alpha")),
+                Value::Integer(7)
+            ],
             &mut env,
         )
         .expect("looking-back should honor limit"),
@@ -23820,7 +23914,7 @@ fn buffer_substring_accepts_reversed_bounds() {
             &mut env,
         )
         .expect("buffer-substring-no-properties should accept reversed bounds"),
-        Value::String("bcd".into())
+        Value::String(SharedText::from_host_str("bcd"))
     );
 }
 
@@ -23926,7 +24020,7 @@ fn next_single_property_change_uses_string_positions() {
         &mut interp,
         "propertize",
         &[
-            Value::String("ab".into()),
+            Value::String(SharedText::from_host_str("ab")),
             Value::Symbol("seed".into()),
             Value::T,
         ],
@@ -23966,7 +24060,7 @@ fn next_single_property_change_returns_nil_for_uniform_string_property() {
         &mut interp,
         "propertize",
         &[
-            Value::String("abc".into()),
+            Value::String(SharedText::from_host_str("abc")),
             Value::Symbol("help-echo".into()),
             Value::T,
         ],
@@ -24138,7 +24232,7 @@ fn copy_overlay_clones_region_and_properties_with_new_identity() {
         &[
             overlay,
             Value::Symbol("display".into()),
-            Value::String("".into()),
+            Value::String(SharedText::from_host_str("")),
         ],
         &mut env,
     )
@@ -24181,7 +24275,7 @@ fn copy_overlay_clones_region_and_properties_with_new_identity() {
             &mut env,
         )
         .expect("copy should keep properties"),
-        Value::String("".into())
+        Value::String(SharedText::from_host_str(""))
     );
 }
 
@@ -24200,14 +24294,17 @@ fn substitute_command_keys_uses_explicit_keymaps() {
         .call_function_value(
             Value::symbol("substitute-command-keys"),
             Some("substitute-command-keys"),
-            &[Value::String(
-                "text: \\<button-tests--map>\\[ignore]".into(),
-            )],
+            &[Value::String(SharedText::from_host_str(
+                "text: \\<button-tests--map>\\[ignore]",
+            ))],
             &mut env,
         )
         .expect("GNU help.el substitute-command-keys should expand explicit keymaps");
 
-    assert_eq!(substituted, Value::String("text: x".into()));
+    assert_eq!(
+        substituted,
+        Value::String(SharedText::from_host_str("text: x"))
+    );
 }
 
 #[test]
@@ -24219,9 +24316,9 @@ fn add_face_text_property_preserves_other_string_properties() {
         &mut interp,
         "propertize",
         &[
-            Value::String("button text".into()),
+            Value::String(SharedText::from_host_str("button text")),
             Value::Symbol("help-echo".into()),
-            Value::String("help text".into()),
+            Value::String(SharedText::from_host_str("help text")),
         ],
         &mut env,
     )
@@ -24242,7 +24339,7 @@ fn add_face_text_property_preserves_other_string_properties() {
 
     assert_eq!(
         string_property_at(&string, 0, cached_symbol!("help-echo")),
-        Some(Value::String("help text".into()))
+        Some(Value::String(SharedText::from_host_str("help text")))
     );
     assert_eq!(
         string_property_at(&string, 0, cached_symbol!("face")),
@@ -24284,9 +24381,9 @@ fn propertize_preserves_existing_string_properties() {
         &mut interp,
         "propertize",
         &[
-            Value::String("button text".into()),
+            Value::String(SharedText::from_host_str("button text")),
             Value::Symbol("help-echo".into()),
-            Value::String("help text".into()),
+            Value::String(SharedText::from_host_str("help text")),
         ],
         &mut env,
     )
@@ -24301,7 +24398,7 @@ fn propertize_preserves_existing_string_properties() {
 
     assert_eq!(
         string_property_at(&updated, 0, cached_symbol!("help-echo")),
-        Some(Value::String("help text".into()))
+        Some(Value::String(SharedText::from_host_str("help text")))
     );
     assert_eq!(
         string_property_at(
@@ -24436,7 +24533,7 @@ fn intern_uses_gnu_name_copy_and_type_check_boundaries() {
 fn make_symbol_creates_distinct_symbols_with_stable_visible_names() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    let supplied_name = Value::String("help".into());
+    let supplied_name = Value::String(SharedText::from_host_str("help"));
 
     let left = call(
         &mut interp,
@@ -24477,7 +24574,7 @@ fn make_symbol_creates_distinct_symbols_with_stable_visible_names() {
     assert!(right.ptr_eq(&supplied));
     assert_eq!(
         call(&mut interp, "symbol-name", &[Value::Nil], &mut env).expect("nil has a symbol name"),
-        Value::String("nil".into())
+        Value::String(SharedText::from_host_str("nil"))
     );
 }
 
@@ -24761,11 +24858,11 @@ fn key_description_formats_follow_prefix_defaults() {
     let result = call(
         &mut interp,
         "key-description",
-        &[Value::String("\u{3}.".into())],
+        &[Value::String(SharedText::from_host_str("\u{3}."))],
         &mut env,
     )
     .expect("key-description should accept control-char strings");
-    assert_eq!(result, Value::String("C-c .".into()));
+    assert_eq!(result, Value::String(SharedText::from_host_str("C-c .")));
 }
 
 #[test]
@@ -24782,7 +24879,10 @@ fn key_description_matches_upstream_string_and_vector_cases() {
         &mut env,
     )
     .expect("key-description should format prefixed vector keys");
-    assert_eq!(prefixed, Value::String("C-x <right>".into()));
+    assert_eq!(
+        prefixed,
+        Value::String(SharedText::from_host_str("C-x <right>"))
+    );
 
     let meta_prefixed = call(
         &mut interp,
@@ -24794,7 +24894,10 @@ fn key_description_matches_upstream_string_and_vector_cases() {
         &mut env,
     )
     .expect("key-description should combine an ESC prefix with the next event");
-    assert_eq!(meta_prefixed, Value::String("M-<".into()));
+    assert_eq!(
+        meta_prefixed,
+        Value::String(SharedText::from_host_str("M-<"))
+    );
 
     let nested_meta_prefixed = call(
         &mut interp,
@@ -24810,7 +24913,10 @@ fn key_description_matches_upstream_string_and_vector_cases() {
         &mut env,
     )
     .expect("key-description should combine nested ESC prefixes");
-    assert_eq!(nested_meta_prefixed, Value::String("M-g M-c".into()));
+    assert_eq!(
+        nested_meta_prefixed,
+        Value::String(SharedText::from_host_str("M-g M-c"))
+    );
 
     let raw_byte = call(
         &mut interp,
@@ -24819,7 +24925,7 @@ fn key_description_matches_upstream_string_and_vector_cases() {
         &mut env,
     )
     .expect("key-description should normalize raw unibyte meta bytes");
-    assert_eq!(raw_byte, Value::String("M-a".into()));
+    assert_eq!(raw_byte, Value::String(SharedText::from_host_str("M-a")));
 
     let list_event = call(
         &mut interp,
@@ -24831,7 +24937,10 @@ fn key_description_matches_upstream_string_and_vector_cases() {
         &mut env,
     )
     .expect("key-description should normalize list-form control events");
-    assert_eq!(list_event, Value::String("C-x C-f".into()));
+    assert_eq!(
+        list_event,
+        Value::String(SharedText::from_host_str("C-x C-f"))
+    );
 }
 
 #[test]
@@ -25030,7 +25139,7 @@ fn keymap_set_where_is_internal_preserves_control_prefixes() {
         "keymap-set",
         &[
             keymap,
-            Value::String("C-c g".into()),
+            Value::String(SharedText::from_host_str("C-c g")),
             Value::Symbol("keymap-tests-command".into()),
         ],
         &mut env,
@@ -25092,7 +25201,7 @@ fn mapcar_iterates_runtime_keymaps_as_lisp_keymap_lists() {
         "keymap-set",
         &[
             keymap,
-            Value::String("C-c g".into()),
+            Value::String(SharedText::from_host_str("C-c g")),
             Value::Symbol("keymap-tests-command".into()),
         ],
         &mut env,
@@ -25638,7 +25747,7 @@ fn single_key_description_matches_symbol_cases() {
         &mut env,
     )
     .expect("single-key-description should wrap event symbols");
-    assert_eq!(home, Value::String("<home>".into()));
+    assert_eq!(home, Value::String(SharedText::from_host_str("<home>")));
 
     let plain = call(
         &mut interp,
@@ -25647,7 +25756,7 @@ fn single_key_description_matches_symbol_cases() {
         &mut env,
     )
     .expect("single-key-description should honor no-angles");
-    assert_eq!(plain, Value::String("home".into()));
+    assert_eq!(plain, Value::String(SharedText::from_host_str("home")));
 }
 
 #[test]
@@ -25885,7 +25994,7 @@ fn keymap_walkers_follow_prefix_command_symbols_and_run_leaf_menu_filters() {
         Value::list([
             Value::Symbol("identity".into()),
             Value::Integer(2),
-            Value::String("a b".into()),
+            Value::String(SharedText::from_host_str("a b")),
             Value::T,
         ])
     );
@@ -25921,9 +26030,12 @@ fn completion_predicates_preserve_string_list_membership() {
                 .try_fold(Value::Nil, |_, form| interp.eval(form, &mut env))
                 .expect("string-list completion predicates should keep matching members");
             let expected = Value::list([
-                Value::String("abc".into()),
-                Value::list([Value::String("abc".into())]),
-                Value::list([Value::String("abc".into()), Value::String("def".into())]),
+                Value::String(SharedText::from_host_str("abc")),
+                Value::list([Value::String(SharedText::from_host_str("abc"))]),
+                Value::list([
+                    Value::String(SharedText::from_host_str("abc")),
+                    Value::String(SharedText::from_host_str("def")),
+                ]),
             ]);
             assert!(
                 values_equal(&interp, &result, &expected).expect("equal"),
@@ -26197,7 +26309,7 @@ fn native_process_callbacks_types_and_coding_flags_share_one_gnu_state_model() {
         "make-pipe-process",
         &[
             Value::symbol(":name"),
-            Value::String("audit".into()),
+            Value::String(SharedText::from_host_str("audit")),
             Value::symbol(":buffer"),
             buffer,
         ],
@@ -26214,7 +26326,10 @@ fn native_process_callbacks_types_and_coding_flags_share_one_gnu_state_model() {
         ("set-process-sentinel", vec![process, Value::Nil]),
         ("process-sentinel", vec![process]),
         ("process-type", vec![process]),
-        ("process-type", vec![Value::String("audit".into())]),
+        (
+            "process-type",
+            vec![Value::String(SharedText::from_host_str("audit"))],
+        ),
         ("process-type", vec![buffer]),
         ("process-inherit-coding-system-flag", vec![process]),
         (
@@ -26268,7 +26383,7 @@ fn native_process_callbacks_types_and_coding_flags_share_one_gnu_state_model() {
     call(
         &mut interp,
         "internal-default-process-filter",
-        &[process, Value::String("out".into())],
+        &[process, Value::String(SharedText::from_host_str("out"))],
         &mut env,
     )
     .expect("run native default process filter");
@@ -26301,7 +26416,10 @@ fn native_process_callbacks_types_and_coding_flags_share_one_gnu_state_model() {
     call(
         &mut interp,
         "internal-default-process-sentinel",
-        &[process, Value::String("finished\n".into())],
+        &[
+            process,
+            Value::String(SharedText::from_host_str("finished\n")),
+        ],
         &mut env,
     )
     .expect("run native default process sentinel");
@@ -27042,15 +27160,15 @@ fn native_minibuffer_runs_initial_post_command_hook_before_input() {
         &mut interp,
         "completing-read",
         &[
-            Value::String("Prompt: ".into()),
-            Value::list([Value::String("a".into())]),
+            Value::String(SharedText::from_host_str("Prompt: ")),
+            Value::list([Value::String(SharedText::from_host_str("a"))]),
         ],
         &mut env,
     );
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("RET should submit the minibuffer"),
-        Value::String("".into())
+        Value::String(SharedText::from_host_str(""))
     );
     assert_eq!(
         interp.symbol_value("emaxx-initial-post-command-count"),
@@ -29418,7 +29536,7 @@ fn keyboard_macro_records_minibuffer_command_events_exactly_once() {
 
     assert_eq!(
         interp.symbol_value("emaxx-test-completion-value"),
-        Some(Value::String("banana".into()))
+        Some(Value::String(SharedText::from_host_str("banana")))
     );
     assert_eq!(
         interp.symbol_value_key(cached_symbol!("last-kbd-macro")),
@@ -30951,9 +31069,9 @@ fn native_serial_process_pumps_and_sends_bytes_over_a_real_pty() {
         "make-serial-process",
         &[
             Value::symbol(":name"),
-            Value::String("serial-io".into()),
+            Value::String(SharedText::from_host_str("serial-io")),
             Value::symbol(":port"),
-            Value::String(path.into()),
+            Value::String(SharedText::new(path)),
             Value::symbol(":speed"),
             Value::Integer(9600),
             Value::symbol(":filter"),
@@ -30977,13 +31095,16 @@ fn native_serial_process_pumps_and_sends_bytes_over_a_real_pty() {
     .expect("pump serial process input");
     assert_eq!(
         interp.symbol_value("emaxx-test-serial-input"),
-        Some(Value::String("from-master".into()))
+        Some(Value::String(SharedText::from_host_str("from-master")))
     );
 
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("from-emaxx".into())],
+        &[
+            process,
+            Value::String(SharedText::from_host_str("from-emaxx")),
+        ],
         &mut env,
     )
     .expect("send serial process output");
@@ -31346,11 +31467,11 @@ fn native_subprocess_job_control_uses_child_groups_and_reaps_signal_states() {
             "make-process",
             &[
                 Value::symbol(":name"),
-                Value::String(name.into()),
+                Value::String(SharedText::from_host_str(name)),
                 Value::symbol(":command"),
                 Value::list([
-                    Value::String("/bin/sleep".into()),
-                    Value::String("30".into()),
+                    Value::String(SharedText::from_host_str("/bin/sleep")),
+                    Value::String(SharedText::from_host_str("30")),
                 ]),
                 Value::symbol(":connection-type"),
                 Value::symbol("pipe"),
@@ -31586,11 +31707,11 @@ fn process_filter_t_holds_os_output_until_the_default_filter_is_restored() {
         "make-process",
         &[
             Value::symbol(":name"),
-            Value::String("held-output".into()),
+            Value::String(SharedText::from_host_str("held-output")),
             Value::symbol(":buffer"),
             buffer,
             Value::symbol(":command"),
-            Value::list([Value::String("/bin/cat".into())]),
+            Value::list([Value::String(SharedText::from_host_str("/bin/cat"))]),
             Value::symbol(":connection-type"),
             Value::symbol("pipe"),
             Value::symbol(":sentinel"),
@@ -31609,7 +31730,7 @@ fn process_filter_t_holds_os_output_until_the_default_filter_is_restored() {
     call(
         &mut interp,
         "process-send-string",
-        &[process, Value::String("held\n".into())],
+        &[process, Value::String(SharedText::from_host_str("held\n"))],
         &mut env,
     )
     .expect("send held output");
@@ -31712,9 +31833,9 @@ fn native_process_window_and_foreground_queries_follow_pty_ownership() {
                 "make-process",
                 &[
                     Value::symbol(":name"),
-                    Value::String(name.into()),
+                    Value::String(SharedText::from_host_str(name)),
                     Value::symbol(":command"),
-                    Value::list([Value::String("/bin/cat".into())]),
+                    Value::list([Value::String(SharedText::from_host_str("/bin/cat"))]),
                     Value::symbol(":connection-type"),
                     Value::symbol(connection_type),
                     Value::symbol(":sentinel"),
@@ -32156,13 +32277,13 @@ fn live_minibuffer_leaves_its_last_command_and_call_interactively_restores() {
     let result = call(
         &mut interp,
         "read-from-minibuffer",
-        &[Value::String("Input: ".into())],
+        &[Value::String(SharedText::from_host_str("Input: "))],
         &mut env,
     );
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("live minibuffer submits"),
-        Value::String("answer".into())
+        Value::String(SharedText::from_host_str("answer"))
     );
     for name in ["this-command", "real-this-command", "this-original-command"] {
         assert_eq!(
@@ -32231,9 +32352,9 @@ fn write_region_mustbenew_uses_gnu_short_answer_and_preserves_remaining_events()
         &mut interp,
         "write-region",
         &[
-            Value::String("replacement bytes\n".into()),
+            Value::String(SharedText::from_host_str("replacement bytes\n")),
             Value::Nil,
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -32273,13 +32394,13 @@ fn tty_events_answer_interactive_minibuffer_prompts() {
     let result = call(
         &mut interp,
         "read-string",
-        &[Value::String("File: ".into())],
+        &[Value::String(SharedText::from_host_str("File: "))],
         &mut env,
     );
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("tty events answer the prompt"),
-        Value::String("answer.txt".into())
+        Value::String(SharedText::from_host_str("answer.txt"))
     );
 }
 
@@ -32312,7 +32433,7 @@ fn read_string_history_keeps_the_minibuffer_map_and_initial_properties() {
         &mut interp,
         "read-string",
         &[
-            Value::String("Rename to: ".into()),
+            Value::String(SharedText::from_host_str("Rename to: ")),
             initial,
             Value::Symbol("lsp-rename-history".into()),
         ],
@@ -32322,7 +32443,7 @@ fn read_string_history_keeps_the_minibuffer_map_and_initial_properties() {
 
     assert_eq!(
         result.expect("RET exits a read-string with a history symbol"),
-        Value::String("alpha".into())
+        Value::String(SharedText::from_host_str("alpha"))
     );
     assert_eq!(
         interp.symbol_value("issue22-initial-face"),
@@ -32343,10 +32464,10 @@ fn live_read_string_records_an_accepted_default_in_history() {
         &mut interp,
         "read-string",
         &[
-            Value::String("First: ".into()),
+            Value::String(SharedText::from_host_str("First: ")),
             Value::Nil,
             Value::Symbol("emaxx-default-history".into()),
-            Value::String("alpha".into()),
+            Value::String(SharedText::from_host_str("alpha")),
         ],
         &mut env,
     );
@@ -32354,11 +32475,13 @@ fn live_read_string_records_an_accepted_default_in_history() {
 
     assert_eq!(
         result.expect("RET accepts the read-string default"),
-        Value::String("alpha".into())
+        Value::String(SharedText::from_host_str("alpha"))
     );
     assert_eq!(
         interp.symbol_value("emaxx-default-history"),
-        Some(Value::list([Value::String("alpha".into())]))
+        Some(Value::list([Value::String(SharedText::from_host_str(
+            "alpha"
+        ))]))
     );
 }
 
@@ -32367,7 +32490,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_symbol_value_key(
         cached_symbol!("minibuffer-history"),
-        Value::list([Value::String("older-entry".into())]),
+        Value::list([Value::String(SharedText::from_host_str("older-entry"))]),
     );
     // Type "zebraX", delete the X, recall history with M-p, come back
     // with M-n, then submit the edited fresh input.
@@ -32385,7 +32508,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
         &mut interp,
         "read-from-minibuffer",
         &[
-            Value::String("Input: ".into()),
+            Value::String(SharedText::from_host_str("Input: ")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -32396,7 +32519,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("edited input submits"),
-        Value::String("zebra".into())
+        Value::String(SharedText::from_host_str("zebra"))
     );
     // The submission lands at the head of the history variable.
     let history = interp
@@ -32405,8 +32528,8 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
     assert_eq!(
         history,
         Value::list([
-            Value::String("zebra".into()),
-            Value::String("older-entry".into())
+            Value::String(SharedText::from_host_str("zebra")),
+            Value::String(SharedText::from_host_str("older-entry"))
         ])
     );
 }
@@ -32416,7 +32539,7 @@ fn tty_minibuffer_history_recall_submits_the_recalled_entry() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_symbol_value_key(
         cached_symbol!("minibuffer-history"),
-        Value::list([Value::String("recalled".into())]),
+        Value::list([Value::String(SharedText::from_host_str("recalled"))]),
     );
     let script: std::rc::Rc<std::cell::RefCell<Vec<Value>>> =
         std::rc::Rc::new(std::cell::RefCell::new(
@@ -32432,7 +32555,7 @@ fn tty_minibuffer_history_recall_submits_the_recalled_entry() {
         &mut interp,
         "read-from-minibuffer",
         &[
-            Value::String("Input: ".into()),
+            Value::String(SharedText::from_host_str("Input: ")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -32443,7 +32566,7 @@ fn tty_minibuffer_history_recall_submits_the_recalled_entry() {
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("history recall submits"),
-        Value::String("recalled".into())
+        Value::String(SharedText::from_host_str("recalled"))
     );
 }
 
@@ -32457,7 +32580,7 @@ fn tty_minibuffer_quit_signals_gnu_quit() {
     let result = call(
         &mut interp,
         "read-string",
-        &[Value::String("File: ".into())],
+        &[Value::String(SharedText::from_host_str("File: "))],
         &mut env,
     );
     set_tty_event_reader(None);
@@ -32484,10 +32607,10 @@ fn tty_completing_read_completes_with_tab() {
         &mut interp,
         "completing-read",
         &[
-            Value::String("Command: ".into()),
+            Value::String(SharedText::from_host_str("Command: ")),
             Value::list([
-                Value::String("forward-char".into()),
-                Value::String("backward-char".into()),
+                Value::String(SharedText::from_host_str("forward-char")),
+                Value::String(SharedText::from_host_str("backward-char")),
             ]),
         ],
         &mut env,
@@ -32495,7 +32618,7 @@ fn tty_completing_read_completes_with_tab() {
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("TAB completes the unique prefix"),
-        Value::String("forward-char".into())
+        Value::String(SharedText::from_host_str("forward-char"))
     );
 }
 
@@ -32515,7 +32638,11 @@ fn tty_read_buffer_formats_a_buffer_default_into_the_prompt() {
     let result = call(
         &mut interp,
         "read-buffer",
-        &[Value::String("Kill buffer: ".into()), current, Value::T],
+        &[
+            Value::String(SharedText::from_host_str("Kill buffer: ")),
+            current,
+            Value::T,
+        ],
         &mut env,
     );
     set_tty_frame_redraw(None);
@@ -32523,7 +32650,7 @@ fn tty_read_buffer_formats_a_buffer_default_into_the_prompt() {
 
     assert_eq!(
         result.expect("empty input chooses the current buffer default"),
-        Value::String("*scratch*".into())
+        Value::String(SharedText::from_host_str("*scratch*"))
     );
     assert!(
         prompts
@@ -32572,10 +32699,10 @@ fn tty_real_minibuffer_loop_runs_the_lisp_minibuffer_commands() {
         &mut interp,
         "completing-read",
         &[
-            Value::String("Word: ".into()),
+            Value::String(SharedText::from_host_str("Word: ")),
             Value::list([
-                Value::String("alphabet".into()),
-                Value::String("alphameric".into()),
+                Value::String(SharedText::from_host_str("alphabet")),
+                Value::String(SharedText::from_host_str("alphameric")),
             ]),
         ],
         &mut env,
@@ -32589,7 +32716,7 @@ fn tty_real_minibuffer_loop_runs_the_lisp_minibuffer_commands() {
     // `executing-kbd-macro').
     assert_eq!(
         result.expect("the real minibuffer loop submits"),
-        Value::String("alpha".into())
+        Value::String(SharedText::from_host_str("alpha"))
     );
     assert_eq!(
         interp.symbol_value_key(cached_symbol!("this-command")),
@@ -32635,12 +32762,15 @@ fn minibuffer_prompt_carries_its_face_through_the_read() {
     let result = call(
         &mut interp,
         "read-from-minibuffer",
-        &[Value::String("P: ".into())],
+        &[Value::String(SharedText::from_host_str("P: "))],
         &mut env,
     );
     set_tty_frame_redraw(None);
     set_tty_event_reader(None);
-    assert_eq!(result.expect("read submits"), Value::String("x".into()));
+    assert_eq!(
+        result.expect("read submits"),
+        Value::String(SharedText::from_host_str("x"))
+    );
     let observed = observed.borrow();
     assert!(!observed.is_empty(), "the redraw hook runs during the read");
     let (active, face) = &observed[0];
@@ -32663,8 +32793,8 @@ fn active_minibuffer_selected_window_tracks_entry_across_nested_reads() {
     let entry = call(&mut interp, "selected-window", &[], &mut env).expect("entry window");
     let outer = crate::lisp::primitives::activate_minibuffer(
         &mut interp,
-        &Value::String("Outer: ".into()),
-        &Value::String("".into()),
+        &Value::String(SharedText::from_host_str("Outer: ")),
+        &Value::String(SharedText::from_host_str("")),
         Value::Nil,
         &mut env,
     )
@@ -32682,8 +32812,8 @@ fn active_minibuffer_selected_window_tracks_entry_across_nested_reads() {
 
     let inner = crate::lisp::primitives::activate_minibuffer(
         &mut interp,
-        &Value::String("Inner: ".into()),
-        &Value::String("".into()),
+        &Value::String(SharedText::from_host_str("Inner: ")),
+        &Value::String(SharedText::from_host_str("")),
         Value::Nil,
         &mut env,
     )
@@ -32752,7 +32882,7 @@ fn tty_real_minibuffer_history_recalls_through_simple_el() {
         &mut interp,
         "read-from-minibuffer",
         &[
-            Value::String("P: ".into()),
+            Value::String(SharedText::from_host_str("P: ")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -32762,7 +32892,7 @@ fn tty_real_minibuffer_history_recalls_through_simple_el() {
     );
     assert_eq!(
         first.expect("first read submits"),
-        Value::String("first".into())
+        Value::String(SharedText::from_host_str("first"))
     );
     // M-p arrives as ESC p and must dispatch simple.el's
     // previous-history-element against the recorded history.
@@ -32771,7 +32901,7 @@ fn tty_real_minibuffer_history_recalls_through_simple_el() {
         &mut interp,
         "read-from-minibuffer",
         &[
-            Value::String("P: ".into()),
+            Value::String(SharedText::from_host_str("P: ")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -32782,7 +32912,7 @@ fn tty_real_minibuffer_history_recalls_through_simple_el() {
     set_tty_event_reader(None);
     assert_eq!(
         recalled.expect("history recall submits"),
-        Value::String("first".into())
+        Value::String(SharedText::from_host_str("first"))
     );
 }
 
@@ -33018,7 +33148,7 @@ fn marker_adjustments_stay_adjacent_to_their_deletion_in_the_undo_list() {
     let undo_buffer = call(
         &mut interp,
         "get-buffer-create",
-        &[Value::String("undo-markers".into())],
+        &[Value::String(SharedText::from_host_str("undo-markers"))],
         &mut env,
     )
     .expect("buffer creates");
@@ -33027,7 +33157,7 @@ fn marker_adjustments_stay_adjacent_to_their_deletion_in_the_undo_list() {
     call(
         &mut interp,
         "insert",
-        &[Value::String("one\ntwo\n".into())],
+        &[Value::String(SharedText::from_host_str("one\ntwo\n"))],
         &mut env,
     )
     .expect("insert succeeds");
@@ -33186,7 +33316,7 @@ fn window_end_and_posn_follow_published_interactive_geometry() {
         call(
             &mut interp,
             "insert",
-            &[Value::String(format!("line {n:03}\n").into())],
+            &[Value::String(SharedText::new(format!("line {n:03}\n")))],
             &mut env,
         )
         .expect("insert seeds the buffer");
@@ -33230,7 +33360,7 @@ fn recenter_counts_the_window_body_for_negative_lines() {
         call(
             &mut interp,
             "insert",
-            &[Value::String(format!("line {n:03}\n").into())],
+            &[Value::String(SharedText::new(format!("line {n:03}\n")))],
             &mut env,
         )
         .expect("insert seeds the buffer");
@@ -33266,7 +33396,7 @@ fn interactive_recenter_uses_the_live_shrunken_window_height() {
         call(
             &mut interp,
             "insert",
-            &[Value::String(format!("line {n:02}\n").into())],
+            &[Value::String(SharedText::new(format!("line {n:02}\n")))],
             &mut env,
         )
         .expect("insert seeds the buffer");
@@ -33321,7 +33451,7 @@ fn insert_prefixed_lines(
         call(
             interp,
             "insert",
-            &[Value::String(format!("<nick{i:02}> ").into())],
+            &[Value::String(SharedText::new(format!("<nick{i:02}> ")))],
             env,
         )
         .expect("insert the prefix");
@@ -33351,7 +33481,13 @@ fn insert_prefixed_lines(
         } else {
             format!("message number {i}\n")
         };
-        call(interp, "insert", &[Value::String(text.into())], env).expect("insert the text");
+        call(
+            interp,
+            "insert",
+            &[Value::String(SharedText::new(text))],
+            env,
+        )
+        .expect("insert the text");
     }
 }
 
@@ -33370,9 +33506,17 @@ fn interactive_vertical_motion_and_recenter_reseat_past_what_a_line_start_hides(
         &mut env,
         40,
         |i| match i % 3 {
-            0 => ("text", "display", Value::String("".into())),
+            0 => (
+                "text",
+                "display",
+                Value::String(SharedText::from_host_str("")),
+            ),
             1 => ("text", "invisible", Value::T),
-            _ => ("text", "display", Value::String("X".into())),
+            _ => (
+                "text",
+                "display",
+                Value::String(SharedText::from_host_str("X")),
+            ),
         },
         |_| false,
     );
@@ -33459,12 +33603,28 @@ fn interactive_vertical_motion_walks_a_display_string_spanning_two_lines() {
         &mut env,
         30,
         |i| match i % 6 {
-            0 => ("text", "display", Value::String("".into())),
+            0 => (
+                "text",
+                "display",
+                Value::String(SharedText::from_host_str("")),
+            ),
             1 => ("text", "invisible", Value::T),
-            2 => ("text", "display", Value::String("X".into())),
-            3 => ("overlay", "display", Value::String("".into())),
+            2 => (
+                "text",
+                "display",
+                Value::String(SharedText::from_host_str("X")),
+            ),
+            3 => (
+                "overlay",
+                "display",
+                Value::String(SharedText::from_host_str("")),
+            ),
             4 => ("overlay", "invisible", Value::T),
-            _ => ("text", "display", Value::String("AB\nCD".into())),
+            _ => (
+                "text",
+                "display",
+                Value::String(SharedText::from_host_str("AB\nCD")),
+            ),
         },
         |i| matches!(i % 4, 1 | 2),
     );
@@ -33519,9 +33679,10 @@ fn interactive_vertical_motion_honors_the_cons_goal_column() {
     call(
         &mut interp,
         "insert",
-        &[Value::String(
-            format!("top\n{}\nbottom\n", "wide".repeat(50)).into(),
-        )],
+        &[Value::String(SharedText::new(format!(
+            "top\n{}\nbottom\n",
+            "wide".repeat(50)
+        )))],
         &mut env,
     )
     .expect("insert seeds the buffer");
@@ -33704,7 +33865,7 @@ fn format_mode_line_renders_the_dumped_spec_interactively() {
     call(
         &mut interp,
         "insert",
-        &[Value::String("hello\n".into())],
+        &[Value::String(SharedText::from_host_str("hello\n"))],
         &mut env,
     )
     .expect("insert");
@@ -33722,7 +33883,7 @@ fn format_mode_line_renders_the_dumped_spec_interactively() {
     let pieces = call(
         &mut interp,
         "format-mode-line",
-        &[Value::String("%l|%p|%b".into())],
+        &[Value::String(SharedText::from_host_str("%l|%p|%b"))],
         &mut env,
     )
     .expect("spec string renders");
@@ -33750,7 +33911,9 @@ fn mode_line_line_number_is_relative_to_the_accessible_region() {
     call(
         &mut interp,
         "insert",
-        &[Value::String("one\ntwo\nthree\n".into())],
+        &[Value::String(SharedText::from_host_str(
+            "one\ntwo\nthree\n",
+        ))],
         &mut env,
     )
     .expect("insert narrowed mode-line sample");
@@ -33770,12 +33933,12 @@ fn mode_line_line_number_is_relative_to_the_accessible_region() {
     let line = call(
         &mut interp,
         "format-mode-line",
-        &[Value::String("%l".into())],
+        &[Value::String(SharedText::from_host_str("%l"))],
         &mut env,
     )
     .expect("render narrowed line number");
     set_interactive_window_metrics(None);
-    assert_eq!(line, Value::String("1".into()));
+    assert_eq!(line, Value::String(SharedText::from_host_str("1")));
 }
 
 // ── Scroll, recenter, and mode-line contracts (round: paging + mode line) ──
@@ -33891,7 +34054,7 @@ fn glass_mode_line_pads_min_width_spans_like_the_display_engine() {
         call(
             &mut interp,
             "insert",
-            &[Value::String(format!("line {n:03}\n").into())],
+            &[Value::String(SharedText::new(format!("line {n:03}\n")))],
             &mut env,
         )
         .expect("insert");
@@ -33963,7 +34126,7 @@ fn undo_file_marker_records_the_visited_modtime() {
     call_via_lisp(
         &mut interp,
         "find-file",
-        &[Value::String(path.display().to_string().into())],
+        &[Value::String(SharedText::new(path.display().to_string()))],
         &mut env,
     )
     .expect("find-file");
@@ -34058,7 +34221,7 @@ fn interactive_undo_restores_the_unmodified_state() {
     call_via_lisp(
         &mut interp,
         "find-file",
-        &[Value::String(path.display().to_string().into())],
+        &[Value::String(SharedText::new(path.display().to_string()))],
         &mut env,
     )
     .expect("find-file");
@@ -34132,7 +34295,7 @@ fn tty_menu_key_hints_follow_preferred_binding_and_live_removal() {
     }
     let item = Value::list([
         Value::symbol("menu-item"),
-        Value::String("Action".into()),
+        Value::String(SharedText::from_host_str("Action")),
         command,
     ]);
     call(
@@ -34396,7 +34559,7 @@ fn window_mode_lines_render_in_each_windows_own_context() {
     let other = call(
         &mut interp,
         "get-buffer-create",
-        &[Value::String("other.txt".into())],
+        &[Value::String(SharedText::from_host_str("other.txt"))],
         &mut env,
     )
     .expect("buffer");
@@ -34406,7 +34569,7 @@ fn window_mode_lines_render_in_each_windows_own_context() {
         let other = call(
             &mut interp,
             "get-buffer",
-            &[Value::String("other.txt".into())],
+            &[Value::String(SharedText::from_host_str("other.txt"))],
             &mut env,
         )
         .expect("get-buffer");
@@ -34627,10 +34790,10 @@ fn tty_ambiguous_tab_pops_the_completions_window_and_submit_dismisses_it() {
         &mut interp,
         "completing-read",
         &[
-            Value::String("Pick: ".into()),
+            Value::String(SharedText::from_host_str("Pick: ")),
             Value::list([
-                Value::String("ambig1".into()),
-                Value::String("ambig2".into()),
+                Value::String(SharedText::from_host_str("ambig1")),
+                Value::String(SharedText::from_host_str("ambig2")),
             ]),
         ],
         &mut env,
@@ -34639,7 +34802,7 @@ fn tty_ambiguous_tab_pops_the_completions_window_and_submit_dismisses_it() {
     set_tty_event_reader(None);
     assert_eq!(
         result.expect("the minibuffer submits"),
-        Value::String("ambig1".into())
+        Value::String(SharedText::from_host_str("ambig1"))
     );
 
     let observed = observed.borrow();
@@ -34810,12 +34973,15 @@ fn minibuffer_reads_select_the_minibuffer_window_and_restore_the_entry_window() 
     let result = call(
         &mut interp,
         "read-string",
-        &[Value::String("Answer: ".into())],
+        &[Value::String(SharedText::from_host_str("Answer: "))],
         &mut env,
     );
     crate::lisp::primitives::set_tty_frame_redraw(None);
     set_tty_event_reader(None);
-    assert_eq!(result.expect("read"), Value::String("ok".into()));
+    assert_eq!(
+        result.expect("read"),
+        Value::String(SharedText::from_host_str("ok"))
+    );
 
     let observed = observed.borrow();
     assert!(!observed.is_empty(), "the read repainted at least once");
@@ -36138,7 +36304,7 @@ fn lock_file_ignores_a_lock_it_cannot_create() {
         call(
             &mut interp,
             "lock-file",
-            &[Value::String(under_a_file.clone().into())],
+            &[Value::String(SharedText::new(under_a_file.clone()))],
             &mut env,
         )
         .expect("a lock that cannot be created is not an error"),
@@ -36149,9 +36315,9 @@ fn lock_file_ignores_a_lock_it_cannot_create() {
             &mut interp,
             "write-region",
             &[
-                Value::String("abc".into()),
+                Value::String(SharedText::from_host_str("abc")),
                 Value::Nil,
-                Value::String(blocker.to_string_lossy().into_owned().into()),
+                Value::String(SharedText::new(blocker.to_string_lossy().into_owned())),
                 Value::Nil,
                 Value::Integer(1),
             ],
@@ -36184,9 +36350,9 @@ fn make_temp_file_internal_reports_a_failed_creation_as_a_file_error() {
             &mut interp,
             "make-temp-file-internal",
             &[
-                Value::String(prefix.into()),
+                Value::String(SharedText::from_host_str(prefix)),
                 dir_flag,
-                Value::String("".into()),
+                Value::String(SharedText::from_host_str("")),
                 Value::Nil,
             ],
             &mut env,
@@ -36198,9 +36364,9 @@ fn make_temp_file_internal_reports_a_failed_creation_as_a_file_error() {
             *data,
             Value::list([
                 Value::symbol("file-missing"),
-                Value::String(message.into()),
-                Value::String("No such file or directory".into()),
-                Value::String(prefix.into()),
+                Value::String(SharedText::from_host_str(message)),
+                Value::String(SharedText::from_host_str("No such file or directory")),
+                Value::String(SharedText::from_host_str(prefix)),
             ])
         );
     }
@@ -36209,9 +36375,9 @@ fn make_temp_file_internal_reports_a_failed_creation_as_a_file_error() {
             &mut interp,
             "make-temp-file-internal",
             &[
-                Value::String(prefix.into()),
+                Value::String(SharedText::from_host_str(prefix)),
                 Value::Integer(0),
-                Value::String("".into()),
+                Value::String(SharedText::from_host_str("")),
                 Value::Nil,
             ],
             &mut env,
@@ -36236,11 +36402,11 @@ fn accept_process_output_with_a_timeout_returns_once_the_process_has_exited() {
         &mut interp,
         "start-process",
         &[
-            Value::String("accept-output-exited".into()),
+            Value::String(SharedText::from_host_str("accept-output-exited")),
             buffer,
-            Value::String("sh".into()),
-            Value::String("-c".into()),
-            Value::String("printf ready; exit 0".into()),
+            Value::String(SharedText::from_host_str("sh")),
+            Value::String(SharedText::from_host_str("-c")),
+            Value::String(SharedText::from_host_str("printf ready; exit 0")),
         ],
         &mut env,
     )
@@ -36284,7 +36450,7 @@ fn backward_regexp_search_takes_the_latest_start_as_gnu_does() {
     call(
         &mut interp,
         "insert",
-        &[Value::String(text.into())],
+        &[Value::String(SharedText::new(text))],
         &mut env,
     )
     .expect("insert");
@@ -36307,7 +36473,11 @@ fn backward_regexp_search_takes_the_latest_start_as_gnu_does() {
         let found = call(
             &mut interp,
             "re-search-backward",
-            &[Value::String(pattern.into()), bound, Value::T],
+            &[
+                Value::String(SharedText::from_host_str(pattern)),
+                bound,
+                Value::T,
+            ],
             &mut env,
         )
         .expect("re-search-backward");
@@ -36358,7 +36528,11 @@ fn load_history_lists_a_repeated_definition_twice_as_gnu_does() {
     call(
         &mut interp,
         "load",
-        &[Value::String(file.clone().into()), Value::Nil, Value::T],
+        &[
+            Value::String(SharedText::new(file.clone())),
+            Value::Nil,
+            Value::T,
+        ],
         &mut env,
     )
     .expect("load the fixture file");
@@ -36372,7 +36546,7 @@ fn load_history_lists_a_repeated_definition_twice_as_gnu_does() {
     let entry = call(
         &mut interp,
         "assoc",
-        &[Value::String(file.into()), history],
+        &[Value::String(SharedText::new(file)), history],
         &mut env,
     )
     .expect("the file's entry");
@@ -36431,7 +36605,9 @@ fn read_positioning_symbols_positions_the_symbols_inside_vectors() {
     let form = call(
         &mut interp,
         "read-positioning-symbols",
-        &[Value::String("(foo [bar] (baz))".into())],
+        &[Value::String(SharedText::from_host_str(
+            "(foo [bar] (baz))",
+        ))],
         &mut env,
     )
     .expect("read with positions");
@@ -36472,7 +36648,9 @@ fn read_positioning_symbols_positions_the_symbols_inside_vectors() {
     call_via_lisp(
         &mut interp,
         "byte-compile-file",
-        &[Value::String(source.to_string_lossy().into_owned().into())],
+        &[Value::String(SharedText::new(
+            source.to_string_lossy().into_owned(),
+        ))],
         &mut env,
     )
     .expect("byte-compile the file");
@@ -36525,7 +36703,7 @@ fn text_property_writes_touch_only_the_spans_they_cover() {
     let read = call(
         &mut interp,
         "read-from-string",
-        &[Value::String(program.into())],
+        &[Value::String(SharedText::from_host_str(program))],
         &mut env,
     )
     .expect("read the program");
@@ -36576,7 +36754,7 @@ fn equal_hash_table_answers_survive_removals_and_slot_reuse() {
     let read = call(
         &mut interp,
         "read-from-string",
-        &[Value::String(program.into())],
+        &[Value::String(SharedText::from_host_str(program))],
         &mut env,
     )
     .expect("read the program");

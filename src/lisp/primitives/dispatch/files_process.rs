@@ -89,9 +89,9 @@ fn removing_old_name_error(path: &str, error: &std::io::Error) -> LispError {
         .map_or(rendered.as_str(), |(detail, _)| detail);
     LispError::SignalValue(Value::list([
         Value::Symbol(condition.into()),
-        Value::String("Removing old name".into()),
-        Value::String(detail.into()),
-        Value::String(path.into()),
+        Value::String(SharedText::from_host_str("Removing old name")),
+        Value::String(SharedText::from_host_str(detail)),
+        Value::String(SharedText::from_host_str(path)),
     ]))
 }
 
@@ -1103,7 +1103,7 @@ define_dispatch!(
                 need_args(name, args, 0)?;
                 let mut users = system_user_names()
                     .into_iter()
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .collect::<Vec<_>>();
                 if users.is_empty() {
                     users.push(
@@ -1119,7 +1119,7 @@ define_dispatch!(
                 Ok(Value::list(
                     system_group_names()
                         .into_iter()
-                        .map(|value| Value::String(value.into())),
+                        .map(|value| Value::String(SharedText::new(value))),
                 ))
             }
             "car-less-than-car" => {
@@ -1982,9 +1982,9 @@ define_dispatch!(
                     if maximum < 50 || maximum - 50 < interp.file_notify_watch_count() {
                         return Err(LispError::SignalValue(Value::list([
                             Value::Symbol("file-notify-error".into()),
-                            Value::String(
-                                "File watching not possible, no file descriptor left".into(),
-                            ),
+                            Value::String(SharedText::from_host_str(
+                                "File watching not possible, no file descriptor left",
+                            )),
                             Value::Integer(interp.file_notify_watch_count() as i64),
                         ])));
                     }
@@ -2008,7 +2008,7 @@ define_dispatch!(
                 if !interp.remove_file_notify_watch(&args[0]) {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("file-notify-error".into()),
-                        Value::String("Not a watch descriptor".into()),
+                        Value::String(SharedText::from_host_str("Not a watch descriptor")),
                         args[0],
                     ])));
                 }
@@ -2626,7 +2626,7 @@ define_dispatch!(
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("error".into()),
-                        Value::String("Unknown stream".into()),
+                        Value::String(SharedText::from_host_str("Unknown stream")),
                         *stream,
                     ])));
                 }
@@ -3406,7 +3406,9 @@ define_dispatch!(
                         let delete = call_named_function(
                             interp,
                             "yes-or-no-p",
-                            &[Value::String("Delete auto-save file? ".into())],
+                            &[Value::String(SharedText::from_host_str(
+                                "Delete auto-save file? ",
+                            ))],
                             env,
                         )?;
                         if delete.is_truthy() {
@@ -4308,7 +4310,7 @@ fn signal_names_value() -> Value {
         names
             .into_values()
             .rev()
-            .map(|value| Value::String(value.into()))
+            .map(|value| Value::String(SharedText::new(value)))
             .collect::<Vec<_>>(),
     )
 }
@@ -4782,9 +4784,9 @@ fn file_name_completion_1(
             } else {
                 "file-error"
             }),
-            Value::String(step.into()),
-            Value::String(detail.into()),
-            Value::String(dirname.clone().into()),
+            Value::String(SharedText::from_host_str(step)),
+            Value::String(SharedText::from_host_str(detail)),
+            Value::String(SharedText::new(dirname.clone())),
         ]))
     })?;
     // completion_ignore_case's regexps fold with Vascii_canon_table.
@@ -5160,7 +5162,7 @@ pub(crate) fn file_attributes(
         unix_time_list_value(metadata.mtime(), metadata.mtime_nsec()),
         unix_time_list_value(metadata.ctime(), metadata.ctime_nsec()),
         normalize_bigint_value(BigInt::from(metadata.size())),
-        Value::String(file_mode_string_for_metadata(&metadata).into()),
+        Value::String(SharedText::new(file_mode_string_for_metadata(&metadata))),
         Value::T,
         unsigned_integer(metadata.ino()),
         unsigned_integer(metadata.dev()),

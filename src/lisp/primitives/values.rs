@@ -1885,11 +1885,23 @@ pub(crate) fn describe_buffer_bindings(
                 continue;
             }
             if heading {
-                call(interp, "insert", &[Value::String("Keyboard translations:\n\nYou type        Translation\n--------        -----------\n".into())], env)?;
+                call(
+                    interp,
+                    "insert",
+                    &[Value::String(SharedText::from_host_str(
+                        "Keyboard translations:\n\nYou type        Translation\n--------        -----------\n",
+                    ))],
+                    env,
+                )?;
                 heading = false;
             }
             let key = single_key_description_text(&Value::Integer(i64::from(translated)), false)?;
-            call(interp, "insert", &[Value::String(key.into())], env)?;
+            call(
+                interp,
+                "insert",
+                &[Value::String(SharedText::new(key))],
+                env,
+            )?;
             call(
                 interp,
                 "indent-to",
@@ -1900,11 +1912,19 @@ pub(crate) fn describe_buffer_bindings(
             call(
                 interp,
                 "insert",
-                &[Value::String(key.into()), Value::String("\n".into())],
+                &[
+                    Value::String(SharedText::new(key)),
+                    Value::String(SharedText::from_host_str("\n")),
+                ],
                 env,
             )?;
         }
-        call(interp, "insert", &[Value::String("\n".into())], env)?;
+        call(
+            interp,
+            "insert",
+            &[Value::String(SharedText::from_host_str("\n"))],
+            env,
+        )?;
     }
     let translations = interp
         .symbol_value_key(cached_symbol!("key-translation-map"))
@@ -1998,7 +2018,7 @@ pub(crate) fn describe_buffer_bindings(
                     interp,
                     "format",
                     &[
-                        Value::String("\x0c\n`%s' Major Mode Bindings".into()),
+                        Value::String(SharedText::from_host_str("\x0c\n`%s' Major Mode Bindings")),
                         major,
                     ],
                     env,
@@ -2050,7 +2070,7 @@ fn insert_keymap_description(
     env: &mut Env,
 ) -> Result<(), LispError> {
     args.set(0, map);
-    args.set(4, Value::String(title.into()));
+    args.set(4, Value::String(SharedText::new(title)));
     call_function_value(interp, &Value::symbol("help--describe-map-tree"), args, env)?;
     Ok(())
 }

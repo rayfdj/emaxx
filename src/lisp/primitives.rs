@@ -1,7 +1,7 @@
 use super::eval::{Interpreter, RunningProcess, SpawnedChild};
 use super::json::{self, JsonParseOptions};
 use super::sqlite;
-use super::types::{EmacsTermination, Env, LispError, StringObjectRef, Value};
+use super::types::{EmacsTermination, Env, LispError, SharedText, StringObjectRef, Value};
 use crate::file_system as fs;
 use flate2::read::GzDecoder;
 use lcms2::{CIECAM02, CIELab, CIELabExt, CIEXYZ, JCh, ViewingConditions};

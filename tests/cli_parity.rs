@@ -1211,23 +1211,20 @@ fn the_cpu_profilers_call_tree_names_each_frame_kind_as_gnus_does() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
-#[test]
-fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
-    // Byte-code recursion to 500 and on to 16000 levels under the CPU
-    // profiler at a 0.1 ms interval: the backtrace grows (eval.c's
-    // grow_specpdl_allocation) while samples are taken, and every sample
-    // whose innermost function is the recursion's is filed under its
-    // frames down to the driver, sixteen of them (profiler-max-stack-depth)
-    // where the recursion is deep enough.
-    let corpus = Corpus::new();
-    let program = corpus.write(
-        "profiler-growth.el",
-        r##";;; -*- lexical-binding: t -*-
+/// The program of the two tests below: byte-code recursion to 500 and on
+/// to 16000 levels under the CPU profiler at a 0.1 ms interval, after
+/// FIRST.  It prints whether a sample's innermost function was the
+/// recursion's, whether one was filed under sixteen of its frames
+/// (profiler-max-stack-depth), and t unless one was filed under frames
+/// that do not go down to the driver.
+fn profiler_growth_program(first: &str) -> String {
+    r##";;; -*- lexical-binding: t -*-
 (defun zz-spin (n) (let ((i 0)) (while (< i n) (setq i (1+ i))) i))
 (defun zz-rec (n w) (zz-spin w) (if (> n 0) (1+ (zz-rec (1- n) w)) (zz-spin (* 50 w))))
 (defun zz-grow (depth w) (zz-rec depth w))
 (byte-compile 'zz-spin) (byte-compile 'zz-rec) (byte-compile 'zz-grow)
 (setq max-lisp-eval-depth 40000)
+@FIRST@
 (profiler-cpu-start 100000)
 (dolist (depth '(500 1000 2000 4000 8000 16000)) (zz-grow depth 400))
 (let ((log (profiler-cpu-log)) (deep nil) (ok t) (n 0))
@@ -1242,9 +1239,48 @@ fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
            log)
   (prin1 (list (> n 0) deep ok)))
 (terpri)
-"##,
+"##
+    .replace("@FIRST@\n", first)
+}
+
+#[test]
+fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
+    // Every sample whose innermost function is the recursion's is filed
+    // under its frames down to the driver, sixteen of them where the
+    // recursion is deep enough.  The backtrace is grown to the deepest
+    // recursion before the profiler starts: eval.c's
+    // grow_specpdl_allocation has xpalloc move the vector before it sets
+    // specpdl and specpdl_ptr, and a SIGPROF in that gap has backtrace_top
+    // (eval.c:178) read through the old specpdl_ptr (under gdb, inside
+    // realloc's mremap).  GNU 30.2 died in 12 of 600 runs here of the
+    // program without that first recursion: three of a segmentation
+    // fault, which under gdb is that race, and nine of "Memory
+    // exhausted", which gdb did not catch.  Neither happened in 600 runs
+    // with the first recursion.  The profile taken while the backtrace
+    // grows is the next test's, of Emaxx alone.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-growth.el",
+        &profiler_growth_program("(zz-grow 16000 0)\n"),
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_cpu_profile_taken_while_the_backtrace_grows_files_its_frames() {
+    // The program above with no recursion before the profiler starts: the
+    // backtrace grows (eval.c's grow_specpdl_allocation) while samples
+    // are taken.  GNU 30.2 is not run, since it dies in one run of fifty
+    // (see above); where it lived, 588 runs of 600 here, it printed
+    // (t t t) and nothing else, with status 0.
+    let corpus = Corpus::new();
+    let program = corpus.write("profiler-growing.el", &profiler_growth_program(""));
+    let (out, err, status) = corpus.run(emaxx(), &["--batch", "-Q", "-l", &program]);
+    assert_eq!(
+        (out.as_str(), err.as_str(), status),
+        ("(t t t)\n", "", Some(0)),
+        "GNU's answer in each run it survived"
+    );
 }
 
 #[test]

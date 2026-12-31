@@ -835,7 +835,7 @@ impl LispMatchEnv<'_, '_> {
 fn invalid_regexp(message: &str) -> LispError {
     LispError::SignalValue(Value::list([
         Value::Symbol("invalid-regexp".into()),
-        Value::String(message.into()),
+        Value::String(SharedText::from_host_str(message)),
     ]))
 }
 

@@ -1711,16 +1711,13 @@ impl Interpreter {
         let terminal = self.selected_terminal_id();
         // FOR_EACH_FRAME across change_frame_size, which can run Lisp:
         // the frames are kept where the collector reads them.
-        let frames: crate::lisp::RootedVec<_> = self
-            .frame_states
-            .iter()
-            .copied()
-            .filter(|frame| {
+        let frames = crate::lisp::RootedVec::from_iterator(
+            self.frame_states.iter().copied().filter(|frame| {
                 frame.is_live()
                     && frame.borrow().tty_sized
                     && frame.borrow().terminal.map(|terminal| terminal.id) == Some(terminal)
-            })
-            .collect();
+            }),
+        );
         let mut env = crate::lisp::types::Env::new();
         for &frame in frames.iter() {
             let _ =
@@ -2061,7 +2058,7 @@ impl Interpreter {
         // long as the restore reads them.
         let saved_windows: crate::lisp::alloc::RootedVec<Value> =
             match data.saved_windows.get().kind() {
-                Kind::Vector(saved) => saved.slots().collect(),
+                Kind::Vector(saved) => crate::lisp::alloc::RootedVec::from_iterator(saved.slots()),
                 _ => crate::lisp::alloc::RootedVec::new(),
             };
         // Each saved window's window, and the buffer save_window_save kept.

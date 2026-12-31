@@ -35,7 +35,7 @@ fn file_modes_reads_permissions_and_reports_arity() {
         &mut interp,
         "set-file-modes",
         &[
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
             Value::Integer(0o600),
         ],
         &mut env,
@@ -45,7 +45,7 @@ fn file_modes_reads_permissions_and_reports_arity() {
         call(
             &mut interp,
             "file-modes",
-            &[Value::String(path.display().to_string().into())],
+            &[Value::String(SharedText::new(path.display().to_string()))],
             &mut env,
         )
         .expect("read file modes"),
@@ -85,7 +85,7 @@ fn file_modes_reads_permissions_and_reports_arity() {
         &mut interp,
         "set-file-times",
         &[
-            Value::String(path.display().to_string().into()),
+            Value::String(SharedText::new(path.display().to_string())),
             Value::Integer(1_700_000_000),
         ],
         &mut env,
@@ -141,9 +141,9 @@ fn directory_files_and_attributes_reports_entries_and_arity() {
         &mut interp,
         "directory-files-and-attributes",
         &[
-            Value::String(directory.display().to_string().into()),
+            Value::String(SharedText::new(directory.display().to_string())),
             Value::Nil,
-            Value::String("sample".into()),
+            Value::String(SharedText::from_host_str("sample")),
         ],
         &mut env,
     )
@@ -152,7 +152,7 @@ fn directory_files_and_attributes_reports_entries_and_arity() {
     .expect("entry list");
     assert_eq!(entries.len(), 1);
     let (name, attributes) = entries[0].cons_values().expect("entry cons");
-    assert_eq!(name, Value::String("sample.txt".into()));
+    assert_eq!(name, Value::String(SharedText::from_host_str("sample.txt")));
     // `file-attribute-size' lives in GNU files.el; the bare runtime has no
     // preloaded Lisp, so index the C-owned attribute list directly.
     assert_eq!(
@@ -777,14 +777,14 @@ fn random_matches_emacs_limit_and_seed_behavior() {
     let seeded_a = call(
         &mut interp,
         "random",
-        &[Value::String("seed".into())],
+        &[Value::String(SharedText::from_host_str("seed"))],
         &mut env,
     )
     .expect("random should accept string seed");
     let seeded_b = call(
         &mut interp,
         "random",
-        &[Value::String("seed".into())],
+        &[Value::String(SharedText::from_host_str("seed"))],
         &mut env,
     )
     .expect("random should deterministically reseed from string");
@@ -837,7 +837,10 @@ fn length_equals_matches_sequence_lengths() {
         call(
             &mut interp,
             "length=",
-            &[Value::String("zip".into()), Value::Integer(2)],
+            &[
+                Value::String(SharedText::from_host_str("zip")),
+                Value::Integer(2)
+            ],
             &mut env,
         )
         .expect("length= on string"),
@@ -875,7 +878,7 @@ fn string_multibyte_conversion_helpers_match_fns_expectations() {
     let ascii = call(
         &mut interp,
         "string-make-unibyte",
-        &[Value::String("abc".into())],
+        &[Value::String(SharedText::from_host_str("abc"))],
         &mut env,
     )
     .expect("string-make-unibyte should accept ascii");
@@ -902,7 +905,7 @@ fn string_multibyte_conversion_helpers_match_fns_expectations() {
     let raw = call(
         &mut interp,
         "string-make-unibyte",
-        &[Value::String("é".into())],
+        &[Value::String(SharedText::from_host_str("é"))],
         &mut env,
     )
     .expect("string-make-unibyte should accept latin-1");
@@ -961,7 +964,7 @@ fn fillarray_mutates_supported_sequences() {
     let string = call(
         &mut interp,
         "string-make-unibyte",
-        &[Value::String("aaa".into())],
+        &[Value::String(SharedText::from_host_str("aaa"))],
         &mut env,
     )
     .expect("string-make-unibyte should build a mutable string");
@@ -1020,7 +1023,7 @@ fn modify_syntax_entry_accepts_character_ranges() {
     call(
         &mut interp,
         "modify-syntax-entry",
-        &[range, Value::String("w".into()), table],
+        &[range, Value::String(SharedText::from_host_str("w")), table],
         &mut env,
     )
     .expect("modify-syntax-entry should accept a cons character range");
@@ -1058,7 +1061,7 @@ fn syntax_table_aref_and_range_return_encoded_entries() {
         "modify-syntax-entry",
         &[
             Value::Integer('a' as i64),
-            Value::String(". 1234".into()),
+            Value::String(SharedText::from_host_str(". 1234")),
             table,
         ],
         &mut env,
@@ -1090,7 +1093,7 @@ fn syntax_table_aref_and_range_return_encoded_entries() {
         "modify-syntax-entry",
         &[
             Value::Integer('(' as i64),
-            Value::String("(] 1234".into()),
+            Value::String(SharedText::from_host_str("(] 1234")),
             table,
         ],
         &mut env,
@@ -1126,7 +1129,7 @@ fn plist_put_appends_absent_property_in_place() {
     let mut env = crate::lisp::types::Env::new();
     let plist = Value::list([
         Value::Symbol(":host".into()),
-        Value::String("example".into()),
+        Value::String(SharedText::from_host_str("example")),
     ]);
 
     call(
@@ -1240,10 +1243,10 @@ fn compare_strings_matches_fns_expectations() {
             &mut interp,
             "compare-strings",
             &[
-                Value::String("foobaz".into()),
+                Value::String(SharedText::from_host_str("foobaz")),
                 Value::Nil,
                 Value::Nil,
-                Value::String("farbaz".into()),
+                Value::String(SharedText::from_host_str("farbaz")),
                 Value::Nil,
                 Value::Nil,
             ],
@@ -1257,10 +1260,10 @@ fn compare_strings_matches_fns_expectations() {
             &mut interp,
             "compare-strings",
             &[
-                Value::String("Test".into()),
+                Value::String(SharedText::from_host_str("Test")),
                 Value::Nil,
                 Value::Nil,
-                Value::String("test".into()),
+                Value::String(SharedText::from_host_str("test")),
                 Value::Nil,
                 Value::Nil,
                 Value::T,
@@ -1286,8 +1289,8 @@ fn collation_functions_collate_through_the_libc_locale() {
             &mut interp,
             "string-collate-equalp",
             &[
-                Value::String("xyzzy".into()),
-                Value::String("xyzzy".into()),
+                Value::String(SharedText::from_host_str("xyzzy")),
+                Value::String(SharedText::from_host_str("xyzzy")),
                 Value::T
             ],
             &mut env,
@@ -1300,9 +1303,9 @@ fn collation_functions_collate_through_the_libc_locale() {
             &mut interp,
             "string-collate-lessp",
             &[
-                Value::String("XYZZY".into()),
-                Value::String("xyzzy".into()),
-                Value::String("POSIX".into()),
+                Value::String(SharedText::from_host_str("XYZZY")),
+                Value::String(SharedText::from_host_str("xyzzy")),
+                Value::String(SharedText::from_host_str("POSIX")),
             ],
             &mut env,
         )
@@ -1314,8 +1317,8 @@ fn collation_functions_collate_through_the_libc_locale() {
             &mut interp,
             "string-collate-equalp",
             &[
-                Value::String("xyzzy".into()),
-                Value::String("XYZZY".into()),
+                Value::String(SharedText::from_host_str("xyzzy")),
+                Value::String(SharedText::from_host_str("XYZZY")),
                 Value::Nil,
                 Value::T,
             ],
@@ -1378,7 +1381,7 @@ fn file_writable_p_is_true_for_creatable_missing_files() {
         call(
             &mut interp,
             "file-writable-p",
-            &[Value::String(path.display().to_string().into())],
+            &[Value::String(SharedText::new(path.display().to_string()))],
             &mut env,
         )
         .expect("file-writable-p for missing path"),
@@ -1407,7 +1410,7 @@ fn file_writable_p_is_nil_for_missing_files_in_unwritable_directories() {
         call(
             &mut interp,
             "file-writable-p",
-            &[Value::String(path.display().to_string().into())],
+            &[Value::String(SharedText::new(path.display().to_string()))],
             &mut env,
         )
         .expect("file-writable-p for missing path"),
@@ -1478,7 +1481,7 @@ fn get_buffer_window_only_reports_selected_buffer() {
         call(
             &mut interp,
             "get-buffer-window",
-            &[Value::String("*missing*".into())],
+            &[Value::String(SharedText::from_host_str("*missing*"))],
             &mut env,
         )
         .expect("get-buffer-window for missing buffer name"),
@@ -1498,13 +1501,13 @@ fn find_operation_coding_system_accepts_file_buffer_cons() {
     interp.set_symbol_value_key(
         cached_symbol!("file-coding-system-alist"),
         Value::list([Value::cons(
-            Value::String("\\.txt\\'".into()),
+            Value::String(SharedText::from_host_str("\\.txt\\'")),
             Value::Symbol("utf-8-unix".into()),
         )]),
     );
 
     let file_arg = Value::cons(
-        Value::String("/tmp/demo.txt".into()),
+        Value::String(SharedText::from_host_str("/tmp/demo.txt")),
         Value::Buffer(interp.buffer),
     );
     assert_eq!(
@@ -1533,9 +1536,9 @@ fn file_system_info_reports_host_capacity_and_missing_paths() {
     let info = call(
         &mut interp,
         "file-system-info",
-        &[Value::String(
-            std::env::temp_dir().display().to_string().into(),
-        )],
+        &[Value::String(SharedText::new(
+            std::env::temp_dir().display().to_string(),
+        ))],
         &mut env,
     )
     .expect("file-system-info should query the host filesystem");
@@ -1554,9 +1557,9 @@ fn file_system_info_reports_host_capacity_and_missing_paths() {
         call(
             &mut interp,
             "file-system-info",
-            &[Value::String(
-                "/definitely/missing/emaxx-file-system-info".into()
-            )],
+            &[Value::String(SharedText::from_host_str(
+                "/definitely/missing/emaxx-file-system-info"
+            ))],
             &mut env,
         )
         .expect("a missing filesystem path is not an exceptional query"),
@@ -1623,7 +1626,7 @@ fn insert_file_contents_preserves_embedded_cr_in_unix_files() {
     call(
         &mut interp,
         "insert-file-contents",
-        &[Value::String(path.display().to_string().into())],
+        &[Value::String(SharedText::new(path.display().to_string()))],
         &mut env,
     )
     .expect("insert file contents should preserve embedded carriage returns");
@@ -2461,7 +2464,10 @@ fn skeleton_insert_inserts_strings_and_places_point_at_the_interesting_spot() {
                    (list (buffer-string) (point))))"#,
         )
         .expect("skeleton-insert on the dumped image"),
-        Value::list([Value::String("foo".into()), Value::Integer(2)])
+        Value::list([
+            Value::String(SharedText::from_host_str("foo")),
+            Value::Integer(2)
+        ])
     );
 }
 
@@ -2542,7 +2548,7 @@ fn display_buffer_honors_inhibit_same_window_and_action_function_returns() {
             Value::list([
                 Value::Nil,
                 Value::list([Value::list([
-                    Value::String("*display-rehost*".into()),
+                    Value::String(SharedText::from_host_str("*display-rehost*")),
                     Value::Nil,
                 ])]),
             ]),

@@ -11,7 +11,6 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
     hash::{BuildHasherDefault, Hasher},
-    iter::FromIterator,
     ops::Deref,
     ptr::NonNull,
 };
@@ -104,7 +103,7 @@ pub(crate) fn begin_mark_phase() {
 pub type SharedText = StringObjectRef;
 
 impl SharedText {
-    pub fn new(text: String) -> Self {
+    pub(crate) fn new(text: String) -> Self {
         // Host callers still use the existing raw-byte text convention.
         // This conversion happens once, before publishing the Lisp object.
         let multibyte = !text.is_ascii()
@@ -137,36 +136,6 @@ impl std::hash::Hash for SharedText {
         let text = self.borrow();
         std::hash::Hash::hash(&text.len(), state);
         std::hash::Hash::hash(text.bytes(), state);
-    }
-}
-
-impl From<String> for SharedText {
-    fn from(text: String) -> Self {
-        Self::new(text)
-    }
-}
-
-impl From<&str> for SharedText {
-    fn from(text: &str) -> Self {
-        Self::from_host_str(text)
-    }
-}
-
-impl From<&String> for SharedText {
-    fn from(text: &String) -> Self {
-        Self::from(text.as_str())
-    }
-}
-
-impl FromIterator<char> for SharedText {
-    fn from_iter<T: IntoIterator<Item = char>>(iter: T) -> Self {
-        String::from_iter(iter).into()
-    }
-}
-
-impl<'a> FromIterator<&'a char> for SharedText {
-    fn from_iter<T: IntoIterator<Item = &'a char>>(iter: T) -> Self {
-        iter.into_iter().copied().collect::<String>().into()
     }
 }
 
@@ -402,7 +371,7 @@ impl SymbolName {
         if let Some(name) = Self::find_interned(text) {
             return name;
         }
-        Self::intern_initial_with(text, || Value::String(SharedText::from(text)))
+        Self::intern_initial_with(text, || Value::String(SharedText::from_host_str(text)))
     }
 
     /// The existing object, without allocating: the initial obarray's
@@ -2596,7 +2565,7 @@ impl Value {
     }
 
     pub fn string(s: &str) -> Self {
-        Value::String(s.into())
+        Value::String(SharedText::from_host_str(s))
     }
 
     pub fn symbol(s: &str) -> Self {
@@ -4542,10 +4511,10 @@ pub(crate) mod tests {
     fn shared_text_equality_covers_shared_and_distinct_equal_allocations() {
         use std::hash::{Hash, Hasher};
 
-        let shared = super::SharedText::from("same text");
+        let shared = super::SharedText::from_host_str("same text");
         let clone = shared;
-        let distinct = super::SharedText::from("same text");
-        let different = super::SharedText::from("different text");
+        let distinct = super::SharedText::from_host_str("same text");
+        let different = super::SharedText::from_host_str("different text");
 
         assert!(shared.ptr_eq(&clone));
         assert!(!shared.ptr_eq(&distinct));
@@ -5186,7 +5155,7 @@ pub(crate) mod tests {
         assert_eq!(
             LispError::SignalValue(Value::list([
                 Value::Symbol("error".into()),
-                Value::String("Boo".into()),
+                Value::String(crate::lisp::types::SharedText::from_host_str("Boo")),
             ]))
             .to_string(),
             "Boo"

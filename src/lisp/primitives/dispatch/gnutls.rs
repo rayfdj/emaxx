@@ -920,7 +920,7 @@ fn gnutls_format_certificate(cert: &Value) -> Result<Value, LispError> {
         (library.api.free)(output.data.cast());
         (library.api.x509_crt_deinit)(certificate);
     }
-    Ok(Value::String(text.into()))
+    Ok(Value::String(SharedText::new(text)))
 }
 
 fn gnutls_symmetric(

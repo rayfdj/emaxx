@@ -993,33 +993,84 @@ const UNREGISTERED: usize = usize::MAX;
 ///
 /// The buffer is written through cells (`cells', `set') or the vector's
 /// own methods, and read through `Deref''s `&[T]'; there is no `&mut [T]'
-/// to hold across a collection (see `cells'):
+/// to hold across a collection (see `cells').  The examples take the
+/// vector as a parameter, since code outside the crate makes none; the
+/// test `root_buffer_tests::cells_and_set_store_into_the_buffer' runs
+/// the first one's stores:
 ///
 /// ```
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// rooted.cells()[0].set(4);
-/// rooted.set(1, 5);
-/// assert_eq!(rooted[..], [4, 5, 3]);
-/// ```
-///
-/// ```compile_fail,E0596
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// let slice: &mut [i32] = &mut rooted[..];
-/// slice[0] = 4;
+/// fn store(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     rooted.cells()[0].set(4);
+///     rooted.set(1, 5);
+/// }
 /// ```
 ///
 /// ```compile_fail,E0596
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// for element in rooted.iter_mut() {
-///     *element += 1;
+/// fn store(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     let slice: &mut [i32] = &mut rooted[..];
+///     slice[0] = 4;
+/// }
+/// ```
+///
+/// ```compile_fail,E0596
+/// fn bump(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     for element in rooted.iter_mut() {
+///         *element += 1;
+///     }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// for element in &mut rooted {
-///     *element += 1;
+/// fn bump(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     for element in &mut rooted {
+///         *element += 1;
+///     }
 /// }
+/// ```
+///
+/// Code outside the crate makes none: a vector made there would enter
+/// its buffer in the registry every collection reads, on a thread that
+/// holds no runtime.  One example a constructor, none of which compiles.
+/// `new':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::new();
+/// ```
+///
+/// `with_capacity':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::with_capacity(1);
+/// ```
+///
+/// `from_vec':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::from_vec(vec![1]);
+/// ```
+///
+/// `from_iterator':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::from_iterator([1]);
+/// ```
+///
+/// `Default':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as Default>::default();
+/// ```
+///
+/// `From<Vec<T>>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as From<Vec<i32>>>::from(vec![1]);
+/// ```
+///
+/// `FromIterator<T>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as FromIterator<i32>>::from_iter([1]);
 /// ```
 pub struct RootedVec<T> {
     inner: Vec<T>,
@@ -1031,7 +1082,7 @@ pub struct RootedVec<T> {
 
 impl<T> RootedVec<T> {
     /// An empty vector: no buffer, nothing registered.
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             inner: Vec::new(),
             slot: UNREGISTERED,
@@ -1039,17 +1090,25 @@ impl<T> RootedVec<T> {
         }
     }
 
-    pub fn with_capacity(capacity: usize) -> Self {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self::from_vec(Vec::with_capacity(capacity))
     }
 
-    pub fn from_vec(inner: Vec<T>) -> Self {
+    pub(crate) fn from_vec(inner: Vec<T>) -> Self {
         let mut rooted = Self {
             inner,
             slot: UNREGISTERED,
             region: (0, 0),
         };
         rooted.refresh();
+        rooted
+    }
+
+    /// The values an iterator makes, each in the registered buffer as soon
+    /// as it is made (`extend').
+    pub(crate) fn from_iterator(iter: impl IntoIterator<Item = T>) -> Self {
+        let mut rooted = Self::new();
+        rooted.extend(iter);
         rooted
     }
 
@@ -1335,12 +1394,6 @@ impl<T> RootedVec<T> {
     }
 }
 
-impl<T> Default for RootedVec<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<T: Clone> Clone for RootedVec<T> {
     fn clone(&self) -> Self {
         Self::from_vec(self.inner.clone())
@@ -1375,22 +1428,6 @@ impl<T> std::ops::Deref for RootedVec<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
         &self.inner
-    }
-}
-
-impl<T> From<Vec<T>> for RootedVec<T> {
-    fn from(inner: Vec<T>) -> Self {
-        Self::from_vec(inner)
-    }
-}
-
-/// The values an iterator makes, each in the registered buffer as soon
-/// as it is made (`extend').
-impl<T> FromIterator<T> for RootedVec<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let mut rooted = Self::new();
-        rooted.extend(iter);
-        rooted
     }
 }
 
@@ -1518,12 +1555,10 @@ mod root_buffer_tests {
             }
         }
         let drops = Rc::new(RefCell::new(Vec::new()));
-        let roots: RootedVec<_> = (0..5)
-            .map(|id| Probe {
-                id,
-                drops: drops.clone(),
-            })
-            .collect();
+        let roots = RootedVec::from_iterator((0..5).map(|id| Probe {
+            id,
+            drops: drops.clone(),
+        }));
         let slot = roots.slot;
         let mut iter = roots.into_iter();
         drop(iter.next().expect("front"));
@@ -1547,6 +1582,19 @@ mod root_buffer_tests {
         assert_eq!(units.next(), Some(()));
         assert_eq!(units.next_back(), None);
         assert_eq!(units.next(), None);
+    }
+
+    /// The stores of the first example in `RootedVec''s documentation,
+    /// run: the example takes its vector as a parameter and nothing calls
+    /// it, so its assertion is here.  The thread holds the runtime, so no
+    /// other thread's collection reads the buffer while it is stored into.
+    #[test]
+    fn cells_and_set_store_into_the_buffer() {
+        crate::lisp::runtime::ensure_held();
+        let mut rooted = RootedVec::from_vec(vec![1, 2, 3]);
+        rooted.cells()[0].set(4);
+        rooted.set(1, 5);
+        assert_eq!(rooted[..], [4, 5, 3]);
     }
 
     /// A collection while a `&mut RootedVec' is live, a protected argument
@@ -1655,14 +1703,15 @@ mod root_buffer_tests {
             environment: &Env,
         ) -> RootedVec<Value> {
             if known_length {
-                (0..COUNT)
-                    .map(|index| make(index, hidden, interpreter, environment))
-                    .collect()
+                RootedVec::from_iterator(
+                    (0..COUNT).map(|index| make(index, hidden, interpreter, environment)),
+                )
             } else {
-                (0..COUNT)
-                    .filter(|_| true)
-                    .map(|index| make(index, hidden, interpreter, environment))
-                    .collect()
+                RootedVec::from_iterator(
+                    (0..COUNT)
+                        .filter(|_| true)
+                        .map(|index| make(index, hidden, interpreter, environment)),
+                )
             }
         }
         #[inline(never)]

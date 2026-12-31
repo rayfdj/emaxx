@@ -220,7 +220,7 @@ impl Interpreter {
         self.set_global_binding(
             "operating-system-release",
             primitives::uname_field(primitives::UnameField::Release)
-                .map(|release| Value::String(release.into()))
+                .map(|release| Value::String(SharedText::new(release)))
                 .unwrap_or(Value::Nil),
         );
     }
@@ -322,7 +322,7 @@ impl Interpreter {
         self.set_global_binding_key(cached_symbol!("charset-map-path"), charset_map_path);
         // timefns.c:init_timefns takes the new process's TZ.
         self.local_time_zone_rule = std::env::var("TZ")
-            .map(|value| Value::String(value.into()))
+            .map(|value| Value::String(SharedText::new(value)))
             .unwrap_or_else(|_| Value::Symbol("wall".into()));
         // emacs.c: "Erase any pre-dump messages in the message log, to
         // avoid confusion" (message_dolog with message-log-max 0).
@@ -458,9 +458,12 @@ pub(crate) fn editfns_identity() -> [(&'static str, Value); 3] {
         })
         .unwrap_or_else(|| "unknown".into());
     [
-        ("user-real-login-name", Value::String(real_login.into())),
-        ("user-login-name", Value::String(login.into())),
-        ("user-full-name", Value::String(full_name.into())),
+        (
+            "user-real-login-name",
+            Value::String(SharedText::new(real_login)),
+        ),
+        ("user-login-name", Value::String(SharedText::new(login))),
+        ("user-full-name", Value::String(SharedText::new(full_name))),
     ]
 }
 
@@ -503,13 +506,13 @@ mod tests {
         let mut interpreter = Interpreter::new();
         interpreter.set_global_binding(
             "operating-system-release",
-            Value::String("zz-dump-builders-release".into()),
+            Value::String(SharedText::from_host_str("zz-dump-builders-release")),
         );
         interpreter
             .init_after_pdump_load()
             .expect("initialize the restored process");
         let expected = primitives::uname_field(primitives::UnameField::Release)
-            .map(|release| Value::String(release.into()))
+            .map(|release| Value::String(SharedText::new(release)))
             .unwrap_or(Value::Nil);
         assert_eq!(
             interpreter
