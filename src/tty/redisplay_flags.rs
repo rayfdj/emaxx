@@ -254,7 +254,7 @@ pub(super) fn update_overlay_arrows(interp: &mut Interpreter, up_to_date: i32) {
 pub(super) fn count_redisplay_cause(
     interp: &mut Interpreter,
     env: &mut Env,
-    variable: crate::lisp::types::symbols::SymbolKey,
+    variable: crate::lisp::types::symbols::SlotKey,
     cause: i32,
 ) {
     let Some(Kind::HashTable(table)) = interp.symbol_value_key(variable).map(|v| v.kind()) else {

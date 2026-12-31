@@ -301,7 +301,7 @@ fn latin_extra_code(table: &Option<crate::lisp::types::VectorRef>, c: i32) -> bo
         .is_some_and(|value| value.is_truthy())
 }
 
-fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey) -> bool {
+fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SlotKey) -> bool {
     interp
         .symbol_value_key(name)
         .is_some_and(|value| value.is_truthy())

@@ -137,7 +137,7 @@ impl Interpreter {
     #[inline(always)]
     pub(crate) fn local_variable_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| match self.loaded_local_value(symbol) {
             Some(value) => value,
@@ -166,7 +166,7 @@ impl Interpreter {
     /// `symbol_value_symbol' for an interned key.
     pub(crate) fn symbol_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| self.symbol_value_symbol(symbol))
     }
@@ -350,7 +350,7 @@ impl Interpreter {
     /// reads it, without a lookup of its name.
     pub(crate) fn forwarded_c_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         if !self.detached_forwarded_variables.is_empty()
             && let Some(detached) = key.with(|symbol| self.detached_forwarded_variables.get(symbol))
@@ -968,7 +968,7 @@ impl Interpreter {
     /// `lookup_function' of the cached key's symbol.
     pub(crate) fn lookup_function_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         env: &Env,
     ) -> Result<Value, LispError> {
         key.with(|symbol| self.lookup_function_symbol(symbol, env))
@@ -1053,7 +1053,7 @@ impl Interpreter {
     /// `set_lexical_variable_checked'.
     pub(crate) fn set_symbol_value_key(
         &mut self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         value: Value,
     ) {
         let symbol = key.symbol();

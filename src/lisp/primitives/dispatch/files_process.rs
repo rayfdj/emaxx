@@ -3381,7 +3381,7 @@ define_dispatch!(
                         .buffer_local_value_key(id, slot_key!("buffer-auto-save-file-name"))
                         .unwrap_or(Value::Nil);
                     let wanted =
-                        |interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey| {
+                        |interp: &Interpreter, name: crate::lisp::types::symbols::SlotKey| {
                             interp
                                 .symbol_value_key(name)
                                 .is_some_and(|value| value.is_truthy())

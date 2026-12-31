@@ -1036,7 +1036,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         self.categories = None;
     }
 
-    fn bool_variable(&self, symbol: crate::lisp::types::symbols::SymbolKey) -> bool {
+    fn bool_variable(&self, symbol: impl crate::lisp::types::symbols::Key) -> bool {
         self.interp
             .symbol_value_key(symbol)
             .is_some_and(|value| value.is_truthy())

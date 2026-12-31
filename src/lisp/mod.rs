@@ -20,7 +20,10 @@
 //! drop(runtime);
 //! ```
 
-/// A fixed Qsymbol-style reference owned by the current editor entry.
+/// GNU's Qfoo: the key of a DEFSYM's symbol, a fixed reference owned by
+/// the current editor entry.  The name is one of the DEFSYM keys' list,
+/// each an entry of the lispsym of the target compiled for
+/// (`types::symbols'); any other name stops the build.
 macro_rules! cached_symbol {
     ($name:literal) => {{
         const SYMBOL: $crate::lisp::types::symbols::SymbolKey =
@@ -31,8 +34,10 @@ macro_rules! cached_symbol {
 pub(crate) use cached_symbol;
 
 /// The key of a name GNU has no DEFSYM for (a C variable's, a DEFUN's,
-/// a name only Lisp uses): a slot of the current editor entry, as
-/// `cached_symbol!' is.
+/// a name only Lisp uses): a fixed reference owned by the current
+/// editor entry, as `cached_symbol!' is.  The name is one of the slot
+/// keys' list, none an entry of the lispsym of the target compiled for
+/// (`types::symbols'); any other name stops the build.
 macro_rules! slot_key {
     ($name:literal) => {{
         const SYMBOL: $crate::lisp::types::symbols::SlotKey =

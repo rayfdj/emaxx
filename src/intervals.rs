@@ -25,9 +25,9 @@ const FACE: SymbolKey = SymbolKey::new("face");
 const COMPOSITION: SymbolKey = SymbolKey::new("composition");
 const FRONT_STICKY: SymbolKey = SymbolKey::new("front-sticky");
 const REAR_NONSTICKY: SymbolKey = SymbolKey::new("rear-nonsticky");
-const TEXT_PROPERTY_DEFAULT_NONSTICKY: SymbolKey = SlotKey::new("text-property-default-nonsticky");
-const CHAR_PROPERTY_ALIAS_ALIST: SymbolKey = SlotKey::new("char-property-alias-alist");
-const DEFAULT_TEXT_PROPERTIES: SymbolKey = SlotKey::new("default-text-properties");
+const TEXT_PROPERTY_DEFAULT_NONSTICKY: SlotKey = SlotKey::new("text-property-default-nonsticky");
+const CHAR_PROPERTY_ALIAS_ALIST: SlotKey = SlotKey::new("char-property-alias-alist");
+const DEFAULT_TEXT_PROPERTIES: SlotKey = SlotKey::new("default-text-properties");
 
 /// The symbol a key names, as a value.
 #[inline]
@@ -548,7 +548,7 @@ impl PropertyVariables {
 
     /// The three as INTERP reads them now.
     pub(crate) fn read(interp: &crate::lisp::eval::Interpreter) -> Self {
-        let read = |key: SymbolKey| interp.symbol_value_key(key).unwrap_or(Value::Nil);
+        let read = |key: SlotKey| interp.symbol_value_key(key).unwrap_or(Value::Nil);
         Self {
             default_nonsticky: read(TEXT_PROPERTY_DEFAULT_NONSTICKY),
             aliases: read(CHAR_PROPERTY_ALIAS_ALIST),

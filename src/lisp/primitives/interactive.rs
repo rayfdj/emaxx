@@ -2873,7 +2873,7 @@ fn wrong_number_of_args(name: &str, count: usize) -> LispError {
 /// keyboard's when none is there).  A one-element list (EVENT) from the
 /// input-method lists is EVENT (read_char_x_menu_prompt's unread keys).
 pub(crate) fn take_unread_command_event(interp: &mut Interpreter) -> Option<Value> {
-    let pop = |interp: &mut Interpreter, list: crate::lisp::types::symbols::SymbolKey| {
+    let pop = |interp: &mut Interpreter, list: crate::lisp::types::symbols::SlotKey| {
         let (event, tail) = interp.symbol_value_key(list)?.cons_values()?;
         interp.with_lisp_stack_roots(&event, |interp| {
             interp.set_symbol_value_key(list, tail);

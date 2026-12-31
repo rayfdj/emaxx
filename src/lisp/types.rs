@@ -423,7 +423,7 @@ impl SymbolName {
     /// EQ (symbol, Qkey) of a bare symbol: whether this is the key's own
     /// object, which `unintern' leaves the key's.
     #[inline]
-    pub(crate) fn is(&self, key: symbols::SymbolKey) -> bool {
+    pub(crate) fn is(&self, key: impl symbols::Key) -> bool {
         key.with(|symbol| symbol == self)
     }
 
@@ -1380,7 +1380,7 @@ impl PropertyName {
 
     /// The key's symbol (a DEFSYM's Qfoo), compared with EQ.
     #[inline]
-    pub(crate) fn key(key: symbols::SymbolKey) -> Self {
+    pub(crate) fn key(key: impl symbols::Key) -> Self {
         Self::new(Value::Symbol(key.symbol()))
     }
 
@@ -1439,6 +1439,14 @@ pub(crate) fn bare_symbol_eq(left: Value, right: Value) -> bool {
 }
 
 impl PropertyKey for symbols::SymbolKey {
+    /// The key's symbol, compared with EQ.
+    #[inline]
+    fn is(self, object: Value) -> bool {
+        self.with(|symbol| eq(Value::Symbol(*symbol), object))
+    }
+}
+
+impl PropertyKey for symbols::SlotKey {
     /// The key's symbol, compared with EQ.
     #[inline]
     fn is(self, object: Value) -> bool {
@@ -3026,8 +3034,8 @@ impl Value {
 
     /// EQ (self, Qkey): whether this is the cached key's symbol.
     #[inline]
-    pub(crate) fn is_key(&self, key: symbols::SymbolKey) -> bool {
-        PropertyKey::is(key, *self)
+    pub(crate) fn is_key(&self, key: impl symbols::Key) -> bool {
+        key.with(|symbol| eq(Value::Symbol(*symbol), *self))
     }
 
     /// CHECK_SYMBOL, then XSYMBOL: the symbol a bare symbol is, nil and t

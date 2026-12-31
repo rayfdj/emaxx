@@ -4674,20 +4674,32 @@ pub(crate) fn window_line_number_layout(
     begv_line: usize,
     text_rows: usize,
 ) -> Option<LineNumberLayout> {
-    let buffer_local = |name: crate::lisp::types::symbols::SymbolKey| {
+    // The variable NAME names, as BUFFER_ID sees it: a function, which
+    // takes a key of either kind as no closure can.
+    fn local(
+        interp: &Interpreter,
+        buffer_id: u64,
+        name: impl crate::lisp::types::symbols::Key,
+    ) -> Value {
         interp
             .buffer_local_value_key(buffer_id, name)
             .or_else(|| interp.default_value_key(name))
             .unwrap_or(Value::Nil)
-    };
+    }
+    let buffer_local =
+        |name: crate::lisp::types::symbols::SymbolKey| local(interp, buffer_id, name);
     let mode = match buffer_local(cached_symbol!("display-line-numbers")).kind() {
         Kind::Nil => return None,
         Kind::Symbol(ref name) if name.is(cached_symbol!("relative")) => LineNumberMode::Relative,
         Kind::Symbol(ref name) if name.is(cached_symbol!("visual")) => LineNumberMode::Visual,
         _ => LineNumberMode::Absolute,
     };
-    let current_absolute =
-        buffer_local(slot_key!("display-line-numbers-current-absolute")).is_truthy();
+    let current_absolute = local(
+        interp,
+        buffer_id,
+        slot_key!("display-line-numbers-current-absolute"),
+    )
+    .is_truthy();
     let offset = match mode {
         LineNumberMode::Absolute => buffer_local(cached_symbol!("display-line-numbers-offset"))
             .as_integer()
@@ -4719,7 +4731,7 @@ pub(crate) fn window_line_number_layout(
         .filter(|width| *width >= 0)
         .unwrap_or(0) as usize;
     let width = needed.max(explicit);
-    let tick = |name: crate::lisp::types::symbols::SymbolKey| {
+    let tick = |name: crate::lisp::types::symbols::SlotKey| {
         interp
             .symbol_value_key(name)
             .and_then(|value| value.integer_value())
@@ -7265,8 +7277,14 @@ define_dispatch!(
             // else the system's (none without a display), else `image'.
             "tool-bar-get-system-style" => {
                 need_args(name, args, 0)?;
+                // xdisp.c's variable in every build; Qtool_bar_style is
+                // xsettings.c's, which the Darwin build does not compile.
+                #[cfg(target_os = "linux")]
+                let tool_bar_style = cached_symbol!("tool-bar-style");
+                #[cfg(target_os = "macos")]
+                let tool_bar_style = slot_key!("tool-bar-style");
                 let style = interp
-                    .symbol_value_key(cached_symbol!("tool-bar-style"))
+                    .symbol_value_key(tool_bar_style)
                     .unwrap_or(Value::Nil);
                 let known = [
                     cached_symbol!("image"),

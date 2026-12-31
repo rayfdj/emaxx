@@ -353,7 +353,7 @@ fn dsafe_eval(interp: &mut Interpreter, env: &mut Env, sexpr: Value) -> Result<V
 
 /// A buffer-local C variable as redisplay reads it (BVAR, or the
 /// variable's value in the current buffer).
-fn bvar(interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey) -> Value {
+fn bvar(interp: &Interpreter, name: impl crate::lisp::types::symbols::Key) -> Value {
     interp.symbol_value_key(name).unwrap_or(Value::Nil)
 }
 

@@ -134,7 +134,7 @@ impl Interpreter {
             }
         }
         let mut last_boundary = if next.is_cons() { prev } else { Value::Nil };
-        let limit_of = |interp: &Self, name: crate::lisp::types::symbols::SymbolKey| {
+        let limit_of = |interp: &Self, name: crate::lisp::types::symbols::SlotKey| {
             interp
                 .symbol_value_key(name)
                 .and_then(|value| value.integer_value())

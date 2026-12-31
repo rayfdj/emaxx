@@ -1077,7 +1077,7 @@ pub(crate) fn update_compositions(
 
 fn char_table_id_from_var(
     interp: &Interpreter,
-    name: crate::lisp::types::symbols::SymbolKey,
+    name: crate::lisp::types::symbols::SlotKey,
 ) -> Option<crate::lisp::types::CharTableRef> {
     match (interp.symbol_value_key(name)?).kind() {
         Kind::CharTable(id) => Some(id),

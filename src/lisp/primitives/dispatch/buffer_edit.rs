@@ -122,11 +122,11 @@ fn internal_self_insert(
     env: &mut Env,
 ) -> Result<i32, LispError> {
     const MOST_POSITIVE_FIXNUM: i64 = (1 << 61) - 1;
-    let truthy = |interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey| {
+    fn truthy(interp: &Interpreter, name: impl crate::lisp::types::symbols::Key) -> bool {
         interp
             .symbol_value_key(name)
             .is_some_and(|value| value.is_truthy())
-    };
+    }
     let mut hairy = 0;
     let overwrite = interp
         .symbol_value_key(cached_symbol!("overwrite-mode"))
