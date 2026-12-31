@@ -2134,12 +2134,17 @@ round's review, m2/r470-review.md in the notes).
 
 ### 5.10 Closing (round 480)
 
-Written on 31 December 2026 in round 480, from the head 0c273f67's
-release (bin/h480d) measured against the base (bin/b480a, round 479's
-code) and GNU's binary in one session, the minimal environment,
-100,000 and 300,000 iterations, a unit the difference over 200,000
-(the round's log, m2/r480-log.md in the notes; the loop 51.1 against
-50.0).
+Written on 31 December 2026 in round 480 and corrected after its review.
+`delq`'s and `window-nil`'s forms were measured on 0c273f67's release
+(bin/v480a; bin/h480d is the same executable, built before the commit)
+against the base's code and GNU's binary. The table is the head's after
+the fix pass, 18a58514's release (bin/t480a), against GNU's binary. All
+in the minimal environment, 100,000 and 300,000 iterations, a unit the
+difference over 200,000 (the round's log, m2/r480-log.md in the notes;
+the loop 51.1 against 50.0). The fix pass's releases are built in one
+tree: a release's crate hash is its build tree's path and it moves where
+functions stand, so the base's code built in two worktrees differed by
+14,657 instructions of startup and 290.9 a unit of `callint`.
 
 **What 5.9 asked.**  That S20 to S26 have landed, that every native
 probe of 5.1 and 5.8 meet 5.7 with the deviations recorded by name,
@@ -2193,7 +2198,7 @@ decode_any_window or decode_valid_window in line, 246-270), +19:
 | Piece | Emaxx | GNU | Size | Class |
 |---|---|---|---|---|
 | W1 the context | ACTIVE_CALL's load, `test` and `je`, the record's interpreter pointer and the shell's state, in each entry (15) | `endbr64` and XWINDOW's `lea` of selected_window, in each (6) | +9 | bound, 3 a call |
-| W2 the selected window | `test; jne` (`je` in `window-top-child`) of the word read from the state, in each entry (6) (`native_selected_window`, `rt:3793`) | none: `XWINDOW (selected_window)` (`G/window.c:251`, 264) | +6 | (c) D44, recorded by name (round 463): "the selected window's Option test" |
+| W2 the selected window | `test; jne` (`je` in `window-top-child`) of the word read from the state, in each entry (6) (`native_selected_window`, `rt:3793`) | none: `XWINDOW (selected_window)` (`G/window.c:251`, 264) | +6 | (c) D44's, accepted and kept, recorded by name (round 463): "the selected window's Option test" |
 | W3 the contents' tag test | `mov; and; cmp; jne` in `window-buffer` and `window-top-child` (8) (`Value::vectorlike_header`) | `lea; and; jne` (6) (`G/lisp.h:396-400`) | +2 | (a), removed this round (below) |
 | W4 the size word | `mov -0x5(%rdx),%rsi; and %rcx,%rsi` in `window-buffer` (2) | `and -0x5(%rax),%rdx` (1) (`G/lisp.h:1832`) | +1 | (b), shown (below) |
 | W5 the join | none: W2's branch is the jump | `jmp` to the join in Fwindow_buffer (1) | -1 | credit |
@@ -2229,14 +2234,17 @@ were built:
   551.1 to 548.2, `funcall` 340.1 to 338.1, `assoc` 168.1 to 166.1,
   `symbol-name` and `plist` by 1.0) and none dearer; of the other
   probes `upcase-unibyte` is 55.8 cheaper, `killall` 18.6 and startup
-  27,570 instructions, and three are dearer, each in a function of
-  the binary at both paddings of the environment: `string-match`
-  2,564.6 to 2,583.6 (re_match_2_internal 1,106 to 1,125), `mapcar-bc`
-  33,496.5 to 33,596.9 (run_verified 12,400 to 12,500) and `apply-11`
-  1,256.6 to 1,258.6 (run_verified 151 to 153); 123 functions change
-  size.  It is a trade of probes against probes and is not landed
-  (committed as a02843a6 before the other probes were measured, and
-  taken back by eb70c7bf); whether to take it is the landing side's.
+  27,570 instructions, and three are dearer, each in a function of the
+  binary at both paddings of the environment: `string-match` 2,564.6 to
+  2,583.6 (re_match_2_internal 1,106 to 1,125: its two tag tests 7
+  cheaper, and spills, moves and executed pads of its own code 26
+  dearer), `mapcar-bc` 33,496.5 to 33,596.9 (run_verified 12,400 to
+  12,500, one executed `nopl` an element and nothing else) and
+  `apply-11` 1,256.6 to 1,258.6 (run_verified 151 to 153, that `nopl`
+  and an `xchg`); 123 functions change size. It is a trade of probes
+  against probes and was not landed whole (committed as a02843a6 before
+  the other probes were measured, and taken back by eb70c7bf); the fix
+  pass below takes it reader by reader.
 - The form for this test alone (0c273f67, landed): a second accessor
   as lisp.h writes it, `Value::untag_vectorlike`, read by
   `WindowRef::from_value` (WINDOWP) and `Value::buffer_ref` (BUFFERP,
@@ -2245,9 +2253,19 @@ were built:
   `window-nil` 141.2 to 137.1, every other native probe within 0.15;
   the other probes within 2 of the base but `lex-rec` +5.3, all of it
   the collector's conservative scan by function
-  (live_small_vector_holding +3.7 and +8.7 at the two paddings, its
-  code the same instructions before and after), and `callint` 553.8
-  cheaper.
+  (live_small_vector_holding +3.7 and +8.7 at the two paddings, its code
+  the same instructions before and after), and `callint` 553.8 cheaper.
+  The review found the scan's reason: the function is called as often
+  (309 times in a run of 2,000), and 243 of the calls are mark_memory's
+  second try of a stack word, the word plus lispsym's address; lispsym
+  stands 0x440 lower in this release, so each of those sums asks about
+  another address of the dump's vector blocks, and the walk from the
+  block's start passes 16.4 vectors a call for 14.8. It is where one
+  static stands in valgrind's layout of the address space (outside it 74
+  of 76 calls ask the same address), and the walk is one GNU does not
+  make: its mark_maybe_pointer returns on symbol_only before
+  live_small_vector_holding (`G/alloc.c:5245-5248`), recorded in
+  HANDOVER as found outside the round.
 
 W4 is LLVM's code of that form, GNU's exactly (`VectorTag::typep` is
 PSEUDOVECTOR_TYPEP's masked compare): it keeps the mask in its
@@ -2257,39 +2275,75 @@ into another.
 At the head the three entries execute 22, 12 and 22: +15 = 9 (W1) + 6
 (W2) + 1 (W4) - 1 (W5).
 
+**The other readers of the compare (the fix pass).** The review found
+the compare's form, with the address made apart, executed on nine more
+native probes: `plain_native_funcall`'s VECTORLIKEP in `funcall`,
+`funcall-subr`, `funcall-native`, `mapcar` and `maphash`
+(`direct_native_funcall` ran `mov; and; nopl; cmp; jne` and an `add`
+where lisp.h's form gives `add; test; je`), Fapply's dispatch and
+`apply_padded_count` in `apply`, `symbol_with_pos_ref` in `assoc`,
+`symbol-name` and `plist`, and `is_bignum` and `marker_ref` in `quo`. By
+W3's reasoning each was an unshown piece, and `funcall` is over its
+bound. Built reader by reader in one tree, each against the reviewed
+head (bin/q480a):
+
+| Form | On lisp.h's form | Native probes | The other probes |
+|---|---|---|---|
+| T1 (bin/t480a; landed, 18a58514) | W3's two and `plain_native_funcall`, `apply_padded_count` | `funcall` 340.1 to 337.1, `funcall-native` 187.2 to 182.1, `funcall-subr` 189.2 to 187.2, `apply` 551.1 to 547.2, `mapcar` 4,634.7 to 4,613.7, `maphash` 3,066.1 to 3,016.1; the other 37 within 0.15 | none dearer by 1; the natively compiled callees 17.0 to 21.0 cheaper, `callint` 585.4 |
+| T2 (bin/t480b) | T1's and `symbol_with_pos_ref` | against T1: `assoc` 2.0, `plist`, `symbol-name` and `funcall-subr` 1.0 cheaper; `mapcar` 9.9, `maphash` 10.0, `funcall` and `apply` 1.0 dearer | against T1: `mapcar-bc` 104.6 dearer (run_verified's executed pad an element) and `apply-11` 2.0; `killall` 18.3 cheaper |
+| every reader (bin/f480w) | all six | `quo` 5.0 dearer (arith_driver 70 to 74, the entry 40 to 41) | not measured |
+| the cons test (bin/t480d) | T1's, and `native_consp` written as TAGGEDP | none moves | within 1 |
+
+T1 landed: no probe is dearer. `funcall`'s F8 is 18 instructions against
+GNU's 27 and its pad is gone, the probe +20 where it was +23. The others
+keep the compare by these builds and are recorded by name:
+"SYMBOL_WITH_POS_P's compare", 2 in `assoc` and 1 in `symbol-name` and
+in `plist`, lisp.h's form cheaper there and dearer on five probes (T2);
+"BIGNUMP's and MARKERP's compare" in `quo`, lisp.h's form 5 dearer
+(f480w). `native_consp` is "LLVM's code of GNU's form, shown": written
+as TAGGEDP, LLVM's code is the compare's in every function but
+`native_plist_get` and `direct_native_car_safe` (3 bytes longer, 1
+shorter), and no probe moves (t480d). `ascii_slot`, the sixth reader, is
+on no native probe's path and was not built apart; by the difference
+between bin/h480a and T2, `upcase-unibyte`'s 55.8 and `string-match`'s
+19.0 are its.
+
 **The table.**  Excess = (head - 51.1) - (GNU - 50.0).  The bound is
 5.7's: 3 a call from native code into a subr and 0.5 (`window` and
 `window-nil` three calls, 9.5; `funcall` and `apply` with A2.3's 15,
 18.5; `point` with A3.6's exception and its frame, 5.9's +8, 8.5;
-`purecopy` with A3.6's +10, 13.5).
+`purecopy` with A3.6's +10, read as `point`'s is, 10.5).
 
 | Probe | Head | GNU | Excess | Bound | Over | What accounts for it, by name |
 |---|---|---|---|---|---|---|
 | `delq` | 175.1 | 151.0 | +23.0 | 3.5 | 19.5 | credit -1 (D1); the bound 3 (D2); "lisp_eq tests the tags before the flag" 12 (D4); "the interpreter of a body whose DEFUN reads no thread state" 4 (D3, whose register assignment +1 and GNU's copy -1 cancel); "direct_native_delq keeps the interpreter in a stack slot" 1 (D5); "LLVM's code of GNU's form, shown" 2 (D6); "the jump-erratum padding" 2 (D2's `nopw`, D7's `nopl`) |
 | `window-nil` | 137.1 | 121.0 | +15.0 | 9.5 | 5.5 | the bound 9 (W1); "the selected window's Option test" 6 (W2, D44's); "LLVM's code of GNU's form, shown" 1 (W4); credit -1 (W5) |
 | `quo` | 166.1 | 158.0 | +7.0 | 3.5 | 3.5 | round 474's record, unchanged: credits -25; the bound 3; "`/`'s entry tests its count" 2, "the interpreter of a body whose DEFUN reads no thread state" 3, "the `Result` of a body called from its entry" 7, "the division's 64-to-32-bit bypass" 4; "LLVM's code of GNU's form, shown" 11; "the jump-erratum padding" 2 |
-| `funcall` | 340.1 | 316.0 | +23.0 | 18.5 | 4.5 | round 479's record, unchanged (its log, section 8): credits -83; the bound 3; A2.3's lookup 15, covered by 5.7; "the native arms' decline kept" 4; by name, shown, 47 ("`funcall`'s count test", "the `Result` of a body called from its entry", "the byte-code arm tests what the activation left", "LLVM's code of GNU's form, shown"); "the jump-erratum padding" 3; (c) not covered 34 (A2.3's F5, F11, F17, R3 and R5, 33, and A4.3's 1) |
+| `funcall` | 337.1 | 316.0 | +19.9 | 18.5 | 1.4 | round 479's record (its log, section 8) with F8 as the fix pass left it, 20 by instruction: credits -85; the bound 3; A2.3's lookup 15, covered by 5.7; "the native arms' decline kept" 4; by name, shown, 47 ("`funcall`'s count test", "the `Result` of a body called from its entry", "the byte-code arm tests what the activation left", "LLVM's code of GNU's form, shown"); "the jump-erratum padding" 2; (c) not covered 34 (A2.3's F5, F11, F17, R3 and R5, 33, and A4.3's 1) |
 | `point` | 67.1 | 57.0 | +9.0 | 8.5 | 0.5 | round 477's record, unchanged: the bound 3 (P1); A3.6's exception 3 (P2) and the frame 2 (P4, 5.9); "the jump-erratum padding" 1 |
 
-The other 38 are within the bound: `current-buffer`, `bare-symbol`,
-`symbol-name-pos` and `plist-pos` +3.0; `subr`, `char-table-p` and
-`keywordp` +2.0; `symbol-name`, `plist` and `geq` +1.0; `recordp`,
-`nth`, `vectorp`, `symbol-with-pos-p`, `assoc` and the loop 0.0;
-`purecopy` +9.0 (bound 13.5) and `apply` +4.9 (18.5); `window` -5.0,
+The other 38 are within the bound: `purecopy` +9.0 (bound 10.5) and
+`apply` +1.0 (18.5); `current-buffer`, `bare-symbol`, `symbol-name-pos`
+and `plist-pos` +3.0; `char-table-p` and `keywordp` +2.0 and `subr`
++1.9; `symbol-name`, `plist` and `geq` +1.0; `recordp`, `nth`,
+`vectorp`, `symbol-with-pos-p`, `assoc` and the loop 0.0; `window` -5.0,
 `boundp` -6.0, `local-variable-p` -7.0, `default-value` -8.0,
-`default-boundp` -10.0, `member` -14.1, `nth-var` -20.1,
-`funcall-native` -21.0, `funcall-subr` -21.1, `logand` -36.0,
-`eqlsign` -59.0, `plus` -66.0, `minus` -67.0, `set-default` -68.0,
-`min` -100.0, `max` -103.0, `maphash` -123.0, `concat` -157.2, `cons`
--314.2, `mapcar` -1,144.1.  No probe is dearer than at 1049dc3b beyond
-the runs' 0.1.
+`default-boundp` -10.0, `member` -14.0, `nth-var` -20.0, `funcall-subr`
+-23.0, `funcall-native` -26.0, `logand` -36.0, `eqlsign` -59.0, `plus`
+-66.0, `minus` -67.0, `set-default` -68.1, `min` -100.0, `max` -103.0,
+`concat` -157.2, `maphash` -173.0, `cons` -314.2, `mapcar` -1,165.1. No
+probe is dearer than at 1049dc3b beyond the runs' 0.1.
 
-No unshown piece is left on the path of a probe over the bound: D7's
-`jmp` is removed; `window-nil`'s pieces are classed above; `funcall`,
-`quo` and `point` had none (rounds 473, 474 and 477).
+No unshown piece is left on a native probe's path: D7's `jmp` is
+removed; `window-nil`'s pieces are classed above; the compare's form of
+VECTORLIKEP is removed from native Ffuncall and Fapply, and where it
+stays (`assoc`, `symbol-name`, `plist`, `quo`) lisp.h's form was built
+and the compare is recorded by name with the build's figures; the cons
+test is shown; `point` had none (round 477).
 
 **The exceptions that stay conditions of other items.**  They are not
-D4's work and each is removed with its item:
+D4's work.  The first three are removed with their items; the fourth
+is a deviation the milestones accepted and keep:
 
 - A3.6: `point`'s borrow test (P2, 3) and the frame its panic call
   keeps (P4, 2), `point` +8 until A3.6 (5.9); `purecopy`'s key slot of
@@ -2301,8 +2355,11 @@ D4's work and each is removed with its item:
   owns-nothing test (F17, S12) and the count mask (F11) with it.
 - A4.3: maybe_gc's 1 left after S26 (F6, S7), the count and the
   trigger two words where consing_until_gc is one.
-- D44: "the selected window's Option test", 2 in each of the three
-  window entries on nil (W2).  The field is the interpreter's
+- D44, accepted and closed as documented (docs/milestones.md:
+  "Interpreter state behind Option costs a test and branch per field
+  access (kept)"; no item removes it): "the selected window's Option
+  test", 2 in each of the three window entries on nil (W2).  The field
+  is the interpreter's
   `selected_window: Option<WindowRef>` (`src/lisp/eval.rs:7857`); it is
   `None` from the interpreter's construction until
   `init_window_once_for_pdumper` has made the first frame
@@ -2317,11 +2374,24 @@ D4's work and each is removed with its item:
 - 5.1 called `mapcar`'s probe "(8 elements)"; its list has ten
   (corrected there).
 - 5.8's deviation 7 lists the tag tests' form as shown by round 470's
-  check for every probe.  The check covers a test whose difference
-  nothing else uses (Q7's FIXNUMP); it does not cover one
-  whose difference is the object's address, where GNU's form gives
-  LLVM `lea; test` (W3, removed here).  `native_consp` (`rt:6157`,
-  M5's "consp form", 2 in `member`, a probe 14 under GNU's) is of that
-  kind and was not built here.
+  check for every probe. The check covers a test whose difference
+  nothing else uses (Q7's FIXNUMP); it does not cover VECTORLIKEP where
+  the difference is the header's address, read at once, where GNU's form
+  gives LLVM `lea; test` (W3 and the fix pass's readers, removed or
+  recorded by name above). `native_consp` (`rt:6157`, M5's "consp form",
+  2 in `member`, a probe 14 under GNU's) the check does cover: built as
+  TAGGEDP (bin/t480d), LLVM's code is the compare's and no probe moves.
+- 5.9's "S20 to S26 have landed": S24 did not land. Round 476 built its
+  two forms, landed neither and recorded its 4 by name ("the native
+  arms' decline kept"), which `funcall`'s account carries; the closing
+  below takes S24 as decided by that record.
 - Round 463's account of `window-nil` netted "two hoisted `movabs`";
   neither is an excess (above).
+
+**The closing.** S20 to S23, S25 and S26 have landed and S24 is decided
+by its record. Of the 43 native probes 38 are within 5.7's bound and
+five are over it by deviations recorded by name, to the instruction:
+`delq` 19.5, `window-nil` 5.5, `quo` 3.5, `funcall` 1.4 and `point` 0.5.
+No unshown piece is left on a probe's path. 5.9's condition is met with
+one reading stated, that S24 counts as decided and not as landed, and D4
+is closed on this record (round 480).
