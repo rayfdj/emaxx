@@ -1458,19 +1458,19 @@ the dumping one too, makes three owners (the entry's scope, the
 editor's, and the host's at the first collection) and switches twice,
 with no contents to save or install either time; the entry's scope is
 dropped holding nil and t alone, and the host holds no more.
-cli_parity's children do the same (161 processes, of its first 58
-tests of 328; one makes a second editor and switches four times), none
-saving or installing. In the library (the first 671 of its 3,923 tests
-in name order, two test threads) 941 owners are made and the cells
-switch 952 times: 706 times to an editor made when none or a dead one
-held them (nothing saved or installed today; under B the dead one's
-reset, one copy), 234 times saving a live editor's (two copies), 12
-times installing saved ones. The most on one test's thread is 61, a
-test that makes 61 editors in turn; 166 are on threads the tests
-start. Of 92,618 marks of an owner's table by a collection, 2,623 are
-of an editor with saved contents (8,675 words more each under B).
-Under B that is about 1,200 copies of the cells, 99M instructions over
-those tests: nothing a test's time shows.
+cli_parity's children do the same (960 processes in its 328 tests; one
+makes a second editor and switches four times), none saving or
+installing. In the library (the first 845 of its 3,923 tests in name
+order, two test threads, where the run was stopped) 1,242 owners are
+made and the cells switch 1,257 times: 886 times to an editor made
+when none or a dead one held them (nothing saved or installed today;
+under B the dead one's reset, one copy), 355 times saving a live
+editor's (two copies), 16 times installing saved ones. The most on one
+test's thread is 61, a test that makes 61 editors in turn; 205 are on
+threads the tests start. Of 143,335 marks of an owner's table by a
+collection, 3,200 are of an editor with saved contents (8,675 words
+more each under B). Under B that is about 1,600 copies of the cells,
+133M instructions over those tests: nothing a test's time shows.
 
 **S1, the landing side's: which obarray owners hold lispsym's
 symbols.**  Today every owner files nil and t.  A batch start makes
@@ -1498,7 +1498,7 @@ twice and resets the cells once.  With 1,735 entries the options are:
   in tests: with no editor selected, a name interned in a bare obarray
   is that obarray's own symbol, `nil` and `t` included, where today
   those two are lispsym's.  Round 481's count over the library's first
-  671 tests: 6 bare owners interned names (the tests of
+  845 tests: 6 bare owners interned names (the tests of
   eval/symbol_cells.rs, which select a fresh owner at 395: 3 to 17
   names, one filling 7 slots), and tests that run with no owner
   selected interned 37 names in the host obarray; every other owner
