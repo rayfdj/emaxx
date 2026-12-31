@@ -7094,6 +7094,409 @@ fn native_funcall_of_backtrace_eval_evaluates_in_each_frame_as_ffuncall() {
 }
 
 #[test]
+fn native_funcall_collects_at_the_call_when_a_collection_is_due_as_ffuncall() {
+    // A guard for the D4 plan's stage S26.  GNU's Ffuncall (eval.c
+    // 3067-3100) records its frame (3086) and then runs maybe_gc (3088),
+    // one compare, `consing_until_gc < 0' (lisp.h 5926-5929), whose
+    // maybe_garbage_collect (alloc.c 6504-6508) retunes the counter from
+    // the variables (bump_consing_until_gc, 6467-6477; consing_threshold
+    // takes a threshold of GC_DEFAULT_THRESHOLD / 10 at least, 6446) and
+    // collects when it is still negative; garbage_collect counts the
+    // collection (gcs_done, 6714) before it runs post-gc-hook
+    // (6724-6729).  Fapply (eval.c 2718, 2722, 2765), mapcar1's call1
+    // (fns.c 3351), Fmaphash's call2 (5980) and Fplist_member's (2732)
+    // call Ffuncall.  From natively compiled callers: `funcall', `apply',
+    // `mapcar', `maphash' and `plist-member' of subrs (of one and two
+    // arguments, with an optional one omitted, and MANY), of native
+    // functions (fixed, &optional, &rest, of none), of byte code (fixed,
+    // &optional, &rest) and of an interpreted function, with a
+    // collection due at the call two ways:
+    // by a list consed past a small `gc-cons-threshold' (the floor's
+    // 80,000 bytes, `gc-cons-percentage' 0.0), and, under a large one, by
+    // `gc-cons-threshold' bound in the caller below the bytes consed
+    // (watch_gc_cons_threshold's bump_consing_until_gc, 6481-6489,
+    // leaves consing_until_gc negative).  Each row: what the caller
+    // answered with the collections counted since its start, what the
+    // callee counted, the collection post-gc-hook noted with the three
+    // frames below its own (the callee's record first, its arguments
+    // evaluated) and the frames left; and calls with a count the callee
+    // does not take, which collect before they signal.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-collection-due.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defvar zz-armed nil)
+(defvar zz-junk nil)
+(defvar zz-g0 0)
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((subrp x) (list 'subr (subr-name x)))
+        ((consp x) (if (> (or depth 0) 8) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 3))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f))
+                    (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f))))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-gc-hook ()
+  (when zz-armed
+    (setq zz-armed nil)
+    (push (list 'gc (- gcs-done zz-g0) (zz-fr 'zz-gc-hook)) zz-log)))
+(dolist (f '(zz-sh zz-fr zz-gc-hook)) (byte-compile f))
+;; The callees: native, byte code, and subrs.
+(defun zz-nat (a &optional b) (list 'nat a b (- gcs-done zz-g0)))
+(defun zz-natr (&rest r) (list 'natr r (- gcs-done zz-g0)))
+(defun zz-nat0 () (list 'nat0 (- gcs-done zz-g0)))
+(defun zz-bc (a &optional b) (list 'bc a b (- gcs-done zz-g0)))
+(defun zz-bcr (&rest r) (list 'bcr r (- gcs-done zz-g0)))
+(defun zz-int (a &optional b) (list 'int a b (- gcs-done zz-g0)))
+;; Callees of `maphash' and `plist-member', which note their call.
+(defun zz-nat2 (k v) (setq zz-log (cons (list 'nat2 k v (- gcs-done zz-g0)) zz-log)) (eq k v))
+(defun zz-bc2 (k v) (setq zz-log (cons (list 'bc2 k v (- gcs-done zz-g0)) zz-log)) (eq k v))
+(dolist (f '(zz-bc zz-bcr zz-bc2)) (byte-compile f))
+(defmacro zz-call ()
+  '(cond ((eq op 'funcall)
+          (cond ((null a) (funcall f))
+                ((null (cdr a)) (funcall f (car a)))
+                ((null (cddr a)) (funcall f (car a) (cadr a)))
+                (t (funcall f (car a) (cadr a) (car (cddr a))))))
+         ((eq op 'apply) (apply f a))
+         ((eq op 'mapcar) (mapcar f a))
+         ((eq op 'maphash) (maphash f (car a)))
+         ((eq op 'plist-member) (plist-member (car a) (cadr a) f))
+         (t (error "No op %s" op))))
+;; A collection due at the call by the bytes consed since the last one.
+(defun zz-ngc (op f a)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (setq zz-armed t)
+  (let ((v (zz-call)))
+    (list v (- gcs-done zz-g0))))
+;; A collection due at the call by `gc-cons-threshold' bound below the
+;; bytes consed.
+(defun zz-nlet (op f a)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (let ((gc-cons-threshold 1000))
+    (setq zz-armed t)
+    (let ((v (zz-call)))
+      (list v (- gcs-done zz-g0)))))
+(dolist (f '(zz-nat zz-natr zz-nat0 zz-nat2 zz-ngc zz-nlet))
+  (native-compile f))
+(dolist (f '(zz-nat zz-natr zz-nat0 zz-nat2 zz-ngc zz-nlet))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-one (caller op f a)
+  (setq zz-log nil)
+  (let* ((n (length (backtrace-frames)))
+         (r (condition-case e (funcall caller op f a)
+              (error (list 'error (zz-sh e) (- gcs-done zz-g0))))))
+    (setq zz-armed nil)
+    (list caller op (zz-sh f) (zz-sh a) (zz-sh r) (reverse zz-log)
+          (- (length (backtrace-frames)) n))))
+(byte-compile 'zz-one)
+(defvar zz-table (let ((h (make-hash-table))) (puthash 'k 'v h) h))
+(let ((gc-cons-threshold 1000) (gc-cons-percentage 0.0) (post-gc-hook (list #'zz-gc-hook)))
+  (dolist (row (list (zz-one 'zz-ngc 'funcall 'car '((1)))
+                     (zz-one 'zz-ngc 'funcall 'list '(1 2 3))
+                     (zz-one 'zz-ngc 'funcall 'assq '(b ((a . 1) (b . 2))))
+                     (zz-one 'zz-ngc 'funcall 'make-string '(2 ?x))
+                     (zz-one 'zz-ngc 'funcall 'zz-nat '(1))
+                     (zz-one 'zz-ngc 'funcall 'zz-nat '(1 2))
+                     (zz-one 'zz-ngc 'funcall 'zz-natr '(1 2 3))
+                     (zz-one 'zz-ngc 'funcall 'zz-nat0 nil)
+                     (zz-one 'zz-ngc 'funcall (symbol-function 'zz-nat) '(1))
+                     (zz-one 'zz-ngc 'funcall 'zz-bc '(1))
+                     (zz-one 'zz-ngc 'funcall 'zz-bc '(1 2))
+                     (zz-one 'zz-ngc 'funcall 'zz-bcr '(1 2 3))
+                     (zz-one 'zz-ngc 'funcall (symbol-function 'zz-bc) '(1))
+                     (zz-one 'zz-ngc 'funcall 'zz-int '(1))
+                     (zz-one 'zz-ngc 'apply 'car '((1)))
+                     (zz-one 'zz-ngc 'apply 'zz-nat '(1 2))
+                     (zz-one 'zz-ngc 'apply 'zz-bc '(1 2))
+                     (zz-one 'zz-ngc 'mapcar 'car '((1) (2)))
+                     (zz-one 'zz-ngc 'mapcar 'zz-nat '(1 2))
+                     (zz-one 'zz-ngc 'mapcar 'zz-bc '(1 2))
+                     (zz-one 'zz-ngc 'maphash 'eq (list zz-table))
+                     (zz-one 'zz-ngc 'maphash 'zz-nat2 (list zz-table))
+                     (zz-one 'zz-ngc 'maphash 'zz-bc2 (list zz-table))
+                     (zz-one 'zz-ngc 'plist-member 'eq '((a 1 b 2) b))
+                     (zz-one 'zz-ngc 'plist-member 'zz-nat2 '((a 1 b 2) b))
+                     (zz-one 'zz-ngc 'plist-member 'zz-bc2 '((a 1 b 2) b))
+                     ;; A count the callee does not take.
+                     (zz-one 'zz-ngc 'funcall 'car '(1 2))
+                     (zz-one 'zz-ngc 'funcall 'zz-nat '(1 2 3))
+                     (zz-one 'zz-ngc 'funcall 'zz-bc '(1 2 3))))
+    (prin1 row) (terpri)))
+(let ((gc-cons-threshold 100000000) (gc-cons-percentage 0.0) (post-gc-hook (list #'zz-gc-hook)))
+  (dolist (row (list (zz-one 'zz-nlet 'funcall 'car '((1)))
+                     (zz-one 'zz-nlet 'funcall 'list '(1 2 3))
+                     (zz-one 'zz-nlet 'funcall 'zz-nat '(1))
+                     (zz-one 'zz-nlet 'funcall 'zz-natr '(1 2 3))
+                     (zz-one 'zz-nlet 'funcall 'zz-bc '(1))
+                     (zz-one 'zz-nlet 'funcall 'zz-bcr '(1 2 3))
+                     (zz-one 'zz-nlet 'funcall 'zz-int '(1))
+                     (zz-one 'zz-nlet 'apply 'car '((1)))
+                     (zz-one 'zz-nlet 'apply 'zz-nat '(1 2))
+                     (zz-one 'zz-nlet 'apply 'zz-bc '(1 2))
+                     (zz-one 'zz-nlet 'mapcar 'car '((1) (2)))
+                     (zz-one 'zz-nlet 'mapcar 'zz-nat '(1 2))
+                     (zz-one 'zz-nlet 'mapcar 'zz-bc '(1 2))
+                     (zz-one 'zz-nlet 'maphash 'eq (list zz-table))
+                     (zz-one 'zz-nlet 'maphash 'zz-nat2 (list zz-table))
+                     (zz-one 'zz-nlet 'maphash 'zz-bc2 (list zz-table))
+                     (zz-one 'zz-nlet 'plist-member 'eq '((a 1 b 2) b))
+                     (zz-one 'zz-nlet 'plist-member 'zz-nat2 '((a 1 b 2) b))
+                     (zz-one 'zz-nlet 'plist-member 'zz-bc2 '((a 1 b 2) b))))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_funcall_reads_the_collection_counter_as_it_stands_as_ffuncall() {
+    // A guard for the D4 plan's stage S26.  GNU's maybe_gc (lisp.h
+    // 5926-5929), which Ffuncall runs after its record (eval.c 3088),
+    // reads the one global consing_until_gc as it stands at the call,
+    // whatever moved it.  From natively compiled callers, `funcall',
+    // `apply' and `mapcar' of the subr `identity', of native functions
+    // and of byte code:
+    // - inside post-gc-hook, where inhibit_garbage_collection (alloc.c
+    //   6127-6134) sets the counter to HI_THRESHOLD, after a list consed
+    //   past the threshold: no call collects, and the hook's bytes leave
+    //   a collection due (allow_garbage_collection, 6119-6124) that the
+    //   caller's second call makes, its third none;
+    // - thirty calls in a loop with 30,000 bytes consed before each under
+    //   the floor's 80,000: ten collections, at each third call (the
+    //   loop's backward branch runs comp.c's maybe_gc_or_quit, 4075-4094,
+    //   whose maybe_gc comes once in 16,384 branches and here after the
+    //   call's own, with at most one cons between);
+    // - the threshold raised by a binding (no collection past the bytes
+    //   consed), lowered by its unbinding (the next call collects, the
+    //   one after does not), and the count started again by
+    //   `garbage-collect' (no collection below the threshold, one past
+    //   it);
+    // - native callers entered from byte code and from an interpreted
+    //   function that native code called by `funcall', `apply' and
+    //   `mapcar', with two, seven and eleven arguments;
+    // - another thread, joined from native code, that lowers the
+    //   threshold below the bytes consed (the waiting caller's next call
+    //   collects), that collects (it does not), and that runs a native
+    //   caller of its own with a collection due.  The other thread reads
+    //   the variables' global values (a binding is its own thread's), so
+    //   these rows set them; invoke_thread_function (thread.c 744) calls
+    //   the thread's function by Ffuncall, which collects when one is
+    //   due.
+    // Each row: what the caller answered, with the collections counted
+    // since its start at each step, and what post-gc-hook noted.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-collection-counter.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defvar zz-armed nil)
+(defvar zz-junk nil)
+(defvar zz-junk2 nil)
+(defvar zz-g0 0)
+;; The callees: native, byte code, and the subr `identity'.
+(defun zz-nat (a) (list 'nat a (- gcs-done zz-g0)))
+(defun zz-bc (a) (list 'bc a (- gcs-done zz-g0)))
+(defun zz-nid (a) a)
+(defun zz-bid (a) a)
+(dolist (f '(zz-bc zz-bid)) (byte-compile f))
+;; Inside post-gc-hook, where collection is inhibited: bytes consed past
+;; the threshold and three calls, none of which collects.
+(defun zz-nhook (f g h)
+  (setq zz-junk2 (make-list 10000 nil))
+  (let* ((d0 gcs-done)
+         (r1 (funcall f 1))
+         (r2 (funcall g 2))
+         (r3 (apply h 3 nil))
+         (r4 (mapcar g '(4))))
+    (list r1 r2 r3 r4 (- gcs-done d0))))
+(defun zz-gc-hook ()
+  (when zz-armed
+    (setq zz-armed nil)
+    (push (list 'in-hook (- gcs-done zz-g0) (zz-nhook 'identity 'zz-nat 'zz-bc)) zz-log)))
+(byte-compile 'zz-gc-hook)
+;; A collection due at the first call; its hook leaves another due,
+;; which the second call makes; the third makes none.
+(defun zz-nouter (f g h)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (setq zz-armed t)
+  (let* ((r1 (funcall f 1))
+         (d1 (- gcs-done zz-g0))
+         (r2 (funcall g 2))
+         (d2 (- gcs-done zz-g0))
+         (r3 (funcall h 3))
+         (d3 (- gcs-done zz-g0)))
+    (list r1 d1 r2 d2 r3 d3)))
+;; N calls with K conses made before each: the collections, and the
+;; calls they were made at.
+(defun zz-nloop (f n k)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (let ((i 0) (at nil) (d 0))
+    (while (< i n)
+      (setq zz-junk (make-list k nil))
+      (funcall f i)
+      (setq i (1+ i))
+      (let ((d1 (- gcs-done zz-g0)))
+        (unless (eq d1 d)
+          (setq d d1)
+          (setq at (cons i at)))))
+    (list d (nreverse at))))
+(defun zz-nloop-apply (f n k)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (let ((i 0) (at nil) (d 0))
+    (while (< i n)
+      (setq zz-junk (make-list k nil))
+      (apply f i nil)
+      (setq i (1+ i))
+      (let ((d1 (- gcs-done zz-g0)))
+        (unless (eq d1 d)
+          (setq d d1)
+          (setq at (cons i at)))))
+    (list d (nreverse at))))
+;; The threshold moved while the caller runs: raised by a binding, lowered
+;; by its unbinding, and the count started again by `garbage-collect'.
+(defun zz-nmove (f)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (let (r)
+    (let ((gc-cons-threshold 100000000))
+      (setq zz-junk (make-list 10000 nil))
+      (funcall f 1)
+      (setq r (cons (- gcs-done zz-g0) r)))
+    (funcall f 2)
+    (setq r (cons (- gcs-done zz-g0) r))
+    (funcall f 3)
+    (setq r (cons (- gcs-done zz-g0) r))
+    (setq zz-junk (make-list 10000 nil))
+    (garbage-collect)
+    (setq r (cons (- gcs-done zz-g0) r))
+    (setq zz-junk (make-list 2000 nil))
+    (funcall f 4)
+    (setq r (cons (- gcs-done zz-g0) r))
+    (setq zz-junk2 (make-list 4000 nil))
+    (funcall f 5)
+    (setq r (cons (- gcs-done zz-g0) r))
+    (nreverse r)))
+;; Another thread lowers the threshold below the bytes consed, collects,
+;; or runs a native caller of its own, while this one waits for it in
+;; native code.
+(defvar zz-thread-f nil)
+(defvar zz-thread-result nil)
+(defun zz-thread-lower () (setq gc-cons-threshold 1000))
+(defun zz-thread-gc () (garbage-collect) nil)
+(defun zz-thread-native () (setq zz-thread-result (zz-ngc zz-thread-f 3)))
+(dolist (f '(zz-thread-lower zz-thread-gc zz-thread-native)) (byte-compile f))
+(defun zz-nthread (f)
+  (setq gc-cons-threshold 100000000)
+  (garbage-collect)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (let* ((r0 (funcall f 0))
+         (d0 (- gcs-done zz-g0)))
+    (thread-join (make-thread #'zz-thread-lower))
+    (let* ((d1 (- gcs-done zz-g0))
+           (r1 (funcall f 1))
+           (d2 (- gcs-done zz-g0)))
+      (setq zz-junk (make-list 10000 nil))
+      (thread-join (make-thread #'zz-thread-gc))
+      (let* ((d3 (- gcs-done zz-g0))
+             (r2 (funcall f 2))
+             (d4 (- gcs-done zz-g0))
+             (g1 zz-g0))
+        (setq zz-thread-f f)
+        (thread-join (make-thread #'zz-thread-native))
+        (let* ((d5 (- gcs-done g1))
+               (r4 (funcall f 4))
+               (d6 (- gcs-done g1)))
+          (list r0 d0 d1 r1 d2 d3 r2 d4 zz-thread-result d5 r4 d6))))))
+;; A native caller entered from byte code and from an interpreted
+;; function that native code called.
+(defun zz-ngc (f a)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (let ((v (funcall f a)))
+    (list v (- gcs-done zz-g0))))
+(defun zz-ngc7 (f a b c d e g)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (let ((v (funcall f a)))
+    (list v b c d e g (- gcs-done zz-g0))))
+(defun zz-ngcr (f &rest a)
+  (setq zz-g0 gcs-done)
+  (setq zz-junk (make-list 10000 nil))
+  (let ((v (funcall f (car a))))
+    (list v (cdr a) (- gcs-done zz-g0))))
+(defun zz-bc-nest (f) (list 'bc-nest (zz-ngc f 1) (zz-ngc7 f 2 3 4 5 6 7) (zz-ngcr f 8 9 10 11 12 13 14 15 16 17)))
+(byte-compile 'zz-bc-nest)
+(defun zz-int-nest (f) (list 'int-nest (zz-ngc f 1) (zz-ngc7 f 2 3 4 5 6 7) (zz-ngcr f 8 9 10 11 12 13 14 15 16 17)))
+(defun zz-nvia (op g f)
+  (cond ((eq op 'funcall) (funcall g f))
+        ((eq op 'apply) (apply g f nil))
+        (t (mapcar g (list f)))))
+(dolist (f '(zz-nat zz-nid zz-nhook zz-nouter zz-nloop zz-nloop-apply zz-nmove zz-nthread
+             zz-ngc zz-ngc7 zz-ngcr zz-nvia))
+  (native-compile f))
+(dolist (f '(zz-nat zz-nid zz-nhook zz-nouter zz-nloop zz-nloop-apply zz-nmove zz-nthread
+             zz-ngc zz-ngc7 zz-ngcr zz-nvia))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (interpreted-function-p (symbol-function 'zz-int-nest)) (error "zz-int-nest is not interpreted"))
+(defun zz-row (&rest call)
+  (setq zz-log nil)
+  (let ((r (apply call)))
+    (setq zz-armed nil)
+    (list call r (reverse zz-log))))
+(byte-compile 'zz-row)
+(let ((gc-cons-threshold 1000) (gc-cons-percentage 0.0) (post-gc-hook (list #'zz-gc-hook)))
+  (dolist (row (list (zz-row 'zz-nouter 'identity 'zz-nat 'zz-bc)
+                     (zz-row 'zz-nouter 'zz-nat 'zz-bc 'identity)
+                     (zz-row 'zz-nouter 'zz-bc 'identity 'zz-nat)
+                     (zz-row 'zz-nloop 'identity 30 1875)
+                     (zz-row 'zz-nloop 'zz-nid 30 1875)
+                     (zz-row 'zz-nloop 'zz-bid 30 1875)
+                     (zz-row 'zz-nloop-apply 'identity 30 1875)
+                     (zz-row 'zz-nloop-apply 'zz-nid 30 1875)
+                     (zz-row 'zz-nloop-apply 'zz-bid 30 1875)
+                     (zz-row 'zz-nmove 'identity)
+                     (zz-row 'zz-nmove 'zz-nid)
+                     (zz-row 'zz-nmove 'zz-bid)
+                     (zz-row 'zz-nvia 'funcall 'zz-bc-nest 'identity)
+                     (zz-row 'zz-nvia 'funcall 'zz-bc-nest 'zz-nat)
+                     (zz-row 'zz-nvia 'funcall 'zz-bc-nest 'zz-bc)
+                     (zz-row 'zz-nvia 'apply 'zz-bc-nest 'zz-nat)
+                     (zz-row 'zz-nvia 'mapcar 'zz-bc-nest 'zz-bc)
+                     (zz-row 'zz-nvia 'funcall 'zz-int-nest 'identity)
+                     (zz-row 'zz-nvia 'funcall 'zz-int-nest 'zz-nat)
+                     (zz-row 'zz-nvia 'mapcar 'zz-int-nest 'zz-bc)))
+    (prin1 row) (terpri)))
+;; The other thread reads the variables' global values.
+(let ((threshold gc-cons-threshold) (percentage gc-cons-percentage))
+  (setq gc-cons-percentage 0.0)
+  (dolist (row (list (zz-row 'zz-nthread 'identity)
+                     (zz-row 'zz-nthread 'zz-nat)
+                     (zz-row 'zz-nthread 'zz-bc)))
+    (prin1 row) (terpri))
+  (setq gc-cons-threshold threshold gc-cons-percentage percentage))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_function_cell_holding_t_is_followed_as_indirect_function_follows_it() {
     // GNU follows a function cell that holds t as it follows any symbol
     // but nil: data.c's indirect_function (2517-2522) steps through each
