@@ -5665,6 +5665,111 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_delq_signals_with_a_quit_pending_as_fns_c() {
+    // fns.c's Fdelq (2075) makes two signals of its own: circular_list,
+    // when FOR_EACH_TAIL's hare meets its tortoise (lisp.h 5905-5914),
+    // and CHECK_LIST_END's wrong_type_argument of the list as it then
+    // begins (2102), the cells unlinked before either left unlinked.
+    // FOR_EACH_TAIL calls maybe_quit when its counter runs out, first at
+    // the second step, so a quit pending when native code calls Fdelq
+    // with nothing between is taken there, before either signal, unless
+    // the walk ends at its first step or `inhibit-quit' holds it; the
+    // other callers take it before the subr is entered (Ffuncall's
+    // maybe_quit, eval.c 3076, exec_byte_code's at Bcall, bytecode.c
+    // 771, and eval_sub's, eval.c 2500).  `delq' is called from a
+    // natively compiled function with no handler of its own and with
+    // one (which calls through `funcall'), a byte-compiled one and an
+    // interpreted one, on dotted lists, circular lists (a circle after a
+    // tail among them) and non-lists: plain, with a quit pending at the
+    // call, and with it pending under `inhibit-quit'.  A row is each
+    // caller's answer or condition and the quit flag as the call left
+    // it, with the list as it left it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-delq-signals.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro zz-define (name args &rest body)
+  `(progn ,@(mapcar (lambda (suffix)
+                      `(defun ,(intern (format "%s-%s" name suffix)) ,args ,@body))
+                    '(n b i))))
+;; `delq' with nothing between the caller and the subr, and with a quit
+;; pending when it is called.
+(zz-define zz-delq (x l) (delq x l))
+(zz-define zz-delq-q (x l) (setq quit-flag t) (list 'returned (delq x l)))
+;; The native caller with a handler of its own.
+(defun zz-delq-h (x l) (condition-case e (delq x l) (error (list 'handled e))))
+(defun zz-delq-q-h (x l)
+  (condition-case e (progn (setq quit-flag t) (list 'returned (delq x l)))
+    (error (list 'handled e))))
+;; The answer or the condition, then the quit flag as the call left it,
+;; read and cleared here with no call between (native code makes no quit
+;; check of its own), so that a quit the subr did not take is not taken
+;; later.
+(defun zz-catch (f &rest args)
+  (let* ((r (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+         (q quit-flag))
+    (setq quit-flag nil)
+    (list r q)))
+(dolist (f '(zz-delq-n zz-delq-q-n zz-delq-h zz-delq-q-h zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-delq-b zz-delq-q-b))
+  (byte-compile f)
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-delq-i zz-delq-q-i))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(defun zz-circ (&rest elts) (let ((l (copy-sequence elts))) (setcdr (last l) l) l))
+(defun zz-dot (end &rest elts) (let ((l (copy-sequence elts))) (setcdr (last l) end) l))
+;; A row: the answer or the condition from each caller and the quit flag
+;; after it, with the list as the call left it.
+(defun zz-row (callers elt make)
+  (mapcar (lambda (f)
+            (let ((l (funcall make)))
+              (list (zz-catch f elt l) l)))
+          callers))
+(defvar zz-plain '(zz-delq-n zz-delq-h zz-delq-b zz-delq-i))
+(defvar zz-quit '(zz-delq-q-n zz-delq-q-h zz-delq-q-b zz-delq-q-i))
+(let ((print-circle t)
+      (rows (list
+             ;; A dotted list: CHECK_LIST_END's error names the list as
+             ;; it then begins, the cells unlinked before it unlinked.
+             (list 9 (lambda () (zz-dot 2 1)))
+             (list 1 (lambda () (zz-dot 2 1)))
+             (list 9 (lambda () (zz-dot 3 1 2)))
+             (list 1 (lambda () (zz-dot 3 1 2)))
+             (list 2 (lambda () (zz-dot 3 1 2)))
+             (list 1 (lambda () (zz-dot 4 1 1 2 1 3)))
+             (list 7 (lambda () (zz-dot 'end 1 2 3 4 5 6 7 8)))
+             ;; A circular list: circular_list's error, or the quit taken
+             ;; at the walk's first check when one is pending.
+             (list 9 (lambda () (zz-circ 1)))
+             (list 1 (lambda () (zz-circ 1)))
+             (list 9 (lambda () (zz-circ 1 2)))
+             (list 2 (lambda () (zz-circ 1 2)))
+             (list 9 (lambda () (zz-circ 1 2 3)))
+             (list 1 (lambda () (zz-circ 1 2 3)))
+             (list 3 (lambda () (zz-circ 1 2 3 4 5 6 7)))
+             ;; A circle after a tail.
+             (list 2 (lambda () (let ((c (zz-circ 3 4 5))) (cons 1 (cons 2 c)))))
+             ;; No list.
+             (list 1 (lambda () 5))
+             (list 1 (lambda () "abc"))
+             (list 1 (lambda () [1 2]))
+             (list 1 (lambda () 'a))
+             (list 1 (lambda () nil)))))
+  (dolist (row rows)
+    (prin1 (list (car row) (funcall (cadr row))
+                 (zz-row zz-plain (car row) (cadr row))
+                 (zz-row zz-quit (car row) (cadr row))
+                 (let ((inhibit-quit t))
+                   (zz-row zz-quit (car row) (cadr row)))))
+    (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path() {
     // A DEFUN's Lisp_Subr is static data (lisp.h 3471-3477): native code
     // calls `subr->function' through the freloc table (comp.c 864-865),
