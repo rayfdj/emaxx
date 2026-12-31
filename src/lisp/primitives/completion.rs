@@ -1429,26 +1429,33 @@ pub(crate) struct ActiveMinibuffer {
 /// of the command that read), `help-form', `current-prefix-arg',
 /// `minibuffer-history-position', `minibuffer-history-variable' and
 /// `overriding-local-map'.  The prompt, its width and the windows are the
-/// minibuffer runtime's and the window state's.
-const MINIBUF_SAVE_VARIABLES: [&str; 5] = [
-    "help-form",
-    "current-prefix-arg",
-    "minibuffer-history-position",
-    "minibuffer-history-variable",
-    "overriding-local-map",
+/// minibuffer runtime's and the window state's.  These are the four
+/// variables C reads as Vhelp_form and its like, which have no DEFSYM;
+/// `overriding-local-map' has one (`OVERRIDING_LOCAL_MAP').
+const MINIBUF_SAVE_VARIABLES: [crate::lisp::types::symbols::SlotKey; 4] = [
+    slot_key!("help-form"),
+    slot_key!("current-prefix-arg"),
+    slot_key!("minibuffer-history-position"),
+    slot_key!("minibuffer-history-variable"),
 ];
+
+/// Qoverriding_local_map, the last of minibuf_save_list's variables.
+const OVERRIDING_LOCAL_MAP: crate::lisp::types::symbols::SymbolKey =
+    cached_symbol!("overriding-local-map");
 
 fn push_minibuf_save_list(interp: &mut Interpreter) -> usize {
     let start = interp.keyboard_input.minibuf_save_list.len();
     // Fthis_command_keys_vector, kept as a list of the same events.
     let keys = Value::list(interp.keyboard_input.command_keys.iter().copied());
     interp.keyboard_input.minibuf_save_list.push(keys);
-    for name in MINIBUF_SAVE_VARIABLES {
-        let value = interp
-            .symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(name))
-            .unwrap_or(Value::Nil);
+    for key in MINIBUF_SAVE_VARIABLES {
+        let value = interp.symbol_value_key(key).unwrap_or(Value::Nil);
         interp.keyboard_input.minibuf_save_list.push(value);
     }
+    let value = interp
+        .symbol_value_key(OVERRIDING_LOCAL_MAP)
+        .unwrap_or(Value::Nil);
+    interp.keyboard_input.minibuf_save_list.push(value);
     start
 }
 
@@ -1463,8 +1470,12 @@ fn pop_minibuf_save_list(interp: &mut Interpreter, start: usize) {
     }
     let roots: Vec<Value> = saved.collect();
     interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
-        for (name, value) in MINIBUF_SAVE_VARIABLES.into_iter().zip(roots.iter()) {
-            interp.set_symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(name), *value);
+        let (variables, rest) = roots.split_at(MINIBUF_SAVE_VARIABLES.len().min(roots.len()));
+        for (key, value) in MINIBUF_SAVE_VARIABLES.into_iter().zip(variables) {
+            interp.set_symbol_value_key(key, *value);
+        }
+        if let Some(value) = rest.first() {
+            interp.set_symbol_value_key(OVERRIDING_LOCAL_MAP, *value);
         }
     });
 }

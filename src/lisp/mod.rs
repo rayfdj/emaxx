@@ -30,6 +30,17 @@ macro_rules! cached_symbol {
 }
 pub(crate) use cached_symbol;
 
+/// The key of a name GNU has no DEFSYM for (a C variable's, a DEFUN's,
+/// a name only Lisp uses): a slot of the current editor entry, as
+/// `cached_symbol!' is.
+macro_rules! slot_key {
+    ($name:literal) => {{
+        const SYMBOL: $crate::lisp::types::symbols::SlotKey =
+            $crate::lisp::types::symbols::SlotKey::new($name);
+        SYMBOL
+    }};
+}
+
 /// Define a primitive dispatcher and derive its name probe from the same arms.
 ///
 /// Dispatch routing and implementation must share one inventory: otherwise a

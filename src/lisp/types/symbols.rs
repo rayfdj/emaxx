@@ -1861,6 +1861,10 @@ pub(crate) fn with_hash_tests<R>(body: impl FnOnce(&mut DescriptorPool) -> R) ->
 #[derive(Clone, Copy)]
 pub(crate) struct SymbolKey(usize);
 
+/// The key of a name that is no DEFSYM of GNU's (`slot_key!'): the same
+/// slot as a `SymbolKey' until the two lists of names are apart.
+pub(crate) type SlotKey = SymbolKey;
+
 /// Whether two names are the same bytes, at compile time.
 const fn same_name(left: &str, right: &str) -> bool {
     let (left, right) = (left.as_bytes(), right.as_bytes());
