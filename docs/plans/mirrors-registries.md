@@ -2228,8 +2228,9 @@ one line each, with the stage that fixes it or "outside".
 - The C_SLOT variables' GNU form, the forwarded C variable (§2.1),
   is owned by no stage of any plan (339 keys, 768 sites): outside
   (A3.8).
-- docs/plans/d4-native-subrs.md 930 and 969 call `purify-flag` a
-  DEFSYM; GNU has the DEFVAR_LISP and no Qpurify_flag: outside.
+- docs/plans/d4-native-subrs.md called `purify-flag` a DEFSYM in two
+  places (5.5 and 5.9's table); GNU has the DEFVAR_LISP and no
+  Qpurify_flag: corrected there in round 481.
 - The Darwin table is derived and unconfirmed until a Mac's
   regeneration test (§3): an evidence limit of B1.
 
