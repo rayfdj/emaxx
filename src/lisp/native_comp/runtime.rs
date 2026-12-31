@@ -4977,7 +4977,13 @@ unsafe fn plain_native_funcall<const SWITCH_IN_LINE: bool>(
 /// on the way in: maybe_quit finds no quit and no fatal signal, the depth
 /// stays within max-lisp-eval-depth, no termination is pending, the
 /// debugger is not to stop at this call, Edebug is not entered, calls are
-/// not profiled (`plain_bcall_entry') and no collection is due.  The frame
+/// not profiled (`plain_bcall_entry') and no collection is due
+/// (lisp.h:maybe_gc's test as `active_collection_cannot_be_due' makes it,
+/// on the trigger of the active call's collector, which is the heap's of
+/// ACTIVE's runtime: `with_active_call' names the record and the
+/// collector together, a call nested in an active call runs on that
+/// call's runtime (`invoke_nested', `invoke_registers'), and a thread
+/// switch saves and restores both, `with_thread_suspended').  The frame
 /// is recorded and the function called with ARGUMENTS as the full path
 /// below would call it.  The call's word, or its error remembered and 0,
 /// after the frame's pop.  None, with nothing changed, when any of that
@@ -5000,7 +5006,7 @@ fn invoke_plain_native_funcall<const SWITCH_IN_LINE: bool>(
     // reference to them is live in this frame.
     if !(fixed || native.admits_many(arguments.len()))
         || !unsafe { &*interpreter }.plain_bcall_entry()
-        || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
+        || !active_collection_cannot_be_due()
     {
         return None;
     }
@@ -5096,13 +5102,11 @@ fn invoke_plain_builtin_funcall(
         return None;
     }
     let interpreter = active.interpreter.get();
-    if !unsafe { &*interpreter }.plain_bcall_entry()
-        || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
-    {
-        return None;
-    }
     // SAFETY: as `invoke_plain_native_funcall's: a reference for each
     // statement, none across the subr's call.
+    if !unsafe { &*interpreter }.plain_bcall_entry() || !active_collection_cannot_be_due() {
+        return None;
+    }
     let depth = unsafe { (*interpreter).enter_plain_native_funcall(function, arguments.slice()) };
     let descriptor = subr.descriptor();
     let count = arguments.len();
@@ -5220,7 +5224,7 @@ fn invoke_plain_bytecode_funcall(
     // SAFETY: the activation's pointees outlive this call.
     if !closure.is_bytecode()
         || !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
-        || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
+        || !active_collection_cannot_be_due()
     {
         return None;
     }
