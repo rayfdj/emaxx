@@ -1546,6 +1546,201 @@ pub(crate) fn gnu_c_defsym_manifest_matches_fresh_regeneration() {
     let _ = fs::remove_file(&fresh_path);
 }
 
+/// The target this build's table of lispsym's names is for, as its files
+/// are named (`types::symbols' selects the table by the same conditions).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const LISPSYM_TARGET: &str = "aarch64_apple_darwin";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const LISPSYM_TARGET: &str = "x86_64_unknown_linux_gnu";
+
+/// The words of `$(doc_obj)' in MAKEFILE, a configured src/Makefile:
+/// the variable's value with each `$(NAME)' it reaches replaced by that
+/// variable's value, and `$(if CONDITION,THEN)' by THEN where CONDITION
+/// expands to something.  That is all of make's language doc_obj's
+/// values use in the pinned tree; the gate fails on anything else: a
+/// variable not assigned exactly once by `=' outside every conditional,
+/// a comment in a value, another function.
+fn makefile_doc_obj(makefile: &str) -> Vec<String> {
+    fn value<'a>(text: &'a str, name: &str) -> &'a str {
+        let mut conditionals = 0_usize;
+        let mut found = None;
+        for line in text.lines() {
+            let word = line.split_whitespace().next().unwrap_or("");
+            if matches!(word, "ifeq" | "ifneq" | "ifdef" | "ifndef") {
+                conditionals += 1;
+            } else if word == "endif" {
+                conditionals -= 1;
+            }
+            let Some(rest) = line.strip_prefix(name).map(str::trim_start) else {
+                continue;
+            };
+            if [":=", "::=", "+=", "?=", "!="]
+                .iter()
+                .any(|operator| rest.starts_with(operator))
+            {
+                panic!("src/Makefile assigns {name} by another operator than `='");
+            }
+            let Some(assigned) = rest.strip_prefix('=') else {
+                continue;
+            };
+            assert!(
+                found.is_none() && conditionals == 0,
+                "src/Makefile assigns {name} twice or under a conditional"
+            );
+            assert!(
+                !assigned.contains('#'),
+                "src/Makefile has a comment in the value of {name}"
+            );
+            found = Some(assigned);
+        }
+        found.unwrap_or_else(|| panic!("src/Makefile does not assign {name}"))
+    }
+
+    fn expand(text: &str, input: &str, depth: usize) -> String {
+        assert!(depth < 16, "src/Makefile: $(doc_obj) refers to itself");
+        let mut output = String::new();
+        let mut rest = input;
+        while let Some(dollar) = rest.find('$') {
+            output.push_str(&rest[..dollar]);
+            let reference = &rest[dollar + 1..];
+            assert!(
+                reference.starts_with('('),
+                "src/Makefile: a `$' that opens no `$(' in {input:?}"
+            );
+            let mut level = 0_usize;
+            let close = reference
+                .char_indices()
+                .find_map(|(index, character)| {
+                    match character {
+                        '(' => level += 1,
+                        ')' => level -= 1,
+                        _ => {}
+                    }
+                    (level == 0).then_some(index)
+                })
+                .unwrap_or_else(|| panic!("src/Makefile: an open `$(' in {input:?}"));
+            let body = &reference[1..close];
+            if let Some(arguments) = body.strip_prefix("if ") {
+                let (condition, then) = arguments
+                    .split_once(',')
+                    .unwrap_or_else(|| panic!("src/Makefile: $({body}) has no THEN part"));
+                assert!(
+                    !then.contains(','),
+                    "src/Makefile: $({body}) has an ELSE part"
+                );
+                if !expand(text, condition, depth + 1).trim().is_empty() {
+                    output.push_str(&expand(text, then, depth + 1));
+                }
+            } else {
+                assert!(
+                    body.bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
+                    "src/Makefile: $({body}) is neither a variable nor an $(if)"
+                );
+                output.push_str(&expand(text, value(text, body), depth + 1));
+            }
+            rest = &reference[close + 1..];
+        }
+        output.push_str(rest);
+        output
+    }
+
+    // A backslash before a newline continues the line.
+    let text = makefile.replace("\\\n", " ");
+    expand(&text, "$(doc_obj)", 0)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The names of defsym_name[] in GLOBALS, a globals.h as make-docfile
+/// writes it, in order.
+fn globals_defsym_names(globals: &str) -> Vec<&str> {
+    let (_, after) = globals
+        .split_once("static char const *const defsym_name[] = {\n")
+        .expect("globals.h declares defsym_name[]");
+    let (names, _) = after
+        .split_once("};\n")
+        .expect("globals.h closes defsym_name[]");
+    names
+        .lines()
+        .map(|line| {
+            line.strip_prefix("\t\"")
+                .and_then(|line| line.strip_suffix("\","))
+                .unwrap_or_else(|| panic!("defsym_name[] has the line {line:?}"))
+        })
+        .collect()
+}
+
+pub(crate) fn lispsym_names_match_fresh_regeneration() {
+    // LISPSYM_NAMES is the list of the symbols C names (GNU's Qfoo), each
+    // at its index, so a hand edit could add a symbol GNU's build lacks,
+    // drop one or move one.  Three checks against the pinned sibling
+    // checkout, for the target this build is for: the committed table is
+    // what the generator writes from the committed object list (GNU's
+    // own make-docfile over it); that list is the configured build's
+    // $(doc_obj); and the table compiled in is the defsym_name[] of the
+    // globals.h that build made.
+    let root = repo_root();
+    let oracle = root.join("../emacs/src/emacs");
+    assert!(
+        oracle.exists(),
+        "pinned GNU sibling checkout required for the lispsym names regeneration gate"
+    );
+    let objects_file = format!("compat/lispsym_objects_{LISPSYM_TARGET}.txt");
+    let table_file = format!("src/lisp/types/generated_lispsym_names_{LISPSYM_TARGET}.rs");
+    let fresh_path =
+        std::env::temp_dir().join(format!("emaxx-lispsym-regen-{}.rs", std::process::id()));
+    let status = std::process::Command::new(&oracle)
+        .current_dir(root)
+        .args([
+            "-Q",
+            "--batch",
+            "-l",
+            "compat/generate_lispsym_names.el",
+            "--eval",
+            &format!(
+                "(emaxx-generate-lispsym-names \"../emacs\" {objects_file:?} {:?})",
+                fresh_path.display().to_string()
+            ),
+        ])
+        .status()
+        .expect("run the lispsym names generator with the oracle binary");
+    assert!(status.success(), "lispsym names generator failed");
+    let fresh = fs::read_to_string(&fresh_path).expect("read regenerated lispsym names");
+    let committed = fs::read_to_string(root.join(&table_file))
+        .unwrap_or_else(|error| panic!("read committed table {table_file}: {error}"));
+    assert_eq!(
+        fresh, committed,
+        "committed table {table_file} does not match fresh regeneration from \
+         {objects_file} and the pinned checkout"
+    );
+    let _ = fs::remove_file(&fresh_path);
+
+    let objects = fs::read_to_string(root.join(&objects_file))
+        .unwrap_or_else(|error| panic!("read committed object list {objects_file}: {error}"));
+    let listed: Vec<&str> = objects
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .collect();
+    let makefile = fs::read_to_string(root.join("../emacs/src/Makefile"))
+        .expect("read the sibling checkout's configured src/Makefile");
+    assert_eq!(
+        listed,
+        makefile_doc_obj(&makefile),
+        "{objects_file} is not $(doc_obj) of the sibling checkout's src/Makefile"
+    );
+
+    let globals = fs::read_to_string(root.join("../emacs/src/globals.h"))
+        .expect("read the sibling checkout's src/globals.h");
+    assert_eq!(
+        crate::lisp::types::symbols::LISPSYM_NAMES[..],
+        globals_defsym_names(&globals)[..],
+        "{table_file} is not defsym_name[] of the sibling checkout's src/globals.h"
+    );
+}
+
 pub(crate) fn gnu_c_bool_variable_manifest_matches_fresh_regeneration() {
     // This inventory controls data.c-style coercion in every variable store
     // path.  A hand edit could silently make an ordinary Lisp variable act
@@ -3644,6 +3839,10 @@ fn enforce_all_owned() -> Result<(), Vec<String>> {
             gnu_c_defsym_manifest_matches_fresh_regeneration as fn(),
         ),
         (
+            "lispsym_names_match_fresh_regeneration",
+            lispsym_names_match_fresh_regeneration as fn(),
+        ),
+        (
             "gnu_c_bool_variable_manifest_matches_fresh_regeneration",
             gnu_c_bool_variable_manifest_matches_fresh_regeneration as fn(),
         ),
@@ -3787,6 +3986,11 @@ mod gate_tests {
     #[test]
     fn gnu_c_defsym_manifest_matches_fresh_regeneration() {
         super::gnu_c_defsym_manifest_matches_fresh_regeneration();
+    }
+
+    #[test]
+    fn lispsym_names_match_fresh_regeneration() {
+        super::lispsym_names_match_fresh_regeneration();
     }
 
     #[test]

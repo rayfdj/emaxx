@@ -1,0 +1,98 @@
+# $(doc_obj) of the pinned Darwin build's src/Makefile, in its order
+# (emacs-mirror 636f166c configured as docs/oracle-build-contract.md,
+# "Darwin build", records): the list of the 2026-10-01 rebuild's own
+# src/Makefile, which docs/handover/2026-09-30-shared-reader-draft/
+# gnu-macos-rebuild-20261001.tar.gz retains as gnu/src/Makefile.
+#
+# Evidence limit: the table made from this list was derived on Linux,
+# by make-docfile of the pinned Linux checkout over the pinned source,
+# and no Darwin globals.h was at hand to compare it with.  It is
+# unconfirmed until the regeneration gate (anti_cheat.rs,
+# lispsym_names_match_fresh_regeneration) runs on a Mac whose sibling
+# checkout is the Darwin build.
+dispnew.o
+frame.o
+scroll.o
+xdisp.o
+menu.o
+window.o
+charset.o
+coding.o
+category.o
+ccl.o
+character.o
+chartab.o
+bidi.o
+cm.o
+term.o
+terminal.o
+xfaces.o
+emacs.o
+keyboard.o
+macros.o
+keymap.o
+sysdep.o
+bignum.o
+buffer.o
+filelock.o
+insdel.o
+marker.o
+minibuf.o
+fileio.o
+dired.o
+cmds.o
+casetab.o
+casefiddle.o
+indent.o
+search.o
+regex-emacs.o
+undo.o
+alloc.o
+pdumper.o
+data.o
+doc.o
+editfns.o
+callint.o
+eval.o
+floatfns.o
+fns.o
+sort.o
+font.o
+print.o
+lread.o
+emacs-module.o
+syntax.o
+bytecode.o
+comp.o
+dynlib.o
+process.o
+gnutls.o
+callproc.o
+region-cache.o
+sound.o
+timefns.o
+atimer.o
+doprnt.o
+intervals.o
+textprop.o
+composite.o
+xml.o
+lcms.o
+kqueue.o
+profiler.o
+decompress.o
+thread.o
+systhread.o
+sqlite.o
+treesit.o
+itree.o
+json.o
+fontset.o
+fringe.o
+image.o
+nsterm.o
+nsfns.o
+nsmenu.o
+nsselect.o
+nsimage.o
+macfont.o

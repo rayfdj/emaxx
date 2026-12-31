@@ -13,6 +13,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+// globals.h's defsym_name[], which lread.c compiles in (DEFINE_SYMBOLS)
+// for init_obarray_once: one generated table per supported target,
+// selected as the native subrs' tables are (`native_comp').  Each is the
+// pinned GNU build's own list for that target, so an index is that
+// build's iQfoo.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "generated_lispsym_names_aarch64_apple_darwin.rs"]
+mod generated_lispsym_names;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "generated_lispsym_names_x86_64_unknown_linux_gnu.rs"]
+mod generated_lispsym_names;
+pub(crate) use generated_lispsym_names::LISPSYM_NAMES;
+
 /// A Rust text's address with its length in the high bits a user-space
 /// address leaves clear (`SymbolName::find_interned'), each in the slot
 /// one multiply picks: the symbol last found for a text there.  A slot
