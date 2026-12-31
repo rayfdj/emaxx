@@ -374,7 +374,7 @@ Excess a call = (Emaxx - 51.1) - (GNU - 50.0).
 | `base`, `nth`, `recordp`, `symbol-with-pos-p` | 51.1, 58.1, 59.1, 59.1 | 50.0, 57.0, 58.0, 58.0 | 0.0 | |
 | `funcall-native` | 205.2 | 207.0 | -2.9 | |
 | `nth-var`, `eqlsign`, `plus`, `minus`, `set-default`, `min`, `max` | 82.1, 82.1, 86.2, 86.1, 84.1, 83.2, 83.2 | 101.0, 140.0, 151.0, 152.0, 150.0, 182.0, 185.0 | -20 to -103 | |
-| `concat`, `cons`, `mapcar` (8 elements) | 924.6, 88.0, 5100.4 | 1080.3, 401.1, 5777.7 | -157, -314, -678 | |
+| `concat`, `cons`, `mapcar` (10 elements) | 924.6, 88.0, 5100.4 | 1080.3, 401.1, 5777.7 | -157, -314, -678 | |
 
 The collector costs 0.06 a unit in every probe (`collect_active`) and
 is in no excess. `char-table-p`'s probe is round 457's, committed by
@@ -2131,3 +2131,197 @@ round's review, m2/r470-review.md in the notes).
 - **Closing.**  D4 is done when S20 to S26 have landed, every native
   probe of 5.1 and 5.8 meets 5.7 with the deviations recorded by name,
   and no unshown piece is left on a probe's path.
+
+### 5.10 Closing (round 480)
+
+Written on 31 December 2026 in round 480, from the head 0c273f67's
+release (bin/h480d) measured against the base (bin/b480a, round 479's
+code) and GNU's binary in one session, the minimal environment,
+100,000 and 300,000 iterations, a unit the difference over 200,000
+(the round's log, m2/r480-log.md in the notes; the loop 51.1 against
+50.0).
+
+**What 5.9 asked.**  That S20 to S26 have landed, that every native
+probe of 5.1 and 5.8 meet 5.7 with the deviations recorded by name,
+and that no unshown piece be left on a probe's path.  S20 to S23, S25
+and S26 landed (rounds 471 to 474, 477 and 479) and S24 was decided a
+trade (round 476).  Round 479's closing measure found 38 of 43 native
+probes within the bound, `funcall`, `quo` and `point` over it by what
+their recorded names cover, and two things missing: `delq`'s D7 still
+executed its unshown `jmp`, and `window-nil`, round 463's probe, which
+5.7 counts ("each probe a stage of 5.4 adds"), was 9.5 over its bound
+with no account in this plan.  This section supplies both and is the
+record.
+
+**`delq`'s D7.**  The entry ended its answer `test; je; mov
+0x8(%rsp),%rax; jmp` over circular_list's block and the block that
+remembers an error, to the one return block (`add`, six pops, `ret`),
+where Fdelq's answer runs `mov; test; jne` into its return
+(`G/fns.c:2102-2103`): CHECK_LIST_END's wrong_type_argument and
+FOR_EACH_TAIL's circular_list do not return, and GCC lays both out of
+the path.  With the body in line the entry has one long return block,
+which LLVM does not copy (it copies `direct_native_assoc`'s `mov; pop;
+ret` into both exits) and laid after the error's block;
+`direct_native_nconc` and the subr's arm's own function
+`collections::delq` ended the same way.  The forms built on the base's
+tree, one release each (the log, section 2):
+
+| Form | The answer's exit | `delq` |
+|---|---|---|
+| base | `test; je; mov; jmp` | 176.1 |
+| A, CHECK_LIST_END's error arm marked as the path not taken (`std::hint::cold_path`) | the wrong-type block moves to the function's end; `test; jne; mov; jmp`, the return block still after the error's | 176.1 |
+| A3, circular_list's arm marked too: Fdelq's two own signals | `test; jne; mov` and the return block in line | 175.1 |
+| A2, A3 and the two `?` (Fsetcdr's and maybe_quit's errors) written out and marked | A3's code, byte for byte | 175.1 |
+| C, the entry's zero made inside `remember_active_helper_error` (an opaque answer, as `window_buffer_wrong_type` has) | the error's block is the `call` alone; the answer still `mov; jmp` | 176.1 |
+| D, the body out of line, the entry in `direct_native_assoc`'s shape | the entry's answer falls through; the call and `delq`'s own frame are paid | 185.1 |
+
+A3 landed (e0956893; its guard d23b0bd0, Fdelq's signals with a quit
+pending, GNU's 20 rows): two marks in `delq_body`, no answer changed,
+and the arm's function loses its own exit `jmp` with the entry.  D7
+is now `test; jne; mov` against `mov; test; jne`, and its pad (a
+`nopl` before the `test; jne`, which would cross a 32-byte boundary),
++1, "the jump-erratum padding".  The entry executes 121 instructions
+against Fdelq's 98.
+
+**`window-nil`** (`tools/perf/probes/native-window-nil.el`:
+`window-buffer`, `window-frame` and `window-top-child` of nil, the
+selected window).  At the base the three entries executed 23, 12 and
+25 instructions against Fwindow_buffer's 17, Fwindow_frame's 7 and
+Fwindow_top_child's 17 (`G/window.c:642`, 339, 685, each with
+decode_any_window or decode_valid_window in line, 246-270), +19:
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| W1 the context | ACTIVE_CALL's load, `test` and `je`, the record's interpreter pointer and the shell's state, in each entry (15) | `endbr64` and XWINDOW's `lea` of selected_window, in each (6) | +9 | bound, 3 a call |
+| W2 the selected window | `test; jne` (`je` in `window-top-child`) of the word read from the state, in each entry (6) (`native_selected_window`, `rt:3793`) | none: `XWINDOW (selected_window)` (`G/window.c:251`, 264) | +6 | (c) D44, recorded by name (round 463): "the selected window's Option test" |
+| W3 the contents' tag test | `mov; and; cmp; jne` in `window-buffer` and `window-top-child` (8) (`Value::vectorlike_header`) | `lea; and; jne` (6) (`G/lisp.h:396-400`) | +2 | (a), removed this round (below) |
+| W4 the size word | `mov -0x5(%rdx),%rsi; and %rcx,%rsi` in `window-buffer` (2) | `and -0x5(%rax),%rdx` (1) (`G/lisp.h:1832`) | +1 | (b), shown (below) |
+| W5 the join | none: W2's branch is the jump | `jmp` to the join in Fwindow_buffer (1) | -1 | credit |
+| W6 padding | a `nop` and an `xchg` in `window-top-child` | none | +2 | "the jump-erratum padding"; gone at the head |
+
+Sum: 9 + 6 + 2 + 1 - 1 + 2 = +19.  Round 463 netted "two hoisted
+`movabs`" against two instructions of GNU's.  Each is a constant
+Fwindow_buffer and Fwindow_top_child load on this path too (the
+header's mask, c4f0f, and PVEC_WINDOW's code, c5ebc), LLVM's at the
+entry's head and GCC's inside the header test, and LLVM makes the
+second constant of each test from the first (`add`, `lea`) where GCC
+loads a second `movabs`: no excess either way, and on no path does an
+entry load a constant GNU's does not.  What is over in
+`window-buffer` is W4, which pairs with W5.
+
+W3 was not 5.8's deviation 7.  That deviation rests on the check of
+round 470's review (a function of its own in which nothing else uses
+the difference, where LLVM folds TAGGEDP's subtraction into the
+masked compare).  Here the difference is the header's address, read
+at once, as `cons_ref`'s is a cons's, and `vectorlike_header` compares
+the masked tag and then subtracts.  Written as lisp.h writes it
+(TAGGEDP's subtraction, the difference XUNTAG's address,
+`G/lisp.h:787-788`), LLVM's test is GNU's `lea; test; jne`.  Two forms
+were built:
+
+- The form in `vectorlike_header` itself, every reader on it
+  (bin/f480w), and the same with `is_bignum` and `marker_ref` keeping
+  the compare (bin/h480a; without that `quo` is 5.0 dearer,
+  arith_driver 70 to 74 and the entry 40 to 41).  Twelve native probes
+  are cheaper (`maphash` 3,066.1 to 3,026.1, `mapcar` 4,634.7 to
+  4,623.7, `window` 148.1 to 140.2, `funcall-native` 187.1 to 182.1,
+  `window-nil` 141.1 to 137.2, `funcall-subr` 189.1 to 186.1, `apply`
+  551.1 to 548.2, `funcall` 340.1 to 338.1, `assoc` 168.1 to 166.1,
+  `symbol-name` and `plist` by 1.0) and none dearer; of the other
+  probes `upcase-unibyte` is 55.8 cheaper, `killall` 18.6 and startup
+  27,570 instructions, and three are dearer, each in a function of
+  the binary at both paddings of the environment: `string-match`
+  2,564.6 to 2,583.6 (re_match_2_internal 1,106 to 1,125), `mapcar-bc`
+  33,496.5 to 33,596.9 (run_verified 12,400 to 12,500) and `apply-11`
+  1,256.6 to 1,258.6 (run_verified 151 to 153); 123 functions change
+  size.  It is a trade of probes against probes and is not landed
+  (committed as a02843a6 before the other probes were measured, and
+  taken back by eb70c7bf); whether to take it is the landing side's.
+- The form for this test alone (0c273f67, landed): a second accessor
+  as lisp.h writes it, `Value::untag_vectorlike`, read by
+  `WindowRef::from_value` (WINDOWP) and `Value::buffer_ref` (BUFFERP,
+  whose one reader is WINDOW_LEAF_P's test); `vectorlike_header` and
+  its other readers are unchanged.  `window` 148.1 to 140.2 and
+  `window-nil` 141.2 to 137.1, every other native probe within 0.15;
+  the other probes within 2 of the base but `lex-rec` +5.3, all of it
+  the collector's conservative scan by function
+  (live_small_vector_holding +3.7 and +8.7 at the two paddings, its
+  code the same instructions before and after), and `callint` 553.8
+  cheaper.
+
+W4 is LLVM's code of that form, GNU's exactly (`VectorTag::typep` is
+PSEUDOVECTOR_TYPEP's masked compare): it keeps the mask in its
+register to make PVEC_BUFFER's code from it and reads the size word
+into another.
+
+At the head the three entries execute 22, 12 and 22: +15 = 9 (W1) + 6
+(W2) + 1 (W4) - 1 (W5).
+
+**The table.**  Excess = (head - 51.1) - (GNU - 50.0).  The bound is
+5.7's: 3 a call from native code into a subr and 0.5 (`window` and
+`window-nil` three calls, 9.5; `funcall` and `apply` with A2.3's 15,
+18.5; `point` with A3.6's exception and its frame, 5.9's +8, 8.5;
+`purecopy` with A3.6's +10, 13.5).
+
+| Probe | Head | GNU | Excess | Bound | Over | What accounts for it, by name |
+|---|---|---|---|---|---|---|
+| `delq` | 175.1 | 151.0 | +23.0 | 3.5 | 19.5 | credit -1 (D1); the bound 3 (D2); "lisp_eq tests the tags before the flag" 12 (D4); "the interpreter of a body whose DEFUN reads no thread state" 4 (D3, whose register assignment +1 and GNU's copy -1 cancel); "direct_native_delq keeps the interpreter in a stack slot" 1 (D5); "LLVM's code of GNU's form, shown" 2 (D6); "the jump-erratum padding" 2 (D2's `nopw`, D7's `nopl`) |
+| `window-nil` | 137.1 | 121.0 | +15.0 | 9.5 | 5.5 | the bound 9 (W1); "the selected window's Option test" 6 (W2, D44's); "LLVM's code of GNU's form, shown" 1 (W4); credit -1 (W5) |
+| `quo` | 166.1 | 158.0 | +7.0 | 3.5 | 3.5 | round 474's record, unchanged: credits -25; the bound 3; "`/`'s entry tests its count" 2, "the interpreter of a body whose DEFUN reads no thread state" 3, "the `Result` of a body called from its entry" 7, "the division's 64-to-32-bit bypass" 4; "LLVM's code of GNU's form, shown" 11; "the jump-erratum padding" 2 |
+| `funcall` | 340.1 | 316.0 | +23.0 | 18.5 | 4.5 | round 479's record, unchanged (its log, section 8): credits -83; the bound 3; A2.3's lookup 15, covered by 5.7; "the native arms' decline kept" 4; by name, shown, 47 ("`funcall`'s count test", "the `Result` of a body called from its entry", "the byte-code arm tests what the activation left", "LLVM's code of GNU's form, shown"); "the jump-erratum padding" 3; (c) not covered 34 (A2.3's F5, F11, F17, R3 and R5, 33, and A4.3's 1) |
+| `point` | 67.1 | 57.0 | +9.0 | 8.5 | 0.5 | round 477's record, unchanged: the bound 3 (P1); A3.6's exception 3 (P2) and the frame 2 (P4, 5.9); "the jump-erratum padding" 1 |
+
+The other 38 are within the bound: `current-buffer`, `bare-symbol`,
+`symbol-name-pos` and `plist-pos` +3.0; `subr`, `char-table-p` and
+`keywordp` +2.0; `symbol-name`, `plist` and `geq` +1.0; `recordp`,
+`nth`, `vectorp`, `symbol-with-pos-p`, `assoc` and the loop 0.0;
+`purecopy` +9.0 (bound 13.5) and `apply` +4.9 (18.5); `window` -5.0,
+`boundp` -6.0, `local-variable-p` -7.0, `default-value` -8.0,
+`default-boundp` -10.0, `member` -14.1, `nth-var` -20.1,
+`funcall-native` -21.0, `funcall-subr` -21.1, `logand` -36.0,
+`eqlsign` -59.0, `plus` -66.0, `minus` -67.0, `set-default` -68.0,
+`min` -100.0, `max` -103.0, `maphash` -123.0, `concat` -157.2, `cons`
+-314.2, `mapcar` -1,144.1.  No probe is dearer than at 1049dc3b beyond
+the runs' 0.1.
+
+No unshown piece is left on the path of a probe over the bound: D7's
+`jmp` is removed; `window-nil`'s pieces are classed above; `funcall`,
+`quo` and `point` had none (rounds 473, 474 and 477).
+
+**The exceptions that stay conditions of other items.**  They are not
+D4's work and each is removed with its item:
+
+- A3.6: `point`'s borrow test (P2, 3) and the frame its panic call
+  keeps (P4, 2), `point` +8 until A3.6 (5.9); `purecopy`'s key slot of
+  a heap DEFSYM and its cell's plain test, +10 (5.7).
+- A2.3: the verified-program lookup, 15, in `funcall` and `apply`
+  (5.7), with 5.9's condition: A2.3, removing the verified program and
+  R2's credit with it, must take the verified machine's frame (R3,
+  R5), the Edebug and `backtrace-eval` tests (F5, S5, S6), the frame's
+  owns-nothing test (F17, S12) and the count mask (F11) with it.
+- A4.3: maybe_gc's 1 left after S26 (F6, S7), the count and the
+  trigger two words where consing_until_gc is one.
+- D44: "the selected window's Option test", 2 in each of the three
+  window entries on nil (W2).  The field is the interpreter's
+  `selected_window: Option<WindowRef>` (`src/lisp/eval.rs:7857`); it is
+  `None` from the interpreter's construction until
+  `init_window_once_for_pdumper` has made the first frame
+  (`src/lisp/eval/terminal.rs:1131-1139`, 1224), a state GNU has too
+  (`G/window.c:8519-8545`) and reads untested; 136 sites read it
+  (`selected_window()` 18, `selected_window_ref()` 80,
+  `selected_window_value()` 31, the field itself 7) and three writers
+  pass a frame's own `Option`.
+
+**What does not hold.**
+
+- 5.1 called `mapcar`'s probe "(8 elements)"; its list has ten
+  (corrected there).
+- 5.8's deviation 7 lists the tag tests' form as shown by round 470's
+  check for every probe.  The check covers a test whose difference
+  nothing else uses (Q7's FIXNUMP); it does not cover one
+  whose difference is the object's address, where GNU's form gives
+  LLVM `lea; test` (W3, removed here).  `native_consp` (`rt:6157`,
+  M5's "consp form", 2 in `member`, a probe 14 under GNU's) is of that
+  kind and was not built here.
+- Round 463's account of `window-nil` netted "two hoisted `movabs`";
+  neither is an excess (above).
