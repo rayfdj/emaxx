@@ -406,7 +406,7 @@ pub(crate) fn initialized_upstream_interactive_interpreter() -> Interpreter {
     crate::batch::initialize_initial_frame_faces(&mut interpreter).expect("initialize frame faces");
     crate::batch::safe_run_hooks(
         &mut interpreter,
-        &crate::lisp::types::symbols::SymbolKey::new("after-pdump-load-hook").symbol(),
+        &crate::lisp::symbol_key!("after-pdump-load-hook").symbol(),
     )
     .expect("run the initialized session's hook");
     crate::lisp::primitives::set_initial_minibuffer_mode(&mut interpreter)

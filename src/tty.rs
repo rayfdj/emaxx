@@ -818,7 +818,7 @@ fn run_owned(
         batch::set_command_line_args(interpreter, command_line_args);
         batch::safe_run_hooks(
             interpreter,
-            &crate::lisp::types::symbols::SymbolKey::new("after-pdump-load-hook").symbol(),
+            &crate::lisp::symbol_key!("after-pdump-load-hook").symbol(),
         )
         .and_then(|()| crate::lisp::primitives::set_initial_minibuffer_mode(interpreter))
         .and_then(|()| crate::lisp::primitives::recursive_edit_1(interpreter, &mut env))
@@ -6550,7 +6550,7 @@ fn run_window_scroll_functions(
     with_window_point(interpreter, info, |interpreter| {
         let _ = batch::safe_run_hooks_with_args(
             interpreter,
-            &crate::lisp::types::symbols::SymbolKey::new("window-scroll-functions").symbol(),
+            &crate::lisp::symbol_key!("window-scroll-functions").symbol(),
             &[window, Value::Integer(start as i64)],
         );
     });

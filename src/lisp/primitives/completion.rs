@@ -1604,14 +1604,9 @@ pub(crate) fn activate_minibuffer_with_history(
     // clear-message-function.
     let setup = (|| -> Result<(), LispError> {
         let help_form = interp
-            .symbol_value_key(crate::lisp::types::symbols::SlotKey::new(
-                "minibuffer-help-form",
-            ))
+            .symbol_value_key(crate::lisp::cached_symbol!("minibuffer-help-form"))
             .unwrap_or(Value::Nil);
-        interp.set_symbol_value_key(
-            crate::lisp::types::symbols::SlotKey::new("help-form"),
-            help_form,
-        );
+        interp.set_symbol_value_key(crate::lisp::cached_symbol!("help-form"), help_form);
         // Vminibuffer_history_position and Vminibuffer_history_variable:
         // HIST's car and cdr (a bare symbol HIST the variable), nil being
         // `minibuffer-history' and 0.

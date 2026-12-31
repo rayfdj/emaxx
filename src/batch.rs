@@ -818,7 +818,7 @@ fn initialize_interpreter(
     if noninteractive {
         match safe_run_hooks(
             &mut interpreter,
-            &crate::lisp::types::symbols::SymbolKey::new("after-pdump-load-hook").symbol(),
+            &crate::lisp::symbol_key!("after-pdump-load-hook").symbol(),
         )
         .map_err(LispError::into_kind)
         {
