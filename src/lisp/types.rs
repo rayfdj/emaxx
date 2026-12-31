@@ -2680,10 +2680,11 @@ impl Value {
     }
 
     /// BUFFERP, then XBUFFER: PSEUDOVECTOR_TYPEP of PVEC_BUFFER, by the
-    /// tag and the header alone.
+    /// tag and the header alone (`untag_vectorlike': WINDOW_LEAF_P's
+    /// test of a window's contents is its one reader).
     #[inline(always)]
     pub(crate) fn buffer_ref(self) -> Option<BufferRef> {
-        let header = self.vectorlike_header()?;
+        let header = self.untag_vectorlike()?;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
             crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Buffer)
@@ -2915,6 +2916,20 @@ impl Value {
     pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
         (self.0 & TAG_MASK == TAG_VECTORLIKE)
             .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
+    }
+
+    /// `vectorlike_header' as lisp.h writes it: TAGGEDP (x,
+    /// Lisp_Vectorlike), the tag subtracted and the low bits tested for
+    /// zero, the difference XUNTAG's address, as `cons_ref' has a cons's.
+    /// LLVM's code of it is GNU's `lea; test; jne', where the compare's
+    /// is `mov; and; cmp; jne'.  The readers that take it are named
+    /// below; with every reader of `vectorlike_header' on it,
+    /// re_match_2_internal, run_verified and arith_driver were dearer
+    /// on their probes (round 480).
+    #[inline(always)]
+    pub(crate) fn untag_vectorlike(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
+        let header = self.0.wrapping_sub(TAG_VECTORLIKE);
+        (header & TAG_MASK == 0).then_some(header as *mut crate::lisp::alloc::VectorHeader)
     }
 
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag
