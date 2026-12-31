@@ -5102,11 +5102,11 @@ fn invoke_plain_builtin_funcall(
         return None;
     }
     let interpreter = active.interpreter.get();
+    // SAFETY: as `invoke_plain_native_funcall's: a reference for each
+    // statement, none across the subr's call.
     if !unsafe { &*interpreter }.plain_bcall_entry() || !active_collection_cannot_be_due() {
         return None;
     }
-    // SAFETY: as `invoke_plain_native_funcall's: a reference for each
-    // statement, none across the subr's call.
     let depth = unsafe { (*interpreter).enter_plain_native_funcall(function, arguments.slice()) };
     let descriptor = subr.descriptor();
     let count = arguments.len();
