@@ -23962,11 +23962,11 @@ fn the_names_the_key_list_alone_interned_stay_interned() {
     // Round 481 counted 32 names in the editor's list of symbol keys
     // (types/symbols.rs) that no code reads through a key: the list
     // interned each at every start and nothing else named it there.
-    // GNU's `-Q' obarray holds all 32 (15 are DEFSYMs, 5 DEFUNs, the
-    // rest C variables and names of the dumped Lisp), so `intern-soft'
-    // finds each: a name that only the list interned would be lost with
-    // its entry.  The names are strings here, so the reader of this
-    // program interns none of them.
+    // GNU's `-Q' obarray holds all 32 (15 are DEFSYMs, 3 more DEFUNs'
+    // names, 6 C variables' and 8 names only the dumped Lisp has), so
+    // `intern-soft' finds each: a name that only the list interned
+    // would be lost with its entry.  The names are strings here, so the
+    // reader of this program interns none of them.
     const NAMES: [&str; 32] = [
         "add-to-history",
         "background-mode",
