@@ -1049,6 +1049,12 @@ const UNREGISTERED: usize = usize::MAX;
 /// let _ = emaxx::lisp::RootedVec::from_vec(vec![1]);
 /// ```
 ///
+/// `from_iterator':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::from_iterator([1]);
+/// ```
+///
 /// `Default':
 ///
 /// ```compile_fail,E0277

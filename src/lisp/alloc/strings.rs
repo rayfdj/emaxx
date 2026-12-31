@@ -119,8 +119,10 @@ const DATA_WORD: usize = SharedStringState::DATA_OFFSET / std::mem::size_of::<us
 ///
 /// Code outside the crate makes none: a string made there with no
 /// runtime and kept across a public entry's collection would be no root
-/// of it, and would be swept under its holder.  One example a
-/// constructor, none of which compiles.  `new':
+/// of it, and would be swept under its holder.  An example for `new'
+/// and one for each conversion that would make one, none of which
+/// compiles; the other functions that make one are the crate's own or
+/// private.  `new':
 ///
 /// ```compile_fail,E0624
 /// let _ = emaxx::lisp::StringObjectRef::new(String::new());
