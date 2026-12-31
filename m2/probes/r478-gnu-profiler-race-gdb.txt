@@ -1,0 +1,24 @@
+Breakpoint 1 at 0x4dd10: file alloc.c, line 4383.
+
+Program received signal SIGSEGV, Segmentation fault.
+0x0000555555750a04 in backtrace_top () at eval.c:178
+178	  while (backtrace_p (pdl) && pdl->kind != SPECPDL_BACKTRACE)
+#0  0x0000555555750a04 in backtrace_top () at eval.c:178
+#1  backtrace_top_function () at eval.c:4294
+#2  0x00005555557d4708 in add_sample (count=37, plog=0x555555ed0ba0 <cpu>) at profiler.c:328
+#3  handle_profiler_signal (signal=signal@entry=27) at profiler.c:380
+#4  0x00005555556d8f9c in deliver_process_signal (sig=27, handler=0x5555557d46f0 <handle_profiler_signal>) at sysdep.c:1758
+#5  0x00007ffff3c45330 in <signal handler called> () at /lib/x86_64-linux-gnu/libc.so.6
+#6  __GI___mremap (addr=addr@entry=0x7fffeec8a000, old_len=old_len@entry=212992, new_len=new_len@entry=315392, flags=flags@entry=1) at ../sysdeps/unix/sysv/linux/mremap.c:37
+#7  0x00007ffff3cae4e3 in mremap_chunk (new_size=315392, p=0x7fffeec8a000) at ./malloc/malloc.c:3077
+#8  __GI___libc_realloc (oldmem=0x7fffeec8a010, bytes=bytes@entry=314912) at ./malloc/malloc.c:3480
+#9  0x00005555557206b6 in lrealloc (size=314912, p=<optimized out>) at alloc.c:1417
+#10 xrealloc (block=<optimized out>, size=314912) at alloc.c:811
+#11 0x00005555557207cb in xpalloc (pa=<optimized out>, nitems=nitems@entry=0x7fffffffa2e0, nitems_incr_min=nitems_incr_min@entry=1, nitems_max=nitems_max@entry=9223372036854774808, item_size=item_size
+#12 0x0000555555749490 in grow_specpdl_allocation () at eval.c:2476
+#13 0x0000555555799030 in grow_specpdl () at /home/user/emacs/src/lisp.h:3801
+#14 record_in_backtrace (nargs=1, args=0x7fffeef3ca50, function=0xfed70) at /home/user/emacs/src/lisp.h:3815
+#15 exec_byte_code (fun=<optimized out>, args_template=<optimized out>, nargs=<optimized out>, args=<optimized out>) at bytecode.c:785
+#16 0x000055555574f2b4 in apply_lambda (fun=<optimized out>, args=<optimized out>, count=count@entry=...) at eval.c:3215
+#17 0x000055555574d73f in eval_sub (form=<optimized out>) at eval.c:2687
+#18 0x000055555574f7b1 in Fprogn (body=<optimized out>) at eval.c:439

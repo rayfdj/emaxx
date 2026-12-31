@@ -1,0 +1,4 @@
+dyn-rec.el: rest 28095.7 -> 28094.7 (-1.0); padding 500.0 -> 485.0 (-15.0); all 28595.7 -> 28579.7 (-16.0)
+  rest diff   padding diff  function
+       +0.0         -15.0  <emaxx::lisp::eval::Interpreter>::funcall_interpreted_lambda
+       -0.6          -0.0  <hashbrown::map::HashMap<alloc::string::String, i64, std::hash::random::RandomState>>::insert

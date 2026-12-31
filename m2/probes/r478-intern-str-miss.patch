@@ -1,0 +1,20 @@
+diff --git a/src/lisp/types.rs b/src/lisp/types.rs
+index 3aa932d0..68448ffb 100644
+--- a/src/lisp/types.rs
++++ b/src/lisp/types.rs
+@@ -371,6 +371,15 @@ impl SymbolName {
+         if let Some(name) = Self::find_interned(text) {
+             return name;
+         }
++        Self::intern_str_miss(text)
++    }
++
++    /// `intern_str' past its lookup, intern_1's miss: intern_driver of a
++    /// new symbol named by a string made of TEXT.  Out of line, as
++    /// `find_interned_in_buckets' is: a caller that holds `intern_str' in
++    /// line passes the text alone.
++    #[inline(never)]
++    fn intern_str_miss(text: &str) -> Self {
+         Self::intern_initial_with(text, || Value::String(SharedText::from_host_str(text)))
+     }
+ 

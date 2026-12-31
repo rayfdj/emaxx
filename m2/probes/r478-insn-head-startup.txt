@@ -1,0 +1,24 @@
+startup: rest 109339901.0 -> 109348376.0 (+8475.0); padding 2138624.0 -> 2135210.0 (-3414.0); all 111478525.0 -> 111483586.0 (+5061.0)
+  rest diff   padding diff  function
+  -708430.0      -12708.0  <emaxx::lisp::alloc::strings::StringObjectRef as core::convert::From<&str>>::from
+  +708430.0      +12708.0  <emaxx::lisp::alloc::strings::StringObjectRef>::from_host_str
+    +5527.0        +179.0  <emaxx::lisp::eval::Interpreter>::standard_hash_entry
+    -1133.0       -2260.0  <emaxx::lisp::types::symbols::SymbolKey>::intern
+    +3192.0          +0.0  sqlite3PagerSetPagesize
+    +2667.0          +0.0  emaxx::lisp::primitives::dispatch::display::window_link_value
+    -2660.0          +0.0  emaxx::lisp::primitives::dispatch::display::split_window_tree::{closure#1}
+    +1159.0       -1130.0  <emaxx::lisp::types::symbols::InternedNames>::with_borrow_mut::<emaxx::lisp::types::SymbolName, <emaxx::lisp::types::SymbolName>::intern_initial_with<<emaxx::lisp::types::SymbolName>::intern_str::{closure#0}>::{closure#0}>::{closure#0}
+    +2260.0          +0.0  <emaxx::lisp::types::SymbolName>::intern_initial_with::<<emaxx::lisp::types::SymbolName>::intern_str::{closure#0}>
+    -2128.0          +0.0  fts3RollbackToMethod
+    +1961.0         +71.0  emaxx::lisp::primitives::hash_insert::hash_table_lookup
+    -1654.0          -8.0  vdbeSorterSort.part.0
+    +1566.0          +0.0  sqlite3BtreeGetAutoVacuum
+     -756.0        -378.0  emaxx::lisp::native_comp::generated_native_subrs::native_subr_0734
+     -798.0          +0.0  removeElementGivenHash
+     -765.0          -2.0  emaxx::lisp::primitives::pdumper::pdumper_load
+     -490.0          +0.0  <hashbrown::map::HashMap<alloc::string::String, i64, std::hash::random::RandomState>>::insert
+     -282.0         -31.0  emaxx::lisp::primitives::system::dispatch_file_name_handler
+     +301.0          +0.0  <emaxx::lisp::eval::Interpreter>::resolve_variable_symbol
+     +216.0          +3.0  <&num_bigint::bigint::BigInt as core::ops::arith::Rem>::rem
+       +0.0        +201.0  <emaxx::lisp::eval::Interpreter>::lookup_function_symbol_chain
+     +200.0          +0.0  <emaxx::allocator::HostAllocator as core::alloc::global::GlobalAlloc>::alloc

@@ -1,0 +1,7 @@
+lex-rec.el: rest 42729.9 -> 42724.4 (-5.6); padding 732.0 -> 761.1 (+29.0); all 43462.0 -> 43485.4 (+23.5)
+  rest diff   padding diff  function
+       +0.0         +30.0  <emaxx::lisp::eval::Interpreter>::funcall_interpreted_lambda
+      -10.0          -0.9  emaxx::lisp::alloc::vectors::live_small_vector_holding
+       +1.7          +0.0  <emaxx::lisp::alloc::dump::DumpPrivate>::marked_last
+       +1.2          -0.0  emaxx::lisp::alloc::mem_find
+       +1.2          -0.0  emaxx::lisp::alloc::conservative_values::<alloc::vec::Vec<usize>>::{closure#2}

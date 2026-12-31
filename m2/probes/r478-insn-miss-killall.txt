@@ -1,0 +1,4 @@
+killall.el: rest 32922.9 -> 32941.2 (+18.3); padding 807.2 -> 825.3 (+18.0); all 33730.2 -> 33766.5 (+36.3)
+  rest diff   padding diff  function
+      +18.0         +18.0  <emaxx::lisp::eval::Interpreter>::resolve_variable_symbol
+       -0.3          -0.0  emaxx::lisp::primitives::pdumper::pdumper_load

@@ -1,0 +1,27 @@
+startup: rest 109347500.0 -> 109348100.0 (+600.0); padding 2138791.0 -> 2132320.0 (-6471.0); all 111486291.0 -> 111480420.0 (-5871.0)
+  rest diff   padding diff  function
+  -708396.0      -12706.0  <emaxx::lisp::alloc::strings::StringObjectRef as core::convert::From<&str>>::from
+  +708396.0      +12706.0  <emaxx::lisp::alloc::strings::StringObjectRef>::from_host_str
+   +67883.0          +0.0  <emaxx::lisp::types::symbols::InternedNames>::with_borrow_mut::<emaxx::lisp::types::SymbolName, <emaxx::lisp::types::SymbolName>::intern_initial_with<<emaxx::lisp::types::SymbolName>::intern_str_miss::{closure#0}>::{closure#0}>::{closure#0}
+   -66724.0       -1130.0  <emaxx::lisp::types::symbols::InternedNames>::with_borrow_mut::<emaxx::lisp::types::SymbolName, <emaxx::lisp::types::SymbolName>::intern_initial_with<<emaxx::lisp::types::SymbolName>::intern_str::{closure#0}>::{closure#0}>::{closure#0}
+   +42940.0          +0.0  <emaxx::lisp::types::SymbolName>::intern_str_miss
+   -40680.0          +0.0  <emaxx::lisp::types::SymbolName>::intern_initial_with::<<emaxx::lisp::types::SymbolName>::intern_str::{closure#0}>
+    -3387.0       -2260.0  <emaxx::lisp::types::symbols::SymbolKey>::intern
+    +4344.0        +138.0  <emaxx::lisp::eval::Interpreter>::standard_hash_entry
+     -652.0       -3230.0  emaxx::lisp::primitives::pdumper::pdumper_load
+    -3332.0         -26.0  <hashbrown::map::HashMap<alloc::string::String, i64, std::hash::random::RandomState>>::insert
+    +2663.0          +0.0  emaxx::lisp::primitives::dispatch::display::select_window_norecord
+    -2660.0          +0.0  emaxx::lisp::primitives::dispatch::display::split_window_tree::{closure#1}
+    +2394.0          +0.0  sqlite3_result_double
+    -2128.0          +0.0  fts3RollbackToMethod
+    +1662.0          +0.0  unsetJoinExpr.constprop.0
+    -1654.0          -8.0  vdbeSorterSort.part.0
+     -756.0        -378.0  emaxx::lisp::native_comp::generated_native_subrs::native_subr_0734
+     -798.0          +0.0  removeElementGivenHash
+     +301.0        +301.0  <emaxx::lisp::eval::Interpreter>::resolve_variable_symbol
+     +504.0          +7.0  <&num_bigint::bigint::BigInt as core::ops::arith::Rem>::rem
+     -280.0         +81.0  emaxx::lisp::primitives::system::dispatch_file_name_handler
+     +343.0         +14.0  <num_bigint::biguint::BigUint as core::ops::arith::Rem<u32>>::rem
+     +300.0          +0.0  <emaxx::allocator::HostAllocator as core::alloc::global::GlobalAlloc>::alloc
+     +285.0          +0.0  (outside the binary)
+     +210.0          +7.0  <alloc::raw_vec::RawVecInner>::finish_grow

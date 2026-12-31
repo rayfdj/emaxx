@@ -1,0 +1,6 @@
+lex-rec.el: rest 42677.1 -> 42669.4 (-7.7); padding 730.7 -> 729.8 (-0.9); all 43407.8 -> 43399.2 (-8.6)
+  rest diff   padding diff  function
+       -9.1          -0.8  emaxx::lisp::alloc::vectors::live_small_vector_holding
+       +1.4          +0.0  <emaxx::lisp::alloc::dump::DumpPrivate>::marked_last
+       -0.4          -0.0  <hashbrown::map::HashMap<alloc::string::String, i64, std::hash::random::RandomState>>::insert
+       +0.3          -0.0  emaxx::lisp::primitives::pdumper::pdumper_load

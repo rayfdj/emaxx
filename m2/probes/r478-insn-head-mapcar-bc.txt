@@ -1,0 +1,8 @@
+mapcar-bc.el: rest 33078.8 -> 33083.3 (+4.5); padding 414.7 -> 414.8 (+0.0); all 33493.5 -> 33498.0 (+4.5)
+  rest diff   padding diff  function
+       +4.4          +0.1  <hashbrown::map::HashMap<alloc::string::String, i64, std::hash::random::RandomState>>::insert
+       -1.3          -0.1  emaxx::lisp::primitives::pdumper::pdumper_load
+       +1.0          +0.1  emaxx::lisp::alloc::mem_find
+       +0.4          +0.0  <&num_bigint::bigint::BigInt as core::ops::arith::Rem>::rem
+       -0.4          +0.0  num_bigint::biguint::division::div_rem_ref
+       -0.3          +0.0  <num_bigint::bigint::BigInt as core::ops::arith::DivAssign<&num_bigint::bigint::BigInt>>::div_assign

@@ -1,0 +1,65 @@
+C5.3's hand-check: the census of the library's public functions
+================================================================
+
+The property (M2, C5.3): every `pub' function reachable from outside the
+crate that can run Lisp or touch the heap takes `&Runtime' (or a type
+that holds it), or is unsafe with its contract stated, or cannot be
+reached without one.  The owner closed the item on hand-checks, not on a
+text-reading gate (rounds 396 and 398).  This is the method of round
+478's two checks (m2/r478-log.md, sections 4 and 8).
+
+1. What is reachable is rustdoc's list, not a reading of the text:
+
+     cd WORKTREE
+     RUSTUP_TOOLCHAIN=1.100.0 RUSTC_BOOTSTRAP=1 cargo rustdoc --locked \
+       --lib -j2 -- -Z unstable-options --output-format json
+     # -> target/doc/emaxx.json (format 61; private items left out;
+     #    the variable only because JSON output is unstable)
+
+2. python3 api.py target/doc/emaxx.json > api.txt
+   One line a function, from the crate root through public modules and
+   re-exports: `fn' (free), `method' (inherent), `trait-method' (of an
+   impl written in the crate), `trait-item'; then every type the index
+   holds that no public path names, and `UNPLACED' for a function it
+   could not place (only std's blanket impls should be there).  Its
+   first line counts each kind.
+
+3. rustdoc does not list the methods of a type whose module is private
+   even when a public signature hands a value of it out.  For each type
+   in a listed signature read its `impl' blocks for fully `pub'
+   functions and its public fields.
+
+4. Class every line:
+   A  takes `&Runtime', or is the handle's own
+   B  unsafe, its contract stated ("# Safety")
+   C1 `compat' and `perf' (reports, selectors, subprocesses; no Lisp)
+   C2 host state only (read the body)
+   C3 derived impls of host data
+   E  items of crate traits no public path names
+   F  methods of a heap type that each need a value of it, when no
+      public function makes or returns one (round 478's second part:
+      `emaxx::lisp::StringObjectRef', `emaxx::lisp::RootedVec')
+   D  breaks the property: a finding.  D must be empty.
+
+5. Compare with the last listing (`diff'): a new line is a new public
+   function and is classed before anything else; a line that left is
+   named with why.  Round 478's listings: scratch/r478/c53/api.txt (307
+   functions, D 46) and scratch/r478b/c53/api.txt (295, D empty).
+
+6. For anything in D, write the path from outside the crate and run it
+   as an integration test that is never committed
+   (scratch/r478/c53/r478_c53_probe.rs).
+
+What guards the two heap types between hand-checks: the compile-fail
+examples in their documentation, one a constructor (the doc stage).
+1.100.0's rustdoc does not check a fence's error code on the stable
+channel; to read why each example fails, flip the fences in a scratch
+state of the tree, run the doc stage, and restore (never commit).
+
+Notes of round 478's review:
+- rustdoc's JSON leaves out an item marked `#[doc(hidden)]' as it leaves
+  out a private one.  Search the crate for the attribute and class what
+  it hides by hand (round 478: the crate has none).
+- The review's own scans of the JSON, for public fields and for every
+  public item whose signature mentions a heap type, are
+  m2/r478-tools/scan_api.py, scan_api2.py and scan_api3.py.
