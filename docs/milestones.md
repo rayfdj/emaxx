@@ -43,7 +43,7 @@ unfinished work pushed as a packaged draft (wip/r367).
 
 This document.
 
-## M2. Structure and performance (30 items; 11 done)
+## M2. Structure and performance (30 items; 12 done)
 
 Exit test: the remaining representation, collector and ownership engineering
 is done, the recorded per-call excesses are removed where GNU does less, and
@@ -100,6 +100,9 @@ interval within 0.97 and 1.03).
   thread runtime assumption
 - C5.3: Finding 5: ownership/serialization enforced at the runtime boundary
   (safe public APIs cannot race the allocator/symbol tables)
+  **Done** (round 478: no public function that runs Lisp or touches the
+  heap is reached from outside the crate without a `Runtime`; the hand-check
+  of the public API, its probe and thirteen examples that must not compile).
 - D2: tramp-tests body gap: pty read timing, 2.3x string consing (round 327)
 - D3: Windows as generic records rather than GNU's struct window pseudovector
   (round 321). In progress (round 369: every access through one handle;
