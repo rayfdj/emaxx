@@ -180,7 +180,7 @@ pub(crate) fn constrain_to_field(
         get_char_property(interp, &Value::Integer(pos), prop, Value::Nil).map(|v| !v.is_nil())
     };
     let inhibit_motion = interp
-        .symbol_value_key(cached_symbol!("inhibit-field-text-motion"))
+        .symbol_value_key(slot_key!("inhibit-field-text-motion"))
         .is_some_and(|value| !value.is_nil());
     let near = !inhibit_motion
         && new_pos != old_pos

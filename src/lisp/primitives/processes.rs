@@ -336,10 +336,10 @@ pub(crate) fn locate_program_for_exec(
         return Ok(remove_slash_colon(&program));
     }
     let exec_path = interp
-        .symbol_value_key(cached_symbol!("exec-path"))
+        .symbol_value_key(slot_key!("exec-path"))
         .unwrap_or(Value::Nil);
     let exec_suffixes = interp
-        .symbol_value_key(cached_symbol!("exec-suffixes"))
+        .symbol_value_key(slot_key!("exec-suffixes"))
         .unwrap_or(Value::Nil);
     let (found, errno) = locate_file_search(
         interp,
@@ -623,7 +623,7 @@ pub(crate) fn complement_process_encoding_system(
     coding: Value,
 ) -> Result<Value, LispError> {
     let default = interp
-        .symbol_value_key(cached_symbol!("default-process-coding-system"))
+        .symbol_value_key(slot_key!("default-process-coding-system"))
         .and_then(|value| value.cons_values())
         .map_or(Value::Nil, |(_, encoding)| encoding);
     let candidates = [coding, default, preferred_coding_system(interp)];
@@ -743,7 +743,7 @@ fn encode_process_input_with(
         *encoder = EncoderSpec::default();
         encoder.coding = Some(Value::Symbol(raw_text));
     }
-    interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), last_used);
+    interp.set_symbol_value_key(slot_key!("last-coding-system-used"), last_used);
     send_process_bytes(interp, text, encoder, env)
 }
 
@@ -920,7 +920,7 @@ pub(crate) fn create_temp_file(
     env: &mut Env,
 ) -> Result<(fs::File, Value, CallProcessTempFile), LispError> {
     let tmpdir = interp
-        .symbol_value_key(cached_symbol!("temporary-file-directory"))
+        .symbol_value_key(slot_key!("temporary-file-directory"))
         .filter(Value::is_string);
     let tmpdir = match tmpdir {
         Some(directory) => directory,
@@ -2761,7 +2761,7 @@ pub(crate) fn connection_coding_systems(
 ) -> Result<(Value, Value), LispError> {
     let buffer_unibyte = match buffer.kind() {
         Kind::Nil => interp
-            .default_value_key(cached_symbol!("enable-multibyte-characters"))
+            .default_value_key(slot_key!("enable-multibyte-characters"))
             .is_some_and(|value| value.is_nil()),
         _ => interp
             .resolve_buffer_id(&buffer)
@@ -2774,7 +2774,7 @@ pub(crate) fn connection_coding_systems(
     // the find-operation-coding-system call before it.
     let default = |interp: &Interpreter| {
         interp
-            .symbol_value_key(cached_symbol!("default-process-coding-system"))
+            .symbol_value_key(slot_key!("default-process-coding-system"))
             .and_then(|value| value.cons_values())
     };
     let mut coding_systems = None;
@@ -2809,7 +2809,7 @@ pub(crate) fn connection_coding_systems(
             .cons_values()
             .map_or(coding, |(decoding, _)| decoding)
     } else if let Some(value) = interp
-        .symbol_value_key(cached_symbol!("coding-system-for-read"))
+        .symbol_value_key(slot_key!("coding-system-for-read"))
         .filter(|value| !value.is_nil())
     {
         value
@@ -2863,7 +2863,7 @@ pub(crate) fn make_process_coding_systems(
     // the find-operation-coding-system call before it.
     let default = |interp: &Interpreter| {
         interp
-            .symbol_value_key(cached_symbol!("default-process-coding-system"))
+            .symbol_value_key(slot_key!("default-process-coding-system"))
             .and_then(|value| value.cons_values())
     };
     let mut coding_systems = None;
@@ -2889,7 +2889,7 @@ pub(crate) fn make_process_coding_systems(
     };
     let mut decoding = if coding.is_nil() {
         interp
-            .symbol_value_key(cached_symbol!("coding-system-for-read"))
+            .symbol_value_key(slot_key!("coding-system-for-read"))
             .unwrap_or(Value::Nil)
     } else {
         coding
@@ -3046,7 +3046,7 @@ fn call_catching_process_errors(
     body: impl FnOnce(&mut Interpreter, &mut Env) -> Result<(), LispError>,
 ) -> Result<(), LispError> {
     if interp
-        .symbol_value_key(cached_symbol!("debug-on-error"))
+        .symbol_value_key(slot_key!("debug-on-error"))
         .is_some_and(|value| value.is_truthy())
     {
         return body(interp, env);
@@ -3072,7 +3072,7 @@ fn call_catching_process_errors(
     crate::lisp::primitives::interactive::cmd_error_internal(interp, env, data, context)?;
     interp.set_c_variable("inhibit-quit", Value::T);
     let pause = interp
-        .symbol_value_key(cached_symbol!("process-error-pause-time"))
+        .symbol_value_key(slot_key!("process-error-pause-time"))
         .and_then(|value| value.integer_value())
         .unwrap_or(0);
     if pause > 0 {
@@ -3103,7 +3103,7 @@ pub(crate) fn deliver_process_output_decoded(
         .is_none_or(|filter| filter.is_key(cached_symbol!("internal-default-process-filter")));
     let fast = default_filter
         && interp
-            .symbol_value_key(cached_symbol!("fast-read-process-output"))
+            .symbol_value_key(slot_key!("fast-read-process-output"))
             .is_some_and(|value| value.is_truthy());
     run_asynch_code(interp, env, |interp, env| {
         if fast {
@@ -3354,7 +3354,7 @@ fn add_env(block: &mut Vec<Vec<u8>>, string: Vec<u8>) {
 /// The lone names are dropped last.
 pub(crate) fn make_environment_block(interp: &Interpreter, current_dir: &[u8]) -> Vec<Vec<u8>> {
     let process_environment = interp
-        .symbol_value_key(cached_symbol!("process-environment"))
+        .symbol_value_key(slot_key!("process-environment"))
         .unwrap_or(Value::Nil);
     let mut strings = Vec::new();
     let mut cursor = process_environment;
@@ -3390,7 +3390,7 @@ pub(crate) fn make_environment_block(interp: &Interpreter, current_dir: &[u8]) -
             .and_then(|display| string_object_bytes(&display));
         if display.is_none() {
             let initial = interp
-                .symbol_value_key(cached_symbol!("initial-environment"))
+                .symbol_value_key(slot_key!("initial-environment"))
                 .unwrap_or(Value::Nil);
             if initial.is_cons() {
                 display = getenv_internal_1(b"DISPLAY", initial).flatten();
@@ -3447,7 +3447,7 @@ pub(crate) fn getenv_internal(
     frame: &Value,
 ) -> Result<Option<Vec<u8>>, LispError> {
     let process_environment = interp
-        .symbol_value_key(cached_symbol!("process-environment"))
+        .symbol_value_key(slot_key!("process-environment"))
         .unwrap_or(Value::Nil);
     if let Some(value) = getenv_internal_1(variable, process_environment) {
         return Ok(value);
@@ -3458,7 +3458,7 @@ pub(crate) fn getenv_internal(
             return Ok(Some(display));
         }
         let initial = interp
-            .symbol_value_key(cached_symbol!("initial-environment"))
+            .symbol_value_key(slot_key!("initial-environment"))
             .unwrap_or(Value::Nil);
         if let Some(value) = getenv_internal_1(variable, initial) {
             return Ok(value);
@@ -3501,7 +3501,7 @@ pub(crate) fn append_process_bytes_to_buffer(
     // `default-process-coding-system' (nil decodes as undecided); a
     // unibyte buffer reads raw text with its eol type.
     let mut coding = match interp
-        .symbol_value_key(cached_symbol!("coding-system-for-read"))
+        .symbol_value_key(slot_key!("coding-system-for-read"))
         .filter(|value| !value.is_nil())
     {
         Some(value) => checked_coding_given(interp, &value)?,
@@ -3515,7 +3515,7 @@ pub(crate) fn append_process_bytes_to_buffer(
         coding = match operation_coding.cons_values() {
             Some((decoding, _)) => checked_coding_given(interp, &decoding)?,
             None => match interp
-                .symbol_value_key(cached_symbol!("default-process-coding-system"))
+                .symbol_value_key(slot_key!("default-process-coding-system"))
                 .and_then(|value| value.cons_values())
             {
                 Some((decoding, _)) => checked_coding_given(interp, &decoding)?,
@@ -3532,7 +3532,7 @@ pub(crate) fn append_process_bytes_to_buffer(
     let result = insert_process_output(interp, bytes, &coding, multibyte, env);
     let result = result.map(|coding_used| {
         interp.set_symbol_value_key(
-            cached_symbol!("last-coding-system-used"),
+            slot_key!("last-coding-system-used"),
             Value::Symbol(coding_used),
         );
     });
@@ -3561,7 +3561,7 @@ fn insert_process_output(
         .coding_system_canonical_name(coding)
         .unwrap_or(*coding);
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     // CODING_MAY_REQUIRE_DECODING: every coding but a raw-text one with a
     // unix eol and no post-read conversion requires decoding or detection.
@@ -3752,7 +3752,7 @@ fn decode_process_output(
     } = decoded?;
     let text = decoded_string_value(interp, decoded, !for_unibyte, env)?;
     let settled_value = Value::Symbol(settled);
-    interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), settled_value);
+    interp.set_symbol_value_key(slot_key!("last-coding-system-used"), settled_value);
     if decoding != settled_value {
         let encoding = if encoding.is_nil() && interp.process_is_live(process_id) {
             super::file_io::inherit_write_coding_eol(interp, settled_value, Value::Nil)?
@@ -4752,7 +4752,7 @@ pub(crate) fn make_network_process(
         let inherit = get(interp, cached_symbol!(":coding")).is_nil()
             && !buffer.is_nil()
             && interp
-                .symbol_value_key(cached_symbol!("inherit-process-coding-system"))
+                .symbol_value_key(slot_key!("inherit-process-coding-system"))
                 .is_some_and(|value| value.is_truthy());
         interp.set_process_inherit_coding_system_flag(process_id, inherit)?;
         let is_server = !server.is_nil();
@@ -5670,7 +5670,7 @@ pub(crate) fn make_serial_process(
     let process_id = interp.resolve_process_id(&process)?;
     let inherit = coding.is_nil()
         && interp
-            .symbol_value_key(cached_symbol!("inherit-process-coding-system"))
+            .symbol_value_key(slot_key!("inherit-process-coding-system"))
             .is_some_and(|value| value.is_truthy());
     interp.set_process_inherit_coding_system_flag(process_id, inherit)?;
     Ok(process)
@@ -6346,7 +6346,7 @@ fn wait_reading_process_output_1(
         ready.sort_unstable();
         ready.dedup();
         let prioritize = interp
-            .symbol_value_key(cached_symbol!("process-prioritize-lower-fds"))
+            .symbol_value_key(slot_key!("process-prioritize-lower-fds"))
             .is_some_and(|value| value.is_truthy());
         let channel_start = if prioritize {
             0

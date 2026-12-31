@@ -33,7 +33,7 @@ pub(crate) fn memory_full(interp: &mut Interpreter, nbytes: usize) -> LispError 
     }
     LispError::SignalValue(
         interp
-            .symbol_value_key(cached_symbol!("memory-signal-data"))
+            .symbol_value_key(slot_key!("memory-signal-data"))
             .unwrap_or(Value::Nil),
     )
 }
@@ -52,7 +52,7 @@ pub(crate) fn string_storage_error_shared(
         StringError::Condition(error) => error,
         StringError::AllocationFailed(_) => LispError::SignalValue(
             interp
-                .symbol_value_key(cached_symbol!("memory-signal-data"))
+                .symbol_value_key(slot_key!("memory-signal-data"))
                 .unwrap_or(Value::Nil),
         ),
     }
@@ -1309,7 +1309,7 @@ impl crate::intervals::LookupContext for TextPropertyVariables<'_> {
         let interp = self.interp;
         *self.aliases.get_or_insert_with(|| {
             interp
-                .symbol_value_key(cached_symbol!("char-property-alias-alist"))
+                .symbol_value_key(slot_key!("char-property-alias-alist"))
                 .unwrap_or(Value::Nil)
         })
     }
@@ -1318,7 +1318,7 @@ impl crate::intervals::LookupContext for TextPropertyVariables<'_> {
         let interp = self.interp;
         *self.defaults.get_or_insert_with(|| {
             interp
-                .symbol_value_key(cached_symbol!("default-text-properties"))
+                .symbol_value_key(slot_key!("default-text-properties"))
                 .unwrap_or(Value::Nil)
         })
     }
@@ -1463,7 +1463,7 @@ pub(crate) fn overlay_property_with_category(
         return Ok(Some(fallback));
     }
     let aliases = interp
-        .symbol_value_key(cached_symbol!("char-property-alias-alist"))
+        .symbol_value_key(slot_key!("char-property-alias-alist"))
         .unwrap_or(Value::Nil);
     alias_property(plist, prop, aliases)
 }

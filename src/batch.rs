@@ -1,4 +1,4 @@
-use crate::lisp::cached_symbol;
+use crate::lisp::{cached_symbol, slot_key};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -325,7 +325,7 @@ fn report_batch_action_error(
 /// emacs.c's `command-line-args': the arguments as unibyte strings.
 pub(crate) fn set_command_line_args(interpreter: &mut Interpreter, command_line_args: &[String]) {
     interpreter.set_global_binding_key(
-        cached_symbol!("command-line-args"),
+        slot_key!("command-line-args"),
         Value::list(
             command_line_args.iter().map(|argument| {
                 lisp::primitives::bytes_to_shared_unibyte_value(argument.as_bytes())
@@ -688,7 +688,7 @@ fn initialize_interpreter(
     // `lexical-binding' is t while the default remains nil.  File cookies
     // override and restore this state around loads.
     interpreter.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
-    interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+    interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
     // Loading the dumped Lisp owners below corresponds to GNU's pre-dump
     // phase, where delayed Custom initializers accumulate until startup;
     // an image carries the accumulated list.
@@ -701,7 +701,7 @@ fn initialize_interpreter(
     // having EMACS_FONT_LOG in the environment enables logging, even when its
     // value is the empty string.
     interpreter.set_symbol_value_key(
-        cached_symbol!("font-log"),
+        slot_key!("font-log"),
         if env::var_os("EMACS_FONT_LOG").is_some() {
             Value::Nil
         } else {
@@ -715,10 +715,10 @@ fn initialize_interpreter(
     // buffer — a dumped GNU binary starts with an empty one (loaddefs.el's
     // own `(load "theme-loaddefs.el" t)' was leaking a Loading line there).
     let saved_message_log_max = interpreter
-        .symbol_value_key(cached_symbol!("message-log-max"))
+        .symbol_value_key(slot_key!("message-log-max"))
         .unwrap_or(Value::Nil);
-    interpreter.set_symbol_value_key(cached_symbol!("message-log-max"), Value::Nil);
-    interpreter.set_symbol_value_key(cached_symbol!("inhibit-message"), Value::T);
+    interpreter.set_symbol_value_key(slot_key!("message-log-max"), Value::Nil);
+    interpreter.set_symbol_value_key(slot_key!("inhibit-message"), Value::T);
     let reconstruction = (|interpreter: &mut Interpreter| -> Result<(), String> {
         // An initialized process has the dumped state already.
         if initialized {
@@ -741,13 +741,13 @@ fn initialize_interpreter(
         // language environment) sets it again.
         interpreter.forget_charset_non_preferred_head();
         // pdumper.c writes Vpurify_flag as nil into the saved image.
-        interpreter.set_global_binding_key(cached_symbol!("purify-flag"), Value::Nil);
+        interpreter.set_global_binding_key(slot_key!("purify-flag"), Value::Nil);
         Ok(())
     })(&mut interpreter);
     // Restore before propagating: a failed reconstruction must not leave the
     // session muted, or its own diagnostics would be swallowed too.
-    interpreter.set_symbol_value_key(cached_symbol!("inhibit-message"), Value::Nil);
-    interpreter.set_symbol_value_key(cached_symbol!("message-log-max"), saved_message_log_max);
+    interpreter.set_symbol_value_key(slot_key!("inhibit-message"), Value::Nil);
+    interpreter.set_symbol_value_key(slot_key!("message-log-max"), saved_message_log_max);
     reconstruction?;
     // loadup.el's end: `(dump-emacs-portable "emacs.pdmp")' from the state
     // just built, for the processes and tests that follow.
@@ -759,7 +759,7 @@ fn initialize_interpreter(
     // The reconstructed image above is the temacs/loadup phase. Apply the
     // new process's C values before live-session initialization and Lisp.
     interpreter.set_symbol_value_key(
-        cached_symbol!("noninteractive"),
+        slot_key!("noninteractive"),
         if noninteractive { Value::T } else { Value::Nil },
     );
     // emacs.c: `noninteractive && initialized ? 1.0 : 0.1', so the dumping
@@ -773,7 +773,7 @@ fn initialize_interpreter(
     // host's name, or nil after `--no-build-details'; the image carries
     // the dumping host's.
     interpreter.set_global_binding_key(
-        cached_symbol!("system-name"),
+        slot_key!("system-name"),
         lisp::primitives::system_name_lisp_value(),
     );
     // The arguments left for the top level.  startup.el defines
@@ -781,7 +781,7 @@ fn initialize_interpreter(
     // (`--temacs') loads it only after this, and GNU's C never sets it.
     if !temacs {
         interpreter.set_symbol_value_key(
-            cached_symbol!("command-line-args-left"),
+            slot_key!("command-line-args-left"),
             Value::list(
                 options
                     .args_left
@@ -796,7 +796,7 @@ fn initialize_interpreter(
     // runs, and the raw initializer stays for it; a fresh batch session
     // clears it here.
     if noninteractive && !temacs {
-        interpreter.set_symbol_value_key(cached_symbol!("undo-outer-limit"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("undo-outer-limit"), Value::Nil);
     }
     let dump_path = Value::list(installation_load_path.iter().map(|path| {
         lisp::primitives::bytes_to_shared_unibyte_value(path.as_os_str().as_encoded_bytes())
@@ -877,7 +877,7 @@ fn configure_native_load_path_for_dump_reconstruction(
     // invocation-directory when a non-dumped Emacs is about to load Lisp.
     // For Emaxx this is the writable build-tree cache under target/.
     let load_path = interpreter
-        .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+        .symbol_value_key(slot_key!("native-comp-eln-load-path"))
         .ok_or_else(|| "native-comp-eln-load-path is unbound during startup".to_string())?;
     let (initial_directory, _) = load_path
         .cons_values()
@@ -886,7 +886,7 @@ fn configure_native_load_path_for_dump_reconstruction(
         .ok_or_else(|| "native-comp-eln-load-path initial entry is not a string".to_string())?
         .text;
     let invocation_directory = interpreter
-        .symbol_value_key(cached_symbol!("invocation-directory"))
+        .symbol_value_key(slot_key!("invocation-directory"))
         .and_then(|value| lisp::primitives::string_like(&value).map(|string| string.text))
         .ok_or_else(|| "invocation-directory is not a string during startup".to_string())?;
     let native_directory =
@@ -899,13 +899,13 @@ fn configure_native_load_path_for_dump_reconstruction(
     // the same native standard-library functions as the dumped GNU binary,
     // while newly compiled files continue to land in Emaxx's build tree.
     let source_directory = interpreter
-        .symbol_value_key(cached_symbol!("source-directory"))
+        .symbol_value_key(slot_key!("source-directory"))
         .and_then(|value| lisp::primitives::string_like(&value).map(|string| string.text))
         .ok_or_else(|| "source-directory is not a string during startup".to_string())?;
     let system_native_directory =
         lisp::primitives::expand_file_name("native-lisp/", Some(&source_directory));
     interpreter.set_global_binding_key(
-        cached_symbol!("native-comp-eln-load-path"),
+        slot_key!("native-comp-eln-load-path"),
         Value::list([
             Value::String(SharedText::new(native_directory)),
             Value::String(SharedText::new(system_native_directory)),
@@ -1083,14 +1083,13 @@ impl FixtureImage {
         // tree, whose `native-lisp/' holds the preloaded units, for the
         // directory the installed `native-lisp/' would be under.
         let invocation_directory = interpreter
-            .symbol_value_key(cached_symbol!("invocation-directory"))
+            .symbol_value_key(slot_key!("invocation-directory"))
             .unwrap_or(Value::Nil);
         let source_directory = interpreter
-            .symbol_value_key(cached_symbol!("source-directory"))
+            .symbol_value_key(slot_key!("source-directory"))
             .unwrap_or(Value::Nil);
-        interpreter
-            .set_global_binding_key(cached_symbol!("load--bin-dest-dir"), invocation_directory);
-        interpreter.set_global_binding_key(cached_symbol!("load--eln-dest-dir"), source_directory);
+        interpreter.set_global_binding_key(slot_key!("load--bin-dest-dir"), invocation_directory);
+        interpreter.set_global_binding_key(slot_key!("load--eln-dest-dir"), source_directory);
         lisp::primitives::call(
             interpreter,
             "dump-emacs-portable",
@@ -1142,7 +1141,7 @@ fn installation_lisp_load_path() -> Result<Vec<PathBuf>, String> {
 
 fn has_configured_lisp_tree(interpreter: &Interpreter) -> bool {
     interpreter
-        .symbol_value_key(cached_symbol!("load-path"))
+        .symbol_value_key(slot_key!("load-path"))
         .and_then(|value| value.to_vec().ok())
         .is_some_and(|paths| !paths.is_empty())
 }
@@ -1212,7 +1211,7 @@ fn preload_batch_compat_libraries(interpreter: &mut Interpreter) -> Result<(), S
     }
     // pdumper restores the live process outside the dump-time dynamic
     // binding.  The running image exposes nil, as does GNU after startup.
-    interpreter.set_global_binding_key(cached_symbol!("dump-mode"), Value::Nil);
+    interpreter.set_global_binding_key(slot_key!("dump-mode"), Value::Nil);
     Ok(())
 }
 fn format_backtrace_summary(interpreter: &Interpreter) -> String {
@@ -1821,7 +1820,7 @@ mod tests {
         interpreter.set_load_path(vec![root.clone()]);
         for suffix in [".elc", ".el"] {
             interpreter.set_symbol_value_key(
-                cached_symbol!("load-suffixes"),
+                slot_key!("load-suffixes"),
                 Value::list([Value::string(suffix)]),
             );
             let expected = root.join(format!("seq{suffix}"));
@@ -1895,7 +1894,7 @@ mod tests {
         let options = BatchRunOptions::default();
         let interpreter = initialize_batch_interpreter(&options).expect("init batch interpreter");
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("command-line-args-left")),
+            interpreter.symbol_value_key(slot_key!("command-line-args-left")),
             Some(Value::Nil)
         );
     }
@@ -1904,14 +1903,14 @@ mod tests {
     fn dump_reconstruction_has_cache_then_gnu_system_native_paths() {
         let mut interpreter = Interpreter::new();
         let invocation_directory = interpreter
-            .symbol_value_key(cached_symbol!("invocation-directory"))
+            .symbol_value_key(slot_key!("invocation-directory"))
             .and_then(|value| lisp::primitives::string_like(&value))
             .expect("invocation-directory string")
             .text;
         let expected_cache =
             lisp::primitives::expand_file_name("../native-lisp/", Some(&invocation_directory));
         let source_directory = interpreter
-            .symbol_value_key(cached_symbol!("source-directory"))
+            .symbol_value_key(slot_key!("source-directory"))
             .and_then(|value| lisp::primitives::string_like(&value))
             .expect("source-directory string")
             .text;
@@ -1920,7 +1919,7 @@ mod tests {
         configure_native_load_path_for_dump_reconstruction(&mut interpreter)
             .expect("configure native paths for GNU dump reconstruction");
         let load_path = interpreter
-            .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+            .symbol_value_key(slot_key!("native-comp-eln-load-path"))
             .expect("native-comp-eln-load-path is C-initialized")
             .to_vec()
             .expect("native-comp-eln-load-path is a proper list");
@@ -2021,7 +2020,7 @@ mod tests {
         );
 
         let history = interpreter
-            .symbol_value_key(cached_symbol!("load-history"))
+            .symbol_value_key(slot_key!("load-history"))
             .expect("load history")
             .to_vec()
             .expect("load history list");
@@ -2248,7 +2247,7 @@ mod tests {
                 .symbol_value_cell("load-path")
                 .expect("initial load-path");
             let function = interpreter
-                .lookup_function_key(cached_symbol!("normal-top-level-add-to-load-path"), &env)
+                .lookup_function_key(slot_key!("normal-top-level-add-to-load-path"), &env)
                 .expect("startup.el owns subdirectory expansion");
             interpreter
                 .call_function_value(
@@ -4221,7 +4220,7 @@ FORM"##
             let interpreter =
                 initialize_batch_interpreter_as_started(&options).expect("init batch interpreter");
             assert_eq!(
-                interpreter.symbol_value_key(cached_symbol!("native-comp-enable-subr-trampolines")),
+                interpreter.symbol_value_key(slot_key!("native-comp-enable-subr-trampolines")),
                 Some(Value::T),
                 "unchanged loadup.el enables trampolines before calling the C dumper"
             );
@@ -4538,7 +4537,7 @@ FORM"##
             let mut interpreter =
                 initialize_batch_interpreter(&options).expect("init batch interpreter");
             interpreter.set_symbol_value_key(
-                cached_symbol!("data-directory"),
+                slot_key!("data-directory"),
                 Value::String(SharedText::new(lisp::primitives::path_to_directory_string(
                     &emacs_repo.join("etc"),
                 ))),

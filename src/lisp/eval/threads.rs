@@ -1912,7 +1912,7 @@ impl Interpreter {
     /// p->update_tick = p->tick again, for the changes those made.
     pub(crate) fn status_notify_message(&mut self, process: ProcessRef) -> Option<String> {
         let remove = self
-            .symbol_value_key(cached_symbol!("delete-exited-processes"))
+            .symbol_value_key(slot_key!("delete-exited-processes"))
             .is_none_or(|value| value.is_truthy());
         let handle = process;
         let process = process.state_mut(self)?;

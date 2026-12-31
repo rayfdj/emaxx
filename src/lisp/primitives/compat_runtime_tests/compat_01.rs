@@ -1499,7 +1499,7 @@ fn find_operation_coding_system_accepts_file_buffer_cons() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(
-        cached_symbol!("file-coding-system-alist"),
+        slot_key!("file-coding-system-alist"),
         Value::list([Value::cons(
             Value::String(SharedText::from_host_str("\\.txt\\'")),
             Value::Symbol("utf-8-unix".into()),

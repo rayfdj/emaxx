@@ -1,9 +1,9 @@
 //! C-owned library-path initialization. GNU startup.el owns expansion of
 //! subdirs.el and command-line -L arguments; neither belongs in this module.
 
-use crate::lisp::cached_symbol;
 use crate::lisp::eval::Interpreter;
 use crate::lisp::primitives;
+use crate::lisp::slot_key;
 use crate::lisp::types::{LispError, Value};
 
 fn c(interpreter: &mut Interpreter, name: &str, args: &[Value]) -> Result<Value, LispError> {
@@ -61,7 +61,7 @@ pub(crate) fn initialize_exec_path(interpreter: &mut Interpreter) -> Result<(), 
         }
     };
     exec_path = c(interpreter, "nconc", &[exec_path, programs])?;
-    interpreter.set_global_binding_key(cached_symbol!("exec-path"), exec_path);
+    interpreter.set_global_binding_key(slot_key!("exec-path"), exec_path);
     Ok(())
 }
 
@@ -259,6 +259,7 @@ pub(crate) fn initialize_load_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lisp::cached_symbol;
 
     #[test]
     #[cfg(unix)]
@@ -465,9 +466,8 @@ mod tests {
             ))
         };
         let mut interpreter = Interpreter::new();
-        interpreter
-            .set_global_binding_key(cached_symbol!("installation-directory"), directory(&build));
-        interpreter.set_global_binding_key(cached_symbol!("source-directory"), directory(&source));
+        interpreter.set_global_binding_key(slot_key!("installation-directory"), directory(&build));
+        interpreter.set_global_binding_key(slot_key!("source-directory"), directory(&source));
         let dump = Value::list([directory(&source.join("lisp"))]);
         let without_site = default_load_path(&mut interpreter, &dump, false, true);
         let with_site = default_load_path(&mut interpreter, &dump, false, false);

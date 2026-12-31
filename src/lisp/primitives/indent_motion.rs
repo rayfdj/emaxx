@@ -82,7 +82,7 @@ fn window_display_table(interp: &Interpreter, win: MotionWindow) -> Option<CharT
         .and_then(display_table_of)
         .or_else(|| {
             interp
-                .symbol_value_key(cached_symbol!("standard-display-table"))
+                .symbol_value_key(slot_key!("standard-display-table"))
                 .and_then(display_table_of)
         })
 }
@@ -99,7 +99,7 @@ fn display_vector(interp: &Interpreter, dp: Option<CharTableRef>, c: i64) -> Opt
 /// BVAR (current_buffer, selective_display) as compute_motion reads it:
 /// a fixnum's value, -1 for another non-nil value, else 0.
 fn selective_display(interp: &Interpreter) -> i64 {
-    match interp.symbol_value_key(cached_symbol!("selective-display")) {
+    match interp.symbol_value_key(slot_key!("selective-display")) {
         Some(value) => match value.kind() {
             Kind::Integer(n) => n,
             Kind::Nil => 0,
@@ -312,12 +312,12 @@ pub(crate) fn compute_motion(
     let mut vpos = fromvpos;
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(cached_symbol!("tab-width"))
+        .symbol_value_key(slot_key!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8);
     let ctl_arrow = interp
-        .symbol_value_key(cached_symbol!("ctl-arrow"))
+        .symbol_value_key(slot_key!("ctl-arrow"))
         .is_some_and(|value| !value.is_nil());
     let dp = window_display_table(interp, win);
     let selective = selective_display(interp);
@@ -330,10 +330,10 @@ pub(crate) fn compute_motion(
         0
     };
     let truncate_lines = interp
-        .symbol_value_key(cached_symbol!("truncate-lines"))
+        .symbol_value_key(slot_key!("truncate-lines"))
         .is_some_and(|value| !value.is_nil());
     let truncate_partial = interp
-        .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
+        .symbol_value_key(slot_key!("truncate-partial-width-windows"))
         .unwrap_or(Value::Nil);
     let multibyte = interp.current_buffer().multibyte();
     let zv = interp.current_buffer().zv();

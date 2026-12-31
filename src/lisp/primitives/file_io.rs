@@ -342,7 +342,7 @@ pub(crate) fn locale_message_string(
     text: String,
 ) -> Result<Value, LispError> {
     let locale = interp
-        .forwarded_c_value_key(cached_symbol!("locale-coding-system"))
+        .forwarded_c_value_key(slot_key!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     let coding = if locale.is_nil() {
         crate::lisp::types::SymbolName::intern_str("no-conversion")
@@ -1021,10 +1021,10 @@ fn choose_write_coding(
         .unwrap_or(Value::Nil);
     if !coding.is_nil() {
         let selector = interp
-            .symbol_value_key(cached_symbol!("select-safe-coding-system-function"))
+            .symbol_value_key(slot_key!("select-safe-coding-system-function"))
             .unwrap_or(Value::Nil);
         if interp
-            .symbol_value_key(cached_symbol!("coding-system-require-warning"))
+            .symbol_value_key(slot_key!("coding-system-require-warning"))
             .is_some_and(|value| value.is_truthy())
             && call(interp, "fboundp", &[selector], env)?.is_truthy()
         {
@@ -1087,7 +1087,7 @@ fn choose_write_coding(
         force_raw = interp.coding_system_type_is(&name, cached_symbol!("raw-text"));
     }
     let selector = interp
-        .symbol_value_key(cached_symbol!("select-safe-coding-system-function"))
+        .symbol_value_key(slot_key!("select-safe-coding-system-function"))
         .unwrap_or(Value::Nil);
     if !force_raw && call(interp, "fboundp", &[selector], env)?.is_truthy() {
         coding = interp.call_function_value(
@@ -1264,7 +1264,7 @@ fn encode_region_for_write(
     crate::lisp::primitives::coding::set_last_coding_system_used_value(interp, coding, env);
     let selective_display = !args[0].is_string()
         && interp
-            .symbol_value_key(cached_symbol!("selective-display"))
+            .symbol_value_key(slot_key!("selective-display"))
             .is_some_and(|value| crate::lisp::types::eq(value, Value::T));
     let source = if let Some(string) = string_like(&args[0]) {
         string
@@ -1302,7 +1302,7 @@ fn encode_region_for_write(
         env,
     )?;
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     let translation = encode_translation_tables(interp, coding_name, env)?;
     super::coding::encode_text_bytes_for_write(
@@ -1350,7 +1350,7 @@ fn write_region_with_coding(
     // region whose `selective-display' is t.
     let selective_display = !selected_args[0].is_string()
         && interp
-            .symbol_value_key(cached_symbol!("selective-display"))
+            .symbol_value_key(slot_key!("selective-display"))
             .is_some_and(|value| crate::lisp::types::eq(value, Value::T));
     let source = if let Some(string) = string_like(&selected_args[0]) {
         string
@@ -1387,7 +1387,7 @@ fn write_region_with_coding(
         env,
     )?;
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     let translation = encode_translation_tables(interp, coding_name, env)?;
     let bytes = super::coding::encode_text_bytes_for_write(
@@ -1583,7 +1583,7 @@ fn write_region_with_coding(
     }
     if !auto_saving
         && interp
-            .symbol_value_key(cached_symbol!("noninteractive"))
+            .symbol_value_key(slot_key!("noninteractive"))
             .is_none_or(|value| value.is_nil())
     {
         // fileio.c write_region: the expanded VISIT name, else the
@@ -1623,7 +1623,7 @@ pub(crate) fn printchar_to_stream(
     let mut chars = vec![ch];
     if ch <= MAX_CHAR
         && let Some(Kind::CharTable(table)) = interp
-            .symbol_value_key(cached_symbol!("standard-display-table"))
+            .symbol_value_key(slot_key!("standard-display-table"))
             .map(|value| value.kind())
         && table.is_display_table()
         && let Some(entry) = Some(table.disp_char_vector(ch))
@@ -2264,7 +2264,7 @@ fn auto_coding_for_file(
     decided_bytes: &mut Option<Vec<u8>>,
 ) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     let Some(function) = interp
-        .symbol_value_key(cached_symbol!("set-auto-coding-function"))
+        .symbol_value_key(slot_key!("set-auto-coding-function"))
         .filter(|value| !value.is_nil())
     else {
         return Ok(None);
@@ -2518,7 +2518,7 @@ pub(crate) fn decide_file_coding(
     operation_args: &[Value],
 ) -> Result<(crate::lisp::types::SymbolName, Option<Vec<u8>>), LispError> {
     let request = interp
-        .symbol_value_key(cached_symbol!("coding-system-for-read"))
+        .symbol_value_key(slot_key!("coding-system-for-read"))
         .filter(|value| !value.is_nil());
     let mut coding = if literal {
         Some(crate::lisp::types::SymbolName::intern_str("no-conversion"))
@@ -2649,7 +2649,7 @@ pub(crate) fn record_visit_saved(interp: &mut Interpreter) {
 
     interp.set_buffer_local_value_symbol(
         buffer_id,
-        &cached_symbol!("buffer-saved-size").with(Clone::clone),
+        &slot_key!("buffer-saved-size").with(Clone::clone),
         Value::Integer(size as i64),
     );
 }
@@ -2679,7 +2679,7 @@ fn record_visit(
     interp.buffer.borrow_mut().set_file_name(filename);
     record_insert_visit_saved(interp);
     if let Some(truename) = interp
-        .symbol_value_key(cached_symbol!("buffer-file-truename"))
+        .symbol_value_key(slot_key!("buffer-file-truename"))
         .filter(|truename| !truename.is_nil())
     {
         super::call(interp, "unlock-file", &[truename], env)?;
@@ -2734,7 +2734,7 @@ pub(crate) fn insert_file_contents(
     }
     let beg = arg(2).as_ref().map(file_offset).transpose()?;
     let end = arg(3).as_ref().map(file_offset).transpose()?;
-    if let Some(coding) = interp.symbol_value_key(cached_symbol!("coding-system-for-read"))
+    if let Some(coding) = interp.symbol_value_key(slot_key!("coding-system-for-read"))
         && !coding.is_nil()
     {
         load_coding_system(interp, &coding, env)?;
@@ -2773,7 +2773,7 @@ pub(crate) fn insert_file_contents(
             // does not exist yet), with `coding-system-for-read' made the
             // buffer's coding and the coding decided for no text.
             if let Some(coding) = interp
-                .symbol_value_key(cached_symbol!("coding-system-for-read"))
+                .symbol_value_key(slot_key!("coding-system-for-read"))
                 .filter(|coding| !coding.is_nil())
             {
                 interp.set_symbol_value_key(cached_symbol!("buffer-file-coding-system"), coding);
@@ -2965,7 +2965,7 @@ fn insert_file_bytes(
         let modified = interp.buffer.borrow().is_modified();
         !modified
             && interp
-                .symbol_value_key(cached_symbol!("buffer-file-truename"))
+                .symbol_value_key(slot_key!("buffer-file-truename"))
                 .is_some_and(|value| value.is_truthy())
             && interp
                 .symbol_value_key(cached_symbol!("buffer-file-name"))
@@ -2991,7 +2991,7 @@ fn insert_file_bytes(
     let read = source.read(interp, env, operation_args[0], false)?;
     if read.bytes.is_empty() {
         if we_locked_file
-            && let Some(truename) = interp.symbol_value_key(cached_symbol!("buffer-file-truename"))
+            && let Some(truename) = interp.symbol_value_key(slot_key!("buffer-file-truename"))
         {
             super::call(interp, "unlock-file", &[truename], env)?;
         }
@@ -3356,7 +3356,7 @@ pub(crate) fn finish_insert_file_contents(
             &mut inserted,
         )?;
         let hooks = interp
-            .symbol_value_key(cached_symbol!("after-insert-file-functions"))
+            .symbol_value_key(slot_key!("after-insert-file-functions"))
             .unwrap_or(Value::Nil);
         let mut tail = hooks;
         let mut cycle = super::values::ForEachTail::new(tail);
@@ -3444,7 +3444,7 @@ fn auto_saving_into_visited_file(interp: &Interpreter) -> bool {
         let id = interp.current_buffer_id();
         let file = interp.buffer.borrow().file_name_text();
         let auto_save = interp
-            .buffer_local_value_key(id, cached_symbol!("buffer-auto-save-file-name"))
+            .buffer_local_value_key(id, slot_key!("buffer-auto-save-file-name"))
             .and_then(|name| string_like(&name).map(|name| name.text));
         file.is_some() && file == auto_save
     }
@@ -3481,10 +3481,10 @@ fn auto_save_1(interp: &mut Interpreter, env: &mut Env) -> Result<Value, LispErr
     AUTO_SAVE_MODE_BITS.set(bits);
     let id = interp.current_buffer_id();
     let name = interp
-        .buffer_local_value_key(id, cached_symbol!("buffer-auto-save-file-name"))
+        .buffer_local_value_key(id, slot_key!("buffer-auto-save-file-name"))
         .unwrap_or(Value::Nil);
     let visit = if interp
-        .symbol_value_key(cached_symbol!("auto-save-visited-file-name"))
+        .symbol_value_key(slot_key!("auto-save-visited-file-name"))
         .is_some_and(|value| value.is_truthy())
     {
         Value::T
@@ -3560,9 +3560,9 @@ pub(crate) fn do_auto_save(
     let old_message_p = old_message.is_string();
     // Ordinarily don't quit within this function.
     let oquit = interp
-        .symbol_value_key(cached_symbol!("quit-flag"))
+        .symbol_value_key(slot_key!("quit-flag"))
         .unwrap_or(Value::Nil);
-    interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("quit-flag"), Value::Nil);
     crate::lisp::primitives::safe_run_hooks(
         interp,
         &cached_symbol!("auto-save-hook").symbol(),
@@ -3570,7 +3570,7 @@ pub(crate) fn do_auto_save(
     )?;
     let mut stream = None;
     if let Some(list_file) = interp
-        .symbol_value_key(cached_symbol!("auto-save-list-file-name"))
+        .symbol_value_key(slot_key!("auto-save-list-file-name"))
         .filter(Value::is_string)
     {
         let list_file = call(interp, "expand-file-name", &[list_file, Value::Nil], env)?;
@@ -3600,9 +3600,9 @@ pub(crate) fn do_auto_save(
             .and_then(|host| fs::File::create(host).ok());
     }
     let auto_raise = interp
-        .symbol_value_key(cached_symbol!("minibuffer-auto-raise"))
+        .symbol_value_key(slot_key!("minibuffer-auto-raise"))
         .unwrap_or(Value::Nil);
-    interp.set_symbol_value_key(cached_symbol!("minibuffer-auto-raise"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("minibuffer-auto-raise"), Value::Nil);
     AUTO_SAVING.set(true);
     AUTO_SAVE_ERROR_OCCURRED.set(false);
     let result = (|| -> Result<bool, LispError> {
@@ -3618,7 +3618,7 @@ pub(crate) fn do_auto_save(
                     continue;
                 };
                 let auto_save_name = interp
-                    .buffer_local_value_key(id, cached_symbol!("buffer-auto-save-file-name"))
+                    .buffer_local_value_key(id, slot_key!("buffer-auto-save-file-name"))
                     .filter(Value::is_string);
                 // The buffers that auto-save, by visited and auto-save
                 // file names, in the special file that lists them.
@@ -3640,8 +3640,7 @@ pub(crate) fn do_auto_save(
                 let Some(auto_save_name) = auto_save_name else {
                     continue;
                 };
-                let save_length =
-                    interp.buffer_local_value_key(id, cached_symbol!("buffer-saved-size"));
+                let save_length = interp.buffer_local_value_key(id, slot_key!("buffer-saved-size"));
                 let (changed, failure_time) = {
                     let state = buffer.borrow();
                     (state.changed_since_saves(), state.auto_save_failure_time)
@@ -3673,7 +3672,7 @@ pub(crate) fn do_auto_save(
                 interp.set_current_buffer_id(id)?;
                 let size = interp.buffer.borrow().size_total() as i64;
                 if interp
-                    .symbol_value_key(cached_symbol!("auto-save-include-big-deletions"))
+                    .symbol_value_key(slot_key!("auto-save-include-big-deletions"))
                     .is_none_or(|value| value.is_nil())
                     && save_length > 5000
                     && GROWTH_FACTOR * size < (GROWTH_FACTOR - 1) * save_length
@@ -3681,8 +3680,7 @@ pub(crate) fn do_auto_save(
                     && !no_message
                 {
                     // It has shrunk too much; turn off auto-saving here.
-                    interp
-                        .set_symbol_value_key(cached_symbol!("minibuffer-auto-raise"), auto_raise);
+                    interp.set_symbol_value_key(slot_key!("minibuffer-auto-raise"), auto_raise);
                     let name = buffer.borrow().name();
                     super::dispatch::display::message_with_string(
                         interp,
@@ -3690,11 +3688,10 @@ pub(crate) fn do_auto_save(
                         name,
                         env,
                     )?;
-                    interp
-                        .set_symbol_value_key(cached_symbol!("minibuffer-auto-raise"), Value::Nil);
+                    interp.set_symbol_value_key(slot_key!("minibuffer-auto-raise"), Value::Nil);
                     interp.set_buffer_local_value_symbol(
                         id,
-                        &cached_symbol!("buffer-saved-size").with(Clone::clone),
+                        &slot_key!("buffer-saved-size").with(Clone::clone),
                         Value::Integer(-1),
                     );
                     call(interp, "sleep-for", &[Value::Integer(1), Value::Nil], env)?;
@@ -3723,7 +3720,7 @@ pub(crate) fn do_auto_save(
                 let size = interp.buffer.borrow().size_total() as i64;
                 interp.set_buffer_local_value_symbol(
                     current,
-                    &cached_symbol!("buffer-saved-size").with(Clone::clone),
+                    &slot_key!("buffer-saved-size").with(Clone::clone),
                     Value::Integer(size),
                 );
                 if interp.buffer_object(old).is_some() {
@@ -3744,7 +3741,7 @@ pub(crate) fn do_auto_save(
         Ok(auto_saved)
     })();
     // do_auto_save_unwind.
-    interp.set_symbol_value_key(cached_symbol!("minibuffer-auto-raise"), auto_raise);
+    interp.set_symbol_value_key(slot_key!("minibuffer-auto-raise"), auto_raise);
     AUTO_SAVING.set(false);
     drop(stream);
     let auto_saved = result?;
@@ -3760,6 +3757,6 @@ pub(crate) fn do_auto_save(
             super::dispatch::display::message1(interp, "Auto-saving...done", env)?;
         }
     }
-    interp.set_symbol_value_key(cached_symbol!("quit-flag"), oquit);
+    interp.set_symbol_value_key(slot_key!("quit-flag"), oquit);
     Ok(Value::Nil)
 }

@@ -26,7 +26,7 @@ fn value_string(value: &Value) -> Result<String, LispError> {
 
 fn library_suffixes(interp: &Interpreter) -> Result<Vec<String>, LispError> {
     interp
-        .symbol_value_key(cached_symbol!("dynamic-library-suffixes"))
+        .symbol_value_key(slot_key!("dynamic-library-suffixes"))
         .unwrap_or(Value::Nil)
         .to_vec()?
         .iter()
@@ -42,7 +42,7 @@ fn language_override(
     language_symbol: Value,
 ) -> Result<Option<(String, String)>, LispError> {
     for entry in interp
-        .symbol_value_key(cached_symbol!("treesit-load-name-override-list"))
+        .symbol_value_key(slot_key!("treesit-load-name-override-list"))
         .unwrap_or(Value::Nil)
         .to_vec()?
     {
@@ -91,7 +91,7 @@ fn language_candidates(
     let mut candidates = Vec::new();
 
     for directory in interp
-        .symbol_value_key(cached_symbol!("treesit-extra-load-path"))
+        .symbol_value_key(slot_key!("treesit-extra-load-path"))
         .unwrap_or(Value::Nil)
         .to_vec()?
     {

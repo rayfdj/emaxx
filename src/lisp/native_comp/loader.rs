@@ -704,7 +704,7 @@ pub(super) unsafe fn load(
         let result = result?;
         // comp.c:register_native_comp_unit.
         let loaded_units = interpreter
-            .symbol_value_key(cached_symbol!("comp-loaded-comp-units-h"))
+            .symbol_value_key(slot_key!("comp-loaded-comp-units-h"))
             .unwrap_or(Value::Nil);
         super::lisp::call_c_primitive(
             interpreter,
@@ -786,7 +786,7 @@ unsafe fn first_load(
         )?
     };
     let expected_hash = interpreter
-        .symbol_value_key(cached_symbol!("comp-abi-hash"))
+        .symbol_value_key(slot_key!("comp-abi-hash"))
         .unwrap_or(Value::Nil);
     if !super::lisp::call_c_primitive(
         interpreter,
@@ -853,7 +853,7 @@ unsafe fn first_load(
     };
     unit.set_field(6, impure_data);
     if interpreter
-        .symbol_value_key(cached_symbol!("purify-flag"))
+        .symbol_value_key(slot_key!("purify-flag"))
         .is_some_and(|value| value.is_truthy())
     {
         data = crate::lisp::primitives::purecopy_value(interpreter, &data, environment)?;
@@ -976,7 +976,7 @@ pub(super) unsafe fn register_with_state(
     }
     let late_pending_table = if matches!(kind, RegistrationKind::LateSubroutine) {
         let table = interpreter
-            .symbol_value_key(cached_symbol!("comp-deferred-pending-h"))
+            .symbol_value_key(slot_key!("comp-deferred-pending-h"))
             .unwrap_or(Value::Nil);
         let pending = super::lisp::call_c_primitive(
             interpreter,
@@ -1690,7 +1690,7 @@ pub(super) fn load_dumped_unit(
         )?
     };
     let expected_hash = interpreter
-        .symbol_value_key(cached_symbol!("comp-abi-hash"))
+        .symbol_value_key(slot_key!("comp-abi-hash"))
         .unwrap_or(Value::Nil);
     if !super::lisp::call_c_primitive(
         interpreter,
@@ -1731,7 +1731,7 @@ pub(super) fn load_dumped_unit(
     saved_unit_rollback.disarm();
     // comp.c:register_native_comp_unit.
     let loaded_units = interpreter
-        .symbol_value_key(cached_symbol!("comp-loaded-comp-units-h"))
+        .symbol_value_key(slot_key!("comp-loaded-comp-units-h"))
         .unwrap_or(Value::Nil);
     super::lisp::call_c_primitive(
         interpreter,
@@ -1751,7 +1751,7 @@ fn fixup_eln_load_path(
     eln_filename: &str,
 ) -> Result<(), LispError> {
     let load_path = interpreter
-        .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+        .symbol_value_key(slot_key!("native-comp-eln-load-path"))
         .unwrap_or(Value::Nil);
     let mut last_cell = Value::Nil;
     let mut tail = load_path;
@@ -1955,7 +1955,7 @@ mod tests {
         // A fresh C runtime already supplies the native ABI and loader; no
         // additional GNU Lisp is needed to load and call this simple unit.
         let mut second = Interpreter::new();
-        second.set_global_binding_key(cached_symbol!("purify-flag"), Value::Nil);
+        second.set_global_binding_key(slot_key!("purify-flag"), Value::Nil);
         let mut second_env = Env::new();
         let outcome = crate::test_support::eval_lisp(
             &mut second,

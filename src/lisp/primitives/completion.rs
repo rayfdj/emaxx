@@ -14,7 +14,7 @@ pub(crate) fn ensure_interaction_allowed(interp: &Interpreter) -> Result<(), Lis
 
 pub(crate) fn interaction_allowed(interp: &Interpreter) -> bool {
     !interp
-        .symbol_value_key(cached_symbol!("inhibit-interaction"))
+        .symbol_value_key(slot_key!("inhibit-interaction"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -928,7 +928,7 @@ pub(crate) fn try_completion(
     };
     let ignore_case = completion_ignores_case(interp);
     let regexps = interp
-        .symbol_value_key(cached_symbol!("completion-regexp-list"))
+        .symbol_value_key(slot_key!("completion-regexp-list"))
         .unwrap_or(Value::Nil);
     let predicate = args.get(2).copied().filter(|value| !value.is_nil());
     let size = string_chars(&string);
@@ -1061,7 +1061,7 @@ pub(crate) fn all_completions(
     };
     let ignore_case = completion_ignores_case(interp);
     let regexps = interp
-        .symbol_value_key(cached_symbol!("completion-regexp-list"))
+        .symbol_value_key(slot_key!("completion-regexp-list"))
         .unwrap_or(Value::Nil);
     let predicate = args.get(2).copied().filter(|value| !value.is_nil());
     let hide_spaces = args.get(3).is_some_and(Value::is_truthy);
@@ -1217,7 +1217,7 @@ pub(crate) fn test_completion(
     }
     // Reject this element if it fails to match all the regexps.
     let regexps = interp
-        .symbol_value_key(cached_symbol!("completion-regexp-list"))
+        .symbol_value_key(slot_key!("completion-regexp-list"))
         .unwrap_or(Value::Nil);
     if !match_regexps(interp, env, &string, regexps, ignore_case)? {
         return Ok(Value::Nil);
@@ -1577,7 +1577,7 @@ pub(crate) fn activate_minibuffer_with_history(
         )?;
     }
     let saved_windows = interp
-        .symbol_value_key(cached_symbol!("read-minibuffer-restore-windows"))
+        .symbol_value_key(slot_key!("read-minibuffer-restore-windows"))
         .is_none_or(|restore| restore.is_truthy())
         .then(|| interp.current_window_configuration());
     let depth = interp.minibuffer_depth().saturating_add(1);
@@ -1610,12 +1610,12 @@ pub(crate) fn activate_minibuffer_with_history(
     // clear-message-function.
     let setup = (|| -> Result<(), LispError> {
         let help_form = interp
-            .symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(
+            .symbol_value_key(crate::lisp::types::symbols::SlotKey::new(
                 "minibuffer-help-form",
             ))
             .unwrap_or(Value::Nil);
         interp.set_symbol_value_key(
-            crate::lisp::types::symbols::SymbolKey::new("help-form"),
+            crate::lisp::types::symbols::SlotKey::new("help-form"),
             help_form,
         );
         // Vminibuffer_history_position and Vminibuffer_history_variable:
@@ -1635,14 +1635,8 @@ pub(crate) fn activate_minibuffer_with_history(
         } else {
             history_position
         };
-        interp.set_symbol_value_key(
-            cached_symbol!("minibuffer-history-variable"),
-            history_variable,
-        );
-        interp.set_symbol_value_key(
-            cached_symbol!("minibuffer-history-position"),
-            history_position,
-        );
+        interp.set_symbol_value_key(slot_key!("minibuffer-history-variable"), history_variable);
+        interp.set_symbol_value_key(slot_key!("minibuffer-history-position"), history_position);
         // If this minibuffer is reading a file name, that doesn't mean
         // recursive ones are: `lambda', "t" in this minibuffer, nil in the
         // next.
@@ -1678,7 +1672,7 @@ pub(crate) fn activate_minibuffer_with_history(
         );
         // "Defeat (setq-default truncate-lines t), since truncated lines do
         // not work correctly in minibuffers."
-        interp.set_buffer_local_value_key(buffer_id, cached_symbol!("truncate-lines"), Value::Nil);
+        interp.set_buffer_local_value_key(buffer_id, slot_key!("truncate-lines"), Value::Nil);
         interp.set_current_buffer_id(buffer_id)?;
         // Vminibuf_scroll_window and minibuf_selected_window: the window the
         // read began in, unless a recursive read began in the minibuffer
@@ -1729,7 +1723,7 @@ pub(crate) fn activate_minibuffer_with_history(
                 stamp(interp, env, Value::Symbol(key.symbol()), Value::T)?;
             }
             let properties = interp
-                .symbol_value_key(cached_symbol!("minibuffer-prompt-properties"))
+                .symbol_value_key(slot_key!("minibuffer-prompt-properties"))
                 .unwrap_or(Value::Nil);
             let mut list = properties;
             while let Some((name, rest)) = list.cons_values() {

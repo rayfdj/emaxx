@@ -1147,11 +1147,11 @@ impl Interpreter {
             self.set_current_buffer_file_name(value);
             return;
         }
-        if native_slot && symbol.is(cached_symbol!("buffer-file-truename")) {
+        if native_slot && symbol.is(slot_key!("buffer-file-truename")) {
             self.buffer.borrow_mut().set_file_truename(value);
             return;
         }
-        if native_slot && symbol.is(cached_symbol!("mark-active")) {
+        if native_slot && symbol.is(slot_key!("mark-active")) {
             self.buffer.borrow_mut().set_mark_active_value(value);
             return;
         }
@@ -1226,7 +1226,7 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         self.validate_function_binding_symbol(symbol, argument, &definition)?;
         let installs_trampolines = self
-            .symbol_value_key(cached_symbol!("native-comp-enable-subr-trampolines"))
+            .symbol_value_key(slot_key!("native-comp-enable-subr-trampolines"))
             .is_some_and(|value| value.is_truthy());
         let replaces_primitive = matches!(
             self.raw_function_binding_symbol(symbol, &Env::new())

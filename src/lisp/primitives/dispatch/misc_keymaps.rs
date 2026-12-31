@@ -500,7 +500,7 @@ define_dispatch!(
                 }
                 if args.first().is_none_or(Value::is_nil) {
                     return Ok(interp
-                        .symbol_value_key(cached_symbol!("user-login-name"))
+                        .symbol_value_key(slot_key!("user-login-name"))
                         .unwrap_or_else(|| {
                             Value::String(SharedText::new(
                                 current_user_login_name().unwrap_or_else(|| "unknown".into()),
@@ -515,7 +515,7 @@ define_dispatch!(
             "user-real-login-name" => {
                 need_args(name, args, 0)?;
                 Ok(interp
-                    .symbol_value_key(cached_symbol!("user-real-login-name"))
+                    .symbol_value_key(slot_key!("user-real-login-name"))
                     .unwrap_or_else(|| {
                         Value::String(SharedText::new(
                             current_real_user_login_name().unwrap_or_else(|| "unknown".into()),
@@ -534,7 +534,7 @@ define_dispatch!(
                 }
                 let Some(requested) = args.first().filter(|value| !value.is_nil()) else {
                     return Ok(interp
-                        .symbol_value_key(cached_symbol!("user-full-name"))
+                        .symbol_value_key(slot_key!("user-full-name"))
                         .unwrap_or_else(|| {
                             Value::String(SharedText::new(
                                 current_user_full_name().unwrap_or_else(|| "unknown".into()),
@@ -602,7 +602,7 @@ define_dispatch!(
                 let id = interp.current_buffer_id();
                 interp.set_buffer_local_value_symbol(
                     id,
-                    &cached_symbol!("buffer-saved-size").with(Clone::clone),
+                    &slot_key!("buffer-saved-size").with(Clone::clone),
                     Value::Integer(size as i64),
                 );
                 interp.buffer.borrow_mut().auto_save_failure_time = 0;
@@ -628,10 +628,10 @@ define_dispatch!(
                 let event_allows = last_nonmenu_event.is_nil()
                     || matches!(last_nonmenu_event.kind(), Kind::Cons(_));
                 let use_dialog = interp
-                    .symbol_value_key(cached_symbol!("use-dialog-box"))
+                    .symbol_value_key(slot_key!("use-dialog-box"))
                     .is_some_and(|value| value.is_truthy());
                 let use_file_dialog = interp
-                    .symbol_value_key(cached_symbol!("use-file-dialog"))
+                    .symbol_value_key(slot_key!("use-file-dialog"))
                     .is_some_and(|value| value.is_truthy());
                 let window_system =
                     crate::lisp::primitives::call(interp, "window-system", &[], env)?.is_truthy();

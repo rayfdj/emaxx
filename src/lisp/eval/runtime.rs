@@ -243,7 +243,7 @@ impl Interpreter {
         if self.will_dump_reported {
             return None;
         }
-        self.symbol_value_key(cached_symbol!("dump-mode"))
+        self.symbol_value_key(slot_key!("dump-mode"))
             .and_then(|mode| crate::lisp::primitives::string_like(&mode).map(|mode| mode.text))
             .filter(|mode| mode == "pdump" || mode == "pbootstrap")
     }
@@ -317,7 +317,7 @@ impl Interpreter {
         if crate::lisp::primitives::values_equal(self, &function, &fundef)? {
             // The file `load-history' names last, as Frequire's message.
             let loaded = self
-                .symbol_value_key(cached_symbol!("load-history"))
+                .symbol_value_key(slot_key!("load-history"))
                 .unwrap_or(Value::Nil);
             let loaded = crate::lisp::primitives::call(self, "car", &[loaded], env)?;
             let loaded = crate::lisp::primitives::call(self, "car", &[loaded], env)?;
@@ -511,7 +511,7 @@ impl Interpreter {
             // records last (the resolved path, not the feature), or
             // "Required feature ... was not provided" when there is none.
             let loaded_file = self
-                .symbol_value_key(cached_symbol!("load-history"))
+                .symbol_value_key(slot_key!("load-history"))
                 .and_then(|history| history.car_if_list())
                 .and_then(|entry| entry.car_if_list())
                 .and_then(|file| crate::lisp::primitives::string_like(&file).map(|s| s.text));
@@ -1480,7 +1480,7 @@ impl Interpreter {
     /// becomes the current time.
     pub(crate) fn stamp_buffer_display(&mut self, buffer_id: u64) {
         let count = self
-            .buffer_local_value_key(buffer_id, cached_symbol!("buffer-display-count"))
+            .buffer_local_value_key(buffer_id, slot_key!("buffer-display-count"))
             .unwrap_or(Value::Nil);
         let count = match count.kind() {
             Kind::Integer(count) => Some(primitives::normalize_bigint_value(
@@ -1492,14 +1492,10 @@ impl Interpreter {
             _ => None,
         };
         if let Some(count) = count {
-            self.set_buffer_local_value_key(
-                buffer_id,
-                cached_symbol!("buffer-display-count"),
-                count,
-            );
+            self.set_buffer_local_value_key(buffer_id, slot_key!("buffer-display-count"), count);
         }
         if let Ok(now) = primitives::lisp_current_time(self) {
-            self.set_buffer_local_value_key(buffer_id, cached_symbol!("buffer-display-time"), now);
+            self.set_buffer_local_value_key(buffer_id, slot_key!("buffer-display-time"), now);
         }
     }
 
@@ -1784,7 +1780,7 @@ impl Interpreter {
         // a configuration holds neither.
         let in_minibuffer = self.minibuffer_depth() > 0;
         let minibuf_scroll_window = if in_minibuffer {
-            self.symbol_value_key(cached_symbol!("minibuffer-scroll-window"))
+            self.symbol_value_key(slot_key!("minibuffer-scroll-window"))
                 .unwrap_or(Value::Nil)
         } else {
             Value::Nil
@@ -1824,7 +1820,7 @@ impl Interpreter {
     /// Vwindow_persistent_parameters as save_window_save reads it: reset
     /// to nil when its tail is circular.
     fn window_persistent_parameters(&mut self) -> Value {
-        let key = cached_symbol!("window-persistent-parameters").symbol();
+        let key = slot_key!("window-persistent-parameters").symbol();
         let list = self.global_binding_value_symbol(&key).unwrap_or(Value::Nil);
         let (mut hare, mut tortoise) = (list, list);
         while let Some(cell) = hare.cons_ref() {
@@ -3312,7 +3308,7 @@ impl Interpreter {
         }
 
         let mut history = self
-            .symbol_value_key(cached_symbol!("load-history"))
+            .symbol_value_key(slot_key!("load-history"))
             .and_then(|value| value.to_vec().ok())
             .unwrap_or_default();
         history.retain(|existing| match existing.car() {
@@ -3320,7 +3316,7 @@ impl Interpreter {
             Err(_) => true,
         });
         history.insert(0, Value::list(entry));
-        self.set_global_binding_key(cached_symbol!("load-history"), Value::list(history));
+        self.set_global_binding_key(slot_key!("load-history"), Value::list(history));
     }
 
     /// fns.c:Fprovide of FEATURE with SUBFEATURES (a list).
@@ -3346,7 +3342,7 @@ impl Interpreter {
         // owned by subr.el's real `eval-after-load'; the Rust host only
         // performs the C-owned lookup/invocation boundary.
         let after_load_alist = self
-            .symbol_value_key(cached_symbol!("after-load-alist"))
+            .symbol_value_key(slot_key!("after-load-alist"))
             .unwrap_or(Value::Nil);
         let entry = crate::lisp::primitives::call(
             self,
@@ -3908,7 +3904,7 @@ mod runtime_index_tests {
         let mut interp = Interpreter::new();
         interp.set_buffer_local_value(41, "first", Value::Integer(1));
         interp.set_buffer_local_value(42, "first", Value::Integer(20));
-        interp.set_buffer_local_value_key(41, cached_symbol!("second"), Value::Integer(2));
+        interp.set_buffer_local_value_key(41, slot_key!("second"), Value::Integer(2));
         interp.set_buffer_local_value(41, "first", Value::Integer(10));
 
         assert_eq!(

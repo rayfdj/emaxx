@@ -31,7 +31,7 @@ impl PrintSink {
             Some(Kind::Buffer(_) | Kind::Marker(_)) => PrintSink::Buffer,
             None | Some(Kind::Nil | Kind::T) => {
                 if interp
-                    .symbol_value_key(cached_symbol!("noninteractive"))
+                    .symbol_value_key(slot_key!("noninteractive"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     PrintSink::Stdout
@@ -263,28 +263,28 @@ const ESCAPES: u16 = ESCAPE_MULTIBYTE | ESCAPE_NEWLINES | ESCAPE_CONTROL | ESCAP
 fn print_flag(interp: &Interpreter, flag: u16) -> bool {
     match flag {
         CIRCLE => interp
-            .symbol_value_key(cached_symbol!("print-circle"))
+            .symbol_value_key(slot_key!("print-circle"))
             .is_some_and(|value| value.is_truthy()),
         GENSYM => interp
-            .symbol_value_key(cached_symbol!("print-gensym"))
+            .symbol_value_key(slot_key!("print-gensym"))
             .is_some_and(|value| value.is_truthy()),
         INTEGERS_AS_CHARACTERS => interp
-            .symbol_value_key(cached_symbol!("print-integers-as-characters"))
+            .symbol_value_key(slot_key!("print-integers-as-characters"))
             .is_some_and(|value| value.is_truthy()),
         SYMBOLS_BARE => interp
             .symbol_value_key(cached_symbol!("print-symbols-bare"))
             .is_some_and(|value| value.is_truthy()),
         QUOTED => interp
-            .symbol_value_key(cached_symbol!("print-quoted"))
+            .symbol_value_key(slot_key!("print-quoted"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_MULTIBYTE => interp
             .symbol_value_key(cached_symbol!("print-escape-multibyte"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_NEWLINES => interp
-            .symbol_value_key(cached_symbol!("print-escape-newlines"))
+            .symbol_value_key(slot_key!("print-escape-newlines"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_CONTROL => interp
-            .symbol_value_key(cached_symbol!("print-escape-control-characters"))
+            .symbol_value_key(slot_key!("print-escape-control-characters"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_NONASCII => interp
             .symbol_value_key(cached_symbol!("print-escape-nonascii"))
@@ -296,7 +296,7 @@ fn print_flag(interp: &Interpreter, flag: u16) -> bool {
 /// `print-continuous-numbering', a DEFVAR_LISP: non-nil.
 fn print_continuous_numbering(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("print-continuous-numbering"))
+        .symbol_value_key(slot_key!("print-continuous-numbering"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -328,14 +328,14 @@ fn read_print_variables(
     if bits & LENGTH != 0 {
         // FIXNATP (Vprint_length).
         options.length = interp
-            .symbol_value_key(cached_symbol!("print-length"))
+            .symbol_value_key(slot_key!("print-length"))
             .and_then(|value| value.integer_value())
             .and_then(|value| usize::try_from(value).ok());
     }
     if bits & LEVEL != 0 {
         // FIXNUMP (Vprint_level).
         options.level = interp
-            .symbol_value_key(cached_symbol!("print-level"))
+            .symbol_value_key(slot_key!("print-level"))
             .and_then(|value| value.fixnum());
     }
     if bits & ESCAPE_MULTIBYTE != 0 {
@@ -392,7 +392,7 @@ fn print_pruned_string(
     string: crate::lisp::types::StringObjectRef,
 ) -> Result<crate::lisp::types::StringObjectRef, LispError> {
     let setting = interp
-        .symbol_value_key(cached_symbol!("print-charset-text-property"))
+        .symbol_value_key(slot_key!("print-charset-text-property"))
         .unwrap_or(Value::Nil);
     if matches!(setting.kind(), Kind::T) {
         return Ok(string);
@@ -498,11 +498,11 @@ fn print_prune_string_charset(
 /// is non-nil.  The reset is a store into the C variable, which runs no
 /// watcher: a table already nil is left as it is.
 fn prepare_print_numbering(interp: &mut Interpreter) {
-    let table = interp.symbol_value_key(cached_symbol!("print-number-table"));
+    let table = interp.symbol_value_key(slot_key!("print-number-table"));
     if !print_continuous_numbering(interp) || table.is_none_or(|value| value.is_nil()) {
         interp.print_number_index = 0;
         if table.is_none_or(|value| !value.is_nil()) {
-            interp.set_symbol_value_key(cached_symbol!("print-number-table"), Value::Nil);
+            interp.set_symbol_value_key(slot_key!("print-number-table"), Value::Nil);
         }
     }
 }
@@ -534,10 +534,10 @@ pub(crate) fn with_cmd_error_print_limits<T>(
     report: impl FnOnce(&mut Interpreter) -> Result<T, LispError>,
 ) -> Result<T, LispError> {
     let old_level = interp
-        .symbol_value_key(cached_symbol!("print-level"))
+        .symbol_value_key(slot_key!("print-level"))
         .unwrap_or(Value::Nil);
     let old_length = interp
-        .symbol_value_key(cached_symbol!("print-length"))
+        .symbol_value_key(slot_key!("print-length"))
         .unwrap_or(Value::Nil);
     interp.set_c_variable("print-level", Value::Integer(10));
     interp.set_c_variable("print-length", Value::Integer(10));
@@ -785,7 +785,7 @@ pub(crate) fn printchar(
 fn standard_display_table_p(interp: &Interpreter) -> bool {
     matches!(
         interp
-            .symbol_value_key(cached_symbol!("standard-display-table"))
+            .symbol_value_key(slot_key!("standard-display-table"))
             .map(|value| value.kind()),
         Some(Kind::CharTable(table)) if table.is_display_table()
     )
@@ -1749,7 +1749,7 @@ pub(crate) fn md5_source_bytes(
                         coding = default;
                     }
                     let selector = interp
-                        .symbol_value_key(cached_symbol!("select-safe-coding-system-function"))
+                        .symbol_value_key(slot_key!("select-safe-coding-system-function"))
                         .unwrap_or(Value::Nil);
                     if !force_raw
                         && call(interp, "fboundp", std::slice::from_ref(&selector), env)?
@@ -1896,7 +1896,7 @@ mod tests {
         print_preprocess(&mut interp, &object, &mut env).expect("preprocess shared list");
 
         let table = interp
-            .symbol_value_key(cached_symbol!("print-number-table"))
+            .symbol_value_key(slot_key!("print-number-table"))
             .expect("public number table");
         assert_eq!(table_state(&interp, &table, &a), Some(Value::Integer(-1)));
         assert_eq!(table_state(&interp, &table, &b), Some(Value::Integer(-2)));
@@ -1913,7 +1913,7 @@ mod tests {
         print_preprocess(&mut interp, &object, &mut env).expect("preprocess cyclic list");
 
         let table = interp
-            .symbol_value_key(cached_symbol!("print-number-table"))
+            .symbol_value_key(slot_key!("print-number-table"))
             .expect("public number table");
         assert_eq!(
             table_state(&interp, &table, &object),

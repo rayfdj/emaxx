@@ -1046,7 +1046,7 @@ pub(crate) fn column_at(
 pub(crate) fn position_indentation(interp: &mut Interpreter, pos: usize) -> usize {
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(cached_symbol!("tab-width"))
+        .symbol_value_key(slot_key!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
@@ -1147,15 +1147,15 @@ pub(crate) fn scan_for_column(
     let goal = goal.unwrap_or(usize::MAX);
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(cached_symbol!("tab-width"))
+        .symbol_value_key(slot_key!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
     let ctl_arrow = interp
-        .symbol_value_key(cached_symbol!("ctl-arrow"))
+        .symbol_value_key(slot_key!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy());
     let selective_display = interp
-        .symbol_value_key(cached_symbol!("selective-display"))
+        .symbol_value_key(slot_key!("selective-display"))
         .is_some_and(|value| matches!(value.kind(), Kind::T));
     let multibyte = interp.current_buffer().multibyte();
     let display_table = buffer_display_table(interp);
@@ -1297,11 +1297,11 @@ fn truncated_long_line_column(
     goal: usize,
 ) -> Result<Option<ColumnScan>, LispError> {
     let mut lines_truncated = interp
-        .symbol_value_key(cached_symbol!("truncate-lines"))
+        .symbol_value_key(slot_key!("truncate-lines"))
         .is_some_and(|value| !value.is_nil());
     if !lines_truncated {
         let partial = interp
-            .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
+            .symbol_value_key(slot_key!("truncate-partial-width-windows"))
             .unwrap_or(Value::Nil);
         // `w->total_cols < FRAME_COLS (XFRAME (WINDOW_FRAME (w)))'.
         if !partial.is_nil()
@@ -1336,7 +1336,7 @@ fn truncated_long_line_column(
     }
     let col = scan - bolpos;
     let threshold = match interp
-        .symbol_value_key(cached_symbol!("large-hscroll-threshold"))
+        .symbol_value_key(slot_key!("large-hscroll-threshold"))
         .map(|value| value.kind())
     {
         Some(Kind::Integer(threshold)) => threshold,
@@ -1372,7 +1372,7 @@ pub(crate) fn multibyte_char_width(
             .min(1000);
     }
     let width = interp
-        .symbol_value_key(cached_symbol!("char-width-table"))
+        .symbol_value_key(slot_key!("char-width-table"))
         .and_then(|value| match value.kind() {
             Kind::CharTable(table) => interp.char_table_get(table, code),
             _ => None,
@@ -1537,7 +1537,7 @@ pub(crate) fn invisibility_value_is_hidden(interp: &Interpreter, value: &Value) 
 /// `buffer-invisibility-spec': 0, 1, or 2 for text shown as an ellipsis.
 pub(crate) fn invisibility_level(interp: &Interpreter, value: &Value) -> u8 {
     let spec = interp
-        .symbol_value_key(cached_symbol!("buffer-invisibility-spec"))
+        .symbol_value_key(slot_key!("buffer-invisibility-spec"))
         .unwrap_or(Value::T);
     super::invisibility::text_prop_means_invisible(*value, spec)
 }

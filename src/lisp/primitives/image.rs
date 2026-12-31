@@ -425,7 +425,7 @@ fn check_image_size(interp: &Interpreter, width: i32, height: i32) -> bool {
         return false;
     }
     match interp
-        .symbol_value_key(cached_symbol!("max-image-size"))
+        .symbol_value_key(slot_key!("max-image-size"))
         .map(|value| value.kind())
     {
         Some(Kind::Integer(limit)) => i64::from(width) <= limit && i64::from(height) <= limit,

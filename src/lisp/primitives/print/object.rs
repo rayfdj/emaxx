@@ -287,7 +287,7 @@ fn circle_candidate(obj: &Value, gensym: bool) -> bool {
 
 fn number_table(interp: &Interpreter) -> Option<crate::lisp::types::HashTableRef> {
     match interp
-        .symbol_value_key(cached_symbol!("print-number-table"))?
+        .symbol_value_key(slot_key!("print-number-table"))?
         .kind()
     {
         Kind::HashTable(table) => Some(table),
@@ -300,7 +300,7 @@ fn checked_number_table(
     interp: &Interpreter,
 ) -> Result<crate::lisp::types::HashTableRef, LispError> {
     let table = interp
-        .symbol_value_key(cached_symbol!("print-number-table"))
+        .symbol_value_key(slot_key!("print-number-table"))
         .unwrap_or(Value::Nil);
     match table.kind() {
         Kind::HashTable(table) => Ok(table),
@@ -441,7 +441,7 @@ pub(crate) fn print_preprocess(
         if circle_candidate(&obj, gensym) {
             if number_table(interp).is_none() {
                 let table = json::make_hash_table(interp, "eq", Vec::new());
-                interp.set_symbol_value_key(cached_symbol!("print-number-table"), table);
+                interp.set_symbol_value_key(slot_key!("print-number-table"), table);
             }
             let num = number_table_get(interp, env, &obj)?;
             // byte-compile-output-docform's gensyms always get a number.

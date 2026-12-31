@@ -56,13 +56,13 @@ fn concat2(
 /// help_char_p: C is `help-char' or one of `help-event-list'.
 pub(super) fn help_char_p(interp: &Interpreter, c: Value) -> bool {
     if interp
-        .symbol_value_key(cached_symbol!("help-char"))
+        .symbol_value_key(slot_key!("help-char"))
         .is_some_and(|help| crate::lisp::types::eq(help, c))
     {
         return true;
     }
     let mut tail = interp
-        .symbol_value_key(cached_symbol!("help-event-list"))
+        .symbol_value_key(slot_key!("help-event-list"))
         .unwrap_or(Value::Nil);
     while let Some((event, rest)) = tail.cons_values() {
         if crate::lisp::types::eq(event, c) {
@@ -140,7 +140,7 @@ pub(crate) fn echo_dash(interp: &mut Interpreter, env: &mut Env) -> Result<(), L
         return Ok(());
     }
     let help = interp
-        .symbol_value_key(cached_symbol!("echo-keystrokes-help"))
+        .symbol_value_key(slot_key!("echo-keystrokes-help"))
         .is_some_and(|value| value.is_truthy());
     let chars: Vec<char> = crate::lisp::primitives::string_text(&echo)
         .unwrap_or_default()
@@ -350,7 +350,7 @@ pub(crate) fn echo_timer(
 /// command events.
 pub(crate) fn echo_timer_expired(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
     if interp
-        .symbol_value_key(cached_symbol!("unread-command-events"))
+        .symbol_value_key(slot_key!("unread-command-events"))
         .is_some_and(|events| events.is_cons())
     {
         return Ok(());

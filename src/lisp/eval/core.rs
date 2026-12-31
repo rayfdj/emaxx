@@ -470,7 +470,7 @@ impl Interpreter {
     #[cold]
     fn lisp_eval_depth_exceeded_slow(&mut self, depth: i64) -> bool {
         if self.max_lisp_eval_depth_value() < 100 {
-            if self.forwarded_variable_detached(&cached_symbol!("max-lisp-eval-depth").symbol()) {
+            if self.forwarded_variable_detached(&slot_key!("max-lisp-eval-depth").symbol()) {
                 self.set_max_lisp_eval_depth_in_place(100);
             } else {
                 self.set_symbol_value_cell("max-lisp-eval-depth", Value::Integer(100));
@@ -1827,7 +1827,7 @@ impl Interpreter {
     /// max-lisp-eval-depth and lisp-eval-depth-reserve stored as the C
     /// core's assignments do.
     fn store_stack_limits(&mut self, depth: i64, reserve: i64) {
-        if self.forwarded_variable_detached(&cached_symbol!("max-lisp-eval-depth").symbol()) {
+        if self.forwarded_variable_detached(&slot_key!("max-lisp-eval-depth").symbol()) {
             self.set_max_lisp_eval_depth_in_place(depth);
         } else {
             self.set_symbol_value_cell("max-lisp-eval-depth", Value::Integer(depth));
@@ -1847,7 +1847,7 @@ impl Interpreter {
     fn call_debugger_with_room(&mut self, arg: Value, env: &mut Env) -> Result<Value, LispError> {
         self.clear_debug_on_next_call();
         let events = self
-            .symbol_value_key(cached_symbol!("num-nonmacro-input-events"))
+            .symbol_value_key(slot_key!("num-nonmacro-input-events"))
             .unwrap_or(Value::Integer(0));
         self.set_symbol_value_key(cached_symbol!("internal-when-entered-debugger"), events);
         let mut restores = Vec::with_capacity(4);
@@ -2005,7 +2005,7 @@ impl Interpreter {
     /// binding of `quit-flag' is in place, not a detached plain Lisp
     /// binding with the same name.
     pub(crate) fn clear_quit_flag_in_place(&mut self) {
-        if self.forwarded_variable_detached(&cached_symbol!("quit-flag").symbol()) {
+        if self.forwarded_variable_detached(&slot_key!("quit-flag").symbol()) {
             self.c_variables.quit_flag.set(Value::Nil);
             self.refresh_call_depth_gate();
         } else {
@@ -3048,11 +3048,7 @@ mod eval_value_buffer_tests {
 
         let first_buffer = interpreter.current_buffer_id();
         let (second_buffer, _) = interpreter.create_buffer(" *load-path forwarding*");
-        interpreter.set_buffer_local_value_key(
-            first_buffer,
-            cached_symbol!("load-path"),
-            temporary,
-        );
+        interpreter.set_buffer_local_value_key(first_buffer, slot_key!("load-path"), temporary);
         assert!(primitives::values_eq_in_env(
             &interpreter,
             &interpreter.c_variables.load_path.get(),
@@ -3242,7 +3238,7 @@ mod eval_value_buffer_tests {
         assert!(source.is_file(), "unchanged GNU fixture must exist");
         interpreter.set_load_path(vec![root]);
         interpreter.set_symbol_value_key(
-            cached_symbol!("load-suffixes"),
+            slot_key!("load-suffixes"),
             Value::list([Value::string(".el")]),
         );
         for detached in [false, true] {

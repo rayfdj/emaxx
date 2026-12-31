@@ -107,11 +107,11 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
         let mut bitmaps = vec![args[0]];
         bitmaps.extend(
             interp
-                .symbol_value_key(cached_symbol!("fringe-bitmaps"))
+                .symbol_value_key(slot_key!("fringe-bitmaps"))
                 .and_then(|value| value.to_vec().ok())
                 .unwrap_or_default(),
         );
-        interp.set_global_binding_key(cached_symbol!("fringe-bitmaps"), Value::list(bitmaps));
+        interp.set_global_binding_key(slot_key!("fringe-bitmaps"), Value::list(bitmaps));
         // Fput (bitmap, Qfringe, ...) on the symbol itself.
         if let Some(symbol) = symbol.symbol_cell() {
             interp.put_symbol_property_on(
@@ -175,13 +175,13 @@ fn destroy_fringe_bitmap(
             interp.put_symbol_property_on(&symbol, cached_symbol!("fringe").symbol(), Value::Nil);
         }
         let bitmaps = interp
-            .symbol_value_key(cached_symbol!("fringe-bitmaps"))
+            .symbol_value_key(slot_key!("fringe-bitmaps"))
             .and_then(|value| value.to_vec().ok())
             .unwrap_or_default()
             .into_iter()
             .filter(|candidate| !values_eq_in_env(interp, candidate, bitmap, env))
             .collect::<Vec<_>>();
-        interp.set_global_binding_key(cached_symbol!("fringe-bitmaps"), Value::list(bitmaps));
+        interp.set_global_binding_key(slot_key!("fringe-bitmaps"), Value::list(bitmaps));
     }
     Ok(Value::Nil)
 }
@@ -205,7 +205,7 @@ fn standard_oblookup(
     let obarray = interp.forwarded_c_value_key(cached_symbol!("obarray"))?;
     if !crate::lisp::primitives::completion::is_initial_obarray(&obarray)
         || interp
-            .symbol_value_key(cached_symbol!("read-symbol-shorthands"))
+            .symbol_value_key(slot_key!("read-symbol-shorthands"))
             .is_some_and(|shorthands| !shorthands.is_nil())
     {
         return None;
@@ -581,7 +581,7 @@ define_dispatch!(
                 crate::lisp::primitives::interactive::shut_down_emacs(interp, env)?;
                 // The auto-save list goes, Emacs exiting deliberately.
                 if let Some(list_file) = interp
-                    .symbol_value_key(cached_symbol!("auto-save-list-file-name"))
+                    .symbol_value_key(slot_key!("auto-save-list-file-name"))
                     .filter(Value::is_string)
                 {
                     let list_file = crate::lisp::primitives::call(
@@ -1088,7 +1088,7 @@ define_dispatch!(
                     ));
                 }
                 if interp
-                    .symbol_value_key(cached_symbol!("after-init-time"))
+                    .symbol_value_key(slot_key!("after-init-time"))
                     .is_none_or(|value| value.is_nil())
                 {
                     return Err(LispError::Signal(
@@ -1136,7 +1136,7 @@ define_dispatch!(
                 let checked = checked_symbol_identity(interp, &args[0], env)?;
                 if interp.is_constant_symbol(&checked)
                     || (checked.cell().has_c_slot()
-                        && checked.is(cached_symbol!("initial-window-system")))
+                        && checked.is(slot_key!("initial-window-system")))
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("setting-constant".into()),
@@ -1816,10 +1816,10 @@ fn doc_path(directory: &Value, filename: &Value) -> Result<PathBuf, LispError> {
 
 fn standard_doc_path(interp: &Interpreter) -> Result<PathBuf, LispError> {
     let directory = interp
-        .symbol_value_key(cached_symbol!("doc-directory"))
+        .symbol_value_key(slot_key!("doc-directory"))
         .unwrap_or(Value::Nil);
     let filename = interp
-        .symbol_value_key(cached_symbol!("internal-doc-file-name"))
+        .symbol_value_key(slot_key!("internal-doc-file-name"))
         .unwrap_or(Value::Nil);
     doc_path(&directory, &filename)
 }
@@ -1943,10 +1943,10 @@ fn doc_reference_parts(
     let (filename, directory, position) = if let Kind::Integer(position) = value.kind() {
         (
             interp
-                .symbol_value_key(cached_symbol!("internal-doc-file-name"))
+                .symbol_value_key(slot_key!("internal-doc-file-name"))
                 .unwrap_or(Value::Nil),
             interp
-                .symbol_value_key(cached_symbol!("doc-directory"))
+                .symbol_value_key(slot_key!("doc-directory"))
                 .unwrap_or(Value::Nil),
             position,
         )
@@ -2086,7 +2086,7 @@ fn snarf_documentation(
         return Err(wrong_type_argument("stringp", *filename));
     }
     let directory = interp
-        .symbol_value_key(cached_symbol!("doc-directory"))
+        .symbol_value_key(slot_key!("doc-directory"))
         .unwrap_or(Value::Nil);
     // doc.c names the file by appending FILENAME's data to that of
     // `doc-directory' (stpcpy and lispstpcpy, each up to its NUL).
@@ -2110,11 +2110,11 @@ fn snarf_documentation(
     // doc.c: `build-files' is nil until the first snarf, which conses it
     // from buildobj.h before opening the file.
     let build_files_unset = interp
-        .symbol_value_key(cached_symbol!("build-files"))
+        .symbol_value_key(slot_key!("build-files"))
         .is_none_or(|value| value.is_nil());
     if build_files_unset && let Some(names) = crate::lisp::primitives::gnu_build_files() {
         interp.set_symbol_value_key(
-            cached_symbol!("build-files"),
+            slot_key!("build-files"),
             Value::list(
                 names
                     .iter()
@@ -2133,12 +2133,12 @@ fn snarf_documentation(
         )
     })?;
     let entries = parse_doc_file_entries(&bytes)?;
-    interp.set_symbol_value_key(cached_symbol!("internal-doc-file-name"), *filename);
+    interp.set_symbol_value_key(slot_key!("internal-doc-file-name"), *filename);
     if build_files_unset && crate::lisp::primitives::gnu_build_files().is_none() {
         // No oracle's buildobj.h is recorded for this platform: DOC's S
         // records, which name every file make-docfile read, stand in.
         interp.set_symbol_value_key(
-            cached_symbol!("build-files"),
+            slot_key!("build-files"),
             Value::list(
                 entries
                     .iter()

@@ -3946,7 +3946,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             let value = pop!();
             let buffer = pop!();
             let show = interp
-                .symbol_value_key(cached_symbol!("temp-buffer-show-function"))
+                .symbol_value_key(slot_key!("temp-buffer-show-function"))
                 .unwrap_or(Value::Nil);
             interp.with_lisp_stack_roots(&value, |interp| {
                 if show.is_truthy() {

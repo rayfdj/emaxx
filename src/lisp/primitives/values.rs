@@ -1862,7 +1862,7 @@ pub(crate) fn describe_buffer_bindings(
         buffer,
     ]);
     let translation = interp
-        .symbol_value_key(cached_symbol!("keyboard-translate-table"))
+        .symbol_value_key(slot_key!("keyboard-translate-table"))
         .unwrap_or(Value::Nil);
     if !prefix.is_nil()
         && let Some(table) = string_like(&translation)
@@ -1872,7 +1872,7 @@ pub(crate) fn describe_buffer_bindings(
         for index in 0..size {
             // GNU reacquires the table after insertions, which can run Lisp.
             let table = interp
-                .symbol_value_key(cached_symbol!("keyboard-translate-table"))
+                .symbol_value_key(slot_key!("keyboard-translate-table"))
                 .unwrap_or(Value::Nil);
             let Some(table) = string_like(&table) else {
                 break;
@@ -1927,7 +1927,7 @@ pub(crate) fn describe_buffer_bindings(
         )?;
     }
     let translations = interp
-        .symbol_value_key(cached_symbol!("key-translation-map"))
+        .symbol_value_key(slot_key!("key-translation-map"))
         .unwrap_or(Value::Nil);
     if !translations.is_nil() {
         insert_keymap_description(
@@ -2007,7 +2007,7 @@ pub(crate) fn describe_buffer_bindings(
                 let point = interp.current_buffer().pt() as i64;
                 let local = get_local_map(interp, point, cached_symbol!("local-map"))?;
                 let major = interp
-                    .symbol_value_key(cached_symbol!("major-mode"))
+                    .symbol_value_key(slot_key!("major-mode"))
                     .unwrap_or(Value::Nil);
                 Ok((local, values_eq_in_env(interp, &local, &normal, env), major))
             })?;
@@ -2046,11 +2046,11 @@ pub(crate) fn describe_buffer_bindings(
     description.set(7, Value::Nil);
     for (variable, title) in [
         (
-            cached_symbol!("local-function-key-map"),
+            slot_key!("local-function-key-map"),
             "\x0c\nFunction key map translations",
         ),
         (
-            cached_symbol!("input-decode-map"),
+            slot_key!("input-decode-map"),
             "\x0c\nInput decoding map translations",
         ),
     ] {
@@ -2382,9 +2382,7 @@ fn describe_vector(
         // Consecutive keys either not shadowed, or shadowed by the same
         // command.
         let check = interp
-            .symbol_value_key(cached_symbol!(
-                "describe-bindings-check-shadowing-in-ranges"
-            ))
+            .symbol_value_key(slot_key!("describe-bindings-check-shadowing-in-ranges"))
             .unwrap_or(Value::Nil);
         if !check.is_nil()
             && table.is_some()
@@ -2494,14 +2492,14 @@ pub(crate) fn current_minor_maps(
     };
     let lists = [
         interp
-            .symbol_value_key(cached_symbol!("minor-mode-overriding-map-alist"))
+            .symbol_value_key(slot_key!("minor-mode-overriding-map-alist"))
             .unwrap_or(Value::Nil),
         interp
-            .symbol_value_key(cached_symbol!("minor-mode-map-alist"))
+            .symbol_value_key(slot_key!("minor-mode-map-alist"))
             .unwrap_or(Value::Nil),
     ];
     let mut emulation_alists = interp
-        .symbol_value_key(cached_symbol!("emulation-mode-map-alists"))
+        .symbol_value_key(slot_key!("emulation-mode-map-alists"))
         .unwrap_or(Value::Nil);
     let mut maps = Vec::new();
     let mut list_number = 0i32;
@@ -2904,7 +2902,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
     // doc.c reads the C variable Vtext_quoting_style itself, which a
     // `makunbound' of the symbol leaves untouched.
     match interp
-        .forwarded_c_value_key(cached_symbol!("text-quoting-style"))
+        .forwarded_c_value_key(slot_key!("text-quoting-style"))
         .map(|v| v.kind())
     {
         Some(Kind::Symbol(style)) if style.is(cached_symbol!("grave")) => "grave",
@@ -2917,7 +2915,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
         Some(Kind::Nil) | None => {
             // The two C variables, by the symbols interned once.
             let utf8 = interp
-                .symbol_value_key(cached_symbol!("internal--text-quoting-flag"))
+                .symbol_value_key(slot_key!("internal--text-quoting-flag"))
                 .map_or_else(locale_uses_utf8, |flag| flag.is_truthy());
             if !utf8 {
                 return "grave";
@@ -2927,7 +2925,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
             // one-element vector [?`] means grave even in a UTF-8 locale.
             // It is a plain variable read, observable in batch.
             if let Some(Kind::CharTable(id)) = interp
-                .symbol_value_key(cached_symbol!("standard-display-table"))
+                .symbol_value_key(slot_key!("standard-display-table"))
                 .map(|v| v.kind())
                 && id.has_purpose(cached_symbol!("display-table"))
                 && let Some(entry) = interp.char_table_get(id, 0x2018)

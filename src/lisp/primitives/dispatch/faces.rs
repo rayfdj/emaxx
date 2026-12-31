@@ -409,7 +409,7 @@ fn evaluate_face_filter(
         return Ok(true);
     }
     if interp
-        .symbol_value_key(cached_symbol!("face-filters-always-match"))
+        .symbol_value_key(slot_key!("face-filters-always-match"))
         .is_some_and(|value| value.is_truthy())
     {
         return Ok(true);
@@ -1129,7 +1129,7 @@ fn frame_parameter_of_face_change(
         None => {
             // store_in_alist (&Vdefault_frame_alist, param, value).
             let mut alist = interp
-                .symbol_value_key(cached_symbol!("default-frame-alist"))
+                .symbol_value_key(slot_key!("default-frame-alist"))
                 .unwrap_or(Value::Nil);
             let before = alist;
             super::frames::store_in_alist(&mut alist, param, value)?;

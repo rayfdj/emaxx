@@ -909,9 +909,9 @@ impl Interpreter {
     /// value (a let-bound one while it is bound) gains NAME at its head.
     pub(crate) fn push_charset_list(&mut self, name: Value) {
         let current = self
-            .symbol_value_symbol(&cached_symbol!("charset-list").symbol())
+            .symbol_value_symbol(&slot_key!("charset-list").symbol())
             .unwrap_or(Value::Nil);
-        self.set_global_binding_key(cached_symbol!("charset-list"), Value::cons(name, current));
+        self.set_global_binding_key(slot_key!("charset-list"), Value::cons(name, current));
     }
 
     /// Vcharset_ordered_list's charsets by name (`charset-priority-list').
@@ -1404,7 +1404,7 @@ impl Interpreter {
                 .iter()
                 .map(|category| Value::Symbol(CODING_CATEGORY_NAMES[*category].into())),
         );
-        self.set_symbol_value_key(cached_symbol!("coding-category-list"), list);
+        self.set_symbol_value_key(slot_key!("coding-category-list"), list);
         Ok(())
     }
 
@@ -1418,14 +1418,14 @@ impl Interpreter {
     /// that name is a key there already (Fassoc).
     pub(crate) fn record_coding_system_name(&mut self, name: SymbolName) {
         let list = self
-            .symbol_value_key(cached_symbol!("coding-system-list"))
+            .symbol_value_key(slot_key!("coding-system-list"))
             .unwrap_or(Value::Nil);
         self.set_symbol_value_key(
-            cached_symbol!("coding-system-list"),
+            slot_key!("coding-system-list"),
             Value::cons(Value::Symbol(name), list),
         );
         let alist = self
-            .symbol_value_key(cached_symbol!("coding-system-alist"))
+            .symbol_value_key(slot_key!("coding-system-alist"))
             .unwrap_or(Value::Nil);
         let text = name.name_text();
         let mut tail = alist;
@@ -1440,7 +1440,7 @@ impl Interpreter {
             tail = rest;
         }
         self.set_symbol_value_key(
-            cached_symbol!("coding-system-alist"),
+            slot_key!("coding-system-alist"),
             Value::cons(Value::list([name.lisp_name()]), alist),
         );
     }

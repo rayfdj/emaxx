@@ -836,7 +836,7 @@ pub(crate) fn play_sound_internal(
     };
     let (mut source, header) = if attrs.file.is_string() {
         let data_directory = interp
-            .symbol_value_key(cached_symbol!("data-directory"))
+            .symbol_value_key(slot_key!("data-directory"))
             .unwrap_or(Value::Nil);
         let path = Value::list([data_directory]);
         let mut file = super::loading::openp_file(interp, &attrs.file, &path, env)?

@@ -6597,7 +6597,7 @@ fn batch_startup_preloads_the_gnu_european_coding_owner() {
     let mut interp =
         crate::batch::initialize_batch_interpreter(&options).expect("initialize batch interpreter");
     interp.set_symbol_value_key(
-        cached_symbol!("data-directory"),
+        slot_key!("data-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&upstream_emacs_repo().join("etc")),
         )),
@@ -6814,18 +6814,18 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     // Source-aware upstream tests must not accidentally inspect the Emaxx
     // workspace just because this faster in-process harness started there.
     interp.set_symbol_value_key(
-        cached_symbol!("source-directory"),
+        slot_key!("source-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&emacs_repo),
         )),
     );
     let data_directory = crate::lisp::primitives::path_to_directory_string(&emacs_repo.join("etc"));
     interp.set_symbol_value_key(
-        cached_symbol!("data-directory"),
+        slot_key!("data-directory"),
         Value::String(SharedText::new(data_directory.clone())),
     );
     interp.set_symbol_value_key(
-        cached_symbol!("doc-directory"),
+        slot_key!("doc-directory"),
         Value::String(SharedText::new(data_directory)),
     );
     // GNU's test driver and the compat harness's isolated checkout both run
@@ -7774,7 +7774,7 @@ fn gv_child_process_diagnostics_decode_as_multibyte_text() {
         // parallel Rust tests.
         let oracle = upstream_emacs_repo().join("src/emacs");
         interp.set_global_binding_key(
-            cached_symbol!("invocation-name"),
+            slot_key!("invocation-name"),
             Value::String(SharedText::new(
                 oracle
                     .file_name()
@@ -7784,7 +7784,7 @@ fn gv_child_process_diagnostics_decode_as_multibyte_text() {
             )),
         );
         interp.set_global_binding_key(
-            cached_symbol!("invocation-directory"),
+            slot_key!("invocation-directory"),
             Value::String(SharedText::new(format!(
                 "{}/",
                 oracle
@@ -9374,7 +9374,7 @@ fn c_reads_and_stores_of_a_variable_pass_over_the_lexical_environment() {
         Some(Value::Integer(2))
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("tab-width")),
+        interp.symbol_value_key(slot_key!("tab-width")),
         Some(Value::Integer(8))
     );
     assert_eq!(interp.symbol_value("tab-width"), Some(Value::Integer(8)));
@@ -9389,7 +9389,7 @@ fn c_reads_and_stores_of_a_variable_pass_over_the_lexical_environment() {
         .ok(),
         Some(Value::Integer(8))
     );
-    interp.set_symbol_value_key(cached_symbol!("tab-width"), Value::Integer(4));
+    interp.set_symbol_value_key(slot_key!("tab-width"), Value::Integer(4));
     interp.set_symbol_value_cell("zz-lexical-only", Value::Integer(9));
     assert_eq!(
         interp.eval(&Value::symbol("tab-width"), &mut env).ok(),

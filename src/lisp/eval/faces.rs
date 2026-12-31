@@ -80,7 +80,7 @@ impl Interpreter {
 
     /// Vface_new_frame_defaults, while it holds a hash table.
     fn face_new_frame_defaults(&self) -> Option<HashTableRef> {
-        let table = cached_symbol!("face--new-frame-defaults")
+        let table = slot_key!("face--new-frame-defaults")
             .with(|symbol| self.global_binding_value_symbol(symbol))?;
         match table.kind() {
             Kind::HashTable(table) => Some(table),

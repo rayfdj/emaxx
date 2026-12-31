@@ -39,7 +39,7 @@ fn qcfilter() -> Value {
 /// `meta-prefix-char', as C reads it.
 fn meta_prefix_char(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(cached_symbol!("meta-prefix-char"))
+        .symbol_value_key(slot_key!("meta-prefix-char"))
         .unwrap_or(Value::Integer(KEY_DESCRIPTION_META_PREFIX))
 }
 
@@ -392,7 +392,7 @@ pub(crate) fn access_keymap_1(
         // recursion.
         if meta_prefix_char.as_integer()? & CHAR_META != 0 {
             meta_prefix_char = Value::Integer(KEY_DESCRIPTION_META_PREFIX);
-            interp.set_global_binding_key(cached_symbol!("meta-prefix-char"), meta_prefix_char);
+            interp.set_global_binding_key(slot_key!("meta-prefix-char"), meta_prefix_char);
         }
         let roots = RootedVec::from_vec(vec![map]);
         let event_meta_binding = access_keymap_1(
@@ -1452,11 +1452,11 @@ fn mouse_event_p(symbol: Value) -> bool {
         cached_symbol!("tab-line"),
         cached_symbol!("header-line"),
         cached_symbol!("mode-line"),
-        cached_symbol!("mouse-1"),
-        cached_symbol!("mouse-2"),
-        cached_symbol!("mouse-3"),
-        cached_symbol!("mouse-4"),
-        cached_symbol!("mouse-5"),
+        slot_key!("mouse-1"),
+        slot_key!("mouse-2"),
+        slot_key!("mouse-3"),
+        slot_key!("mouse-4"),
+        slot_key!("mouse-5"),
     ]
     .into_iter()
     .any(|key| symbol.is_key(key))
@@ -1614,7 +1614,7 @@ pub(crate) fn where_is_internal_command(
     // Ignore all menu bindings entirely.
     let nomenus = !firstonly.is_nil() && !non_ascii;
     let preferred = interp
-        .symbol_value_key(cached_symbol!("where-is-preferred-modifier"))
+        .symbol_value_key(slot_key!("where-is-preferred-modifier"))
         .map_or(0, |symbol| super::keys::solitary_modifier_of(&symbol));
 
     // The keymaps in which to search.

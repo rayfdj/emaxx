@@ -17,10 +17,7 @@ fn int_variable(interp: &Interpreter, key: crate::lisp::types::symbols::SymbolKe
 
 /// long_line_optimizations_region_size.
 pub(crate) fn region_size(interp: &Interpreter) -> i64 {
-    int_variable(
-        interp,
-        cached_symbol!("long-line-optimizations-region-size"),
-    )
+    int_variable(interp, slot_key!("long-line-optimizations-region-size"))
 }
 
 /// xdisp.c:get_large_narrowing_begv: half the region size before POS,
@@ -37,7 +34,7 @@ pub(crate) fn large_narrowing_begv(interp: &Interpreter, pos: usize) -> usize {
     let mut start = pos.saturating_sub(len).max(begv);
     let mut limit = int_variable(
         interp,
-        cached_symbol!("long-line-optimizations-bol-search-limit"),
+        slot_key!("long-line-optimizations-bol-search-limit"),
     );
     while limit > 0 {
         if start == begv || buffer.char_at(start - 1) == Some('\n') {

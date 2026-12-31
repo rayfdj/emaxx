@@ -618,7 +618,7 @@ pub(crate) fn eval_region_impl(
     let explicit_reader = args.get(3).filter(|value| !value.is_nil()).copied();
     let read_function =
         explicit_reader.or_else(|| {
-            interp.symbol_value_key(cached_symbol!("load-read-function")).filter(
+            interp.symbol_value_key(slot_key!("load-read-function")).filter(
             |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))),
         )
         });
@@ -714,9 +714,9 @@ fn readevalloop_print(
     env: &mut Env,
 ) -> Result<(), LispError> {
     let values = interp
-        .symbol_value_key(cached_symbol!("values"))
+        .symbol_value_key(slot_key!("values"))
         .unwrap_or(Value::Nil);
-    interp.set_symbol_value_key(cached_symbol!("values"), Value::cons(value, values));
+    interp.set_symbol_value_key(slot_key!("values"), Value::cons(value, values));
     let printer = match interp
         .symbol_value_key(cached_symbol!("standard-output"))
         .map(|v| v.kind())
@@ -930,7 +930,7 @@ fn eval_buffer_forms(
     print: bool,
 ) -> Result<Value, LispError> {
     let load_read = interp
-        .symbol_value_key(cached_symbol!("load-read-function"))
+        .symbol_value_key(slot_key!("load-read-function"))
         .unwrap_or_else(|| Value::Symbol("read".into()));
     let text = interp
         .get_buffer_by_id(buffer_id)
@@ -1398,7 +1398,7 @@ pub(crate) fn maybe_swap_for_native(
             .extension()
             .is_none_or(|extension| extension != "elc")
         || interp
-            .symbol_value_key(cached_symbol!("load-no-native"))
+            .symbol_value_key(slot_key!("load-no-native"))
             .is_some_and(|value| value.is_truthy())
     {
         return Ok(resolved.to_path_buf());
@@ -1424,17 +1424,17 @@ pub(crate) fn maybe_swap_for_native(
         &mut filename_env,
     )?;
     let version = interp
-        .symbol_value_key(cached_symbol!("comp-native-version-dir"))
+        .symbol_value_key(slot_key!("comp-native-version-dir"))
         .and_then(|value| string_like(&value).map(|string| string.text));
     let Some(version) = version else {
         return Ok(resolved.to_path_buf());
     };
     let load_paths = interp
-        .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+        .symbol_value_key(slot_key!("native-comp-eln-load-path"))
         .and_then(|value| value.to_vec().ok())
         .unwrap_or_default();
     let invocation_directory = interp
-        .symbol_value_key(cached_symbol!("invocation-directory"))
+        .symbol_value_key(slot_key!("invocation-directory"))
         .and_then(|value| string_like(&value).map(|string| PathBuf::from(string.text)));
     let resolved_mtime = fs::metadata(host_file_name(interp, &resolved.to_string_lossy())?)
         .and_then(|metadata| metadata.modified())
@@ -1498,7 +1498,7 @@ fn record_native_source(
     source: &Path,
     env: &Env,
 ) -> Result<(), LispError> {
-    let Some(table) = interp.symbol_value_key(cached_symbol!("comp-eln-to-el-h")) else {
+    let Some(table) = interp.symbol_value_key(slot_key!("comp-eln-to-el-h")) else {
         return Ok(());
     };
     let Some(basename) = native.file_name() else {
@@ -1548,7 +1548,7 @@ pub(crate) fn note_unescaped_character_literal(
 pub(crate) fn read_symbol_shorthands(
     interp: &Interpreter,
 ) -> Result<Vec<(String, String)>, LispError> {
-    let Some(raw) = interp.symbol_value_key(cached_symbol!("read-symbol-shorthands")) else {
+    let Some(raw) = interp.symbol_value_key(slot_key!("read-symbol-shorthands")) else {
         return Ok(Vec::new());
     };
     let mut shorthands = Vec::new();

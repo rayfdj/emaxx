@@ -1366,16 +1366,16 @@ impl std::error::Error for BufferError {}
 /// `composition', the prefixes, `category' and those not known) may
 /// change how text is laid out.
 pub(crate) fn layout_neutral_property(name: Value) -> bool {
-    use crate::lisp::cached_symbol;
     use crate::lisp::types::symbols::SymbolKey;
+    use crate::lisp::{cached_symbol, slot_key};
     const NEUTRAL: [SymbolKey; 21] = [
         cached_symbol!("fontified"),
         cached_symbol!("face"),
         cached_symbol!("font-lock-face"),
-        cached_symbol!("font-lock-multiline"),
-        cached_symbol!("jit-lock-defer-multiline"),
+        slot_key!("font-lock-multiline"),
+        slot_key!("jit-lock-defer-multiline"),
         cached_symbol!("syntax-table"),
-        cached_symbol!("syntax-multiline"),
+        slot_key!("syntax-multiline"),
         cached_symbol!("mouse-face"),
         cached_symbol!("help-echo"),
         cached_symbol!("pointer"),

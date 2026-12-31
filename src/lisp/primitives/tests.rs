@@ -9888,7 +9888,7 @@ fn read_coding_system_matches_the_gnu_coding_primitive_contract() {
     // No keyboard macro is executing when the command loop reports an
     // error (cmd_error clears it first): with one, the reporter's
     // bitch_at_user would end it with a `user-error', as GNU's does.
-    interp.set_global_binding_key(cached_symbol!("executing-kbd-macro"), Value::Nil);
+    interp.set_global_binding_key(slot_key!("executing-kbd-macro"), Value::Nil);
     assert_eq!(
         call(
             &mut interp,
@@ -14268,7 +14268,7 @@ fn process_connection_probe_with_default(
     let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(
-        cached_symbol!("process-connection-type"),
+        slot_key!("process-connection-type"),
         default_connection_type,
     );
     let (buffer_id, _) = interp.create_buffer(&format!("*{name}*"));
@@ -16014,7 +16014,7 @@ fn native_file_lock_primitives_share_the_buffer_lock_state_machine() {
         &mut env,
     )
     .expect("inspect unlocked fixture");
-    interp.set_global_binding_key(cached_symbol!("create-lockfiles"), Value::Nil);
+    interp.set_global_binding_key(slot_key!("create-lockfiles"), Value::Nil);
     call(
         &mut interp,
         "lock-file",
@@ -24715,7 +24715,7 @@ fn set_buffer_redisplay_is_a_callable_variable_watcher() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
     let watcher = interp
-        .lookup_function_key(cached_symbol!("set-buffer-redisplay"), &env)
+        .lookup_function_key(slot_key!("set-buffer-redisplay"), &env)
         .expect("xdisp watcher primitive should be prebound");
     // data.c:Fadd_variable_watcher returns nil.
     assert_eq!(
@@ -29314,7 +29314,7 @@ fn native_keyboard_macro_family_matches_gnu_recording_and_execution_contracts() 
 fn native_keyboard_macro_family_publishes_gnu_status_messages() {
     let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::lisp::primitives::set_echo_area_message(None);
 
     call(&mut interp, "start-kbd-macro", &[Value::Nil], &mut env)
@@ -29356,7 +29356,7 @@ fn terminal_command_loop_records_keyboard_macro_events_and_nonmenu_event() {
     // C-f read by a recursive edit's command loop, which a timer ends with
     // a throw to `exit' once it waits for more input (without a keyboard
     // read_char waits, as GNU's does; GNU gives the same values).
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -29373,11 +29373,11 @@ fn terminal_command_loop_records_keyboard_macro_events_and_nonmenu_event() {
     .expect("record C-f");
 
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("last-kbd-macro")),
+        interp.symbol_value_key(slot_key!("last-kbd-macro")),
         Some(Value::vector([Value::Integer(6),]))
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("last-input-event")),
+        interp.symbol_value_key(slot_key!("last-input-event")),
         Some(Value::Integer(6))
     );
     // The command saw C-f as read_key_sequence's last_nonmenu_event (the
@@ -29470,7 +29470,7 @@ fn keyboard_macro_records_input_read_inside_a_command() {
     // ends the recursive edit, a throw before finalize_kbd_macro_chars
     // gives the macro its keys (GNU records [3 114 97] too).  With no
     // keyboard, nothing else ends it: read_char would wait for input.
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -29482,7 +29482,7 @@ fn keyboard_macro_records_input_read_inside_a_command() {
     .expect("record a command that reads another event");
 
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("last-kbd-macro")),
+        interp.symbol_value_key(slot_key!("last-kbd-macro")),
         Some(Value::vector([
             Value::Integer(3),
             Value::Integer(114),
@@ -29539,7 +29539,7 @@ fn keyboard_macro_records_minibuffer_command_events_exactly_once() {
         Some(Value::String(SharedText::from_host_str("banana")))
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("last-kbd-macro")),
+        interp.symbol_value_key(slot_key!("last-kbd-macro")),
         Some(Value::vector([
             Value::Integer(3),
             Value::Integer(99),
@@ -31901,7 +31901,7 @@ fn native_process_window_and_foreground_queries_follow_pty_ownership() {
 fn tty_event_reader_feeds_interactive_event_reads() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(121)))));
     let event = call(&mut interp, "read-event", &[], &mut env);
     set_tty_event_reader(None);
@@ -31915,7 +31915,7 @@ fn tty_event_reader_feeds_interactive_event_reads() {
 fn tty_event_reader_quit_signals_gnu_quit() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(7)))));
     let event = call(&mut interp, "read-event", &[], &mut env);
     set_tty_event_reader(None);
@@ -31942,9 +31942,9 @@ fn tty_event_reader_quit_signals_gnu_quit() {
 fn tty_event_reader_does_not_preempt_queued_events() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     interp.set_symbol_value_key(
-        cached_symbol!("unread-command-events"),
+        slot_key!("unread-command-events"),
         Value::list([Value::Integer(97)]),
     );
     set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(98)))));
@@ -32040,7 +32040,7 @@ impl Drop for PipeKeyboard {
 fn blocking_tty_event_read_redraws_after_a_due_timer() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -32081,7 +32081,7 @@ fn blocking_tty_event_read_redraws_after_a_due_timer() {
 fn blocking_tty_event_read_redraws_after_process_output() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let process = crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -32213,7 +32213,7 @@ fn timed_tty_event_read_pumps_process_output_and_deferred_callbacks() {
     crate::test_support::mark_process_test();
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     set_tty_event_poller(Some(std::rc::Rc::new(|_| Some(None))));
     let result = crate::test_support::eval_lisp(
         &mut interp,
@@ -32251,7 +32251,7 @@ fn live_minibuffer_leaves_its_last_command_and_call_interactively_restores() {
     // the minibuffer read through `executing-kbd-macro').
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let outer = |interp: &mut Interpreter| {
         for (name, value) in [
             ("this-command", "outer-command"),
@@ -32326,7 +32326,7 @@ fn write_region_mustbenew_uses_gnu_short_answer_and_preserves_remaining_events()
     // invalid. Preserve both the declining error and unchanged file bytes.
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let directory = std::env::temp_dir().join(format!(
         "emaxx-write-region-mustbenew-{}-{}",
         std::process::id(),
@@ -32408,7 +32408,7 @@ fn tty_events_answer_interactive_minibuffer_prompts() {
 fn read_string_history_keeps_the_minibuffer_map_and_initial_properties() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -32675,7 +32675,7 @@ fn upstream_interactive_interpreter() -> (Interpreter, Env) {
     let mut interp =
         crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
     let env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     interp
         .load_target("minibuffer")
         .expect("minibuffer.el loads");
@@ -32719,12 +32719,12 @@ fn tty_real_minibuffer_loop_runs_the_lisp_minibuffer_commands() {
         Value::String(SharedText::from_host_str("alpha"))
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("this-command")),
+        interp.symbol_value_key(slot_key!("this-command")),
         Some(Value::Symbol("exit-minibuffer".into())),
         "RET must dispatch minibuffer.el's exit-minibuffer"
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("last-command")),
+        interp.symbol_value_key(slot_key!("last-command")),
         Some(Value::Symbol("completion-at-point".into()))
     );
 }
@@ -33355,7 +33355,7 @@ fn recenter_counts_the_window_body_for_negative_lines() {
     // as well: (recenter -3) puts point 3 rows above the window's last.
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
     for n in 0..60 {
         call(
             &mut interp,
@@ -33391,7 +33391,7 @@ fn recenter_counts_the_window_body_for_negative_lines() {
 fn interactive_recenter_uses_the_live_shrunken_window_height() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     for n in 0..30 {
         call(
             &mut interp,
@@ -33500,7 +33500,7 @@ fn interactive_vertical_motion_and_recenter_reseat_past_what_a_line_start_hides(
     // reseat.
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     insert_prefixed_lines(
         &mut interp,
         &mut env,
@@ -33597,7 +33597,7 @@ fn interactive_vertical_motion_walks_a_display_string_spanning_two_lines() {
     // string's first.  GNU 30.2's values.
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     insert_prefixed_lines(
         &mut interp,
         &mut env,
@@ -33693,7 +33693,7 @@ fn interactive_vertical_motion_honors_the_cons_goal_column() {
     // Batch ignores the goal column, GNU's --batch behavior.  `noninteractive'
     // is emacs.c's DEFVAR: nil in the dumped default, flipped to t by a
     // batch startup, so state the batch session explicitly here.
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
     call(&mut interp, "goto-char", &[Value::Integer(5)], &mut env).expect("goto-char");
     call(
         &mut interp,
@@ -33711,7 +33711,7 @@ fn interactive_vertical_motion_honors_the_cons_goal_column() {
     // An interactive session moves to the goal column within the row,
     // line-move-visual's contract; a float goal (posn pixels divided by
     // the frame char width) works the same way.
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     call(&mut interp, "goto-char", &[Value::Integer(5)], &mut env).expect("goto-char");
     call(&mut interp, "vertical-motion", &[goal], &mut env).expect("vertical-motion");
     assert_eq!(
@@ -33734,7 +33734,7 @@ fn format_mode_line_follows_display_mode_element() {
     // Each expected value is GNU 30's on a terminal frame (tmux probe).
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let setup = Reader::new(
         "(progn (switch-to-buffer (get-buffer-create \"probe-buf\"))
                 (insert \"line1\\nline2\\nline3\\n\")
@@ -33861,7 +33861,7 @@ fn format_mode_line_renders_the_dumped_spec_interactively() {
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = crate::lisp::types::Env::new();
     call(&mut interp, "erase-buffer", &[], &mut env).expect("empty the mode-line sample buffer");
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     call(
         &mut interp,
         "insert",
@@ -33907,7 +33907,7 @@ fn mode_line_line_number_is_relative_to_the_accessible_region() {
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = crate::lisp::types::Env::new();
     call(&mut interp, "erase-buffer", &[], &mut env).expect("empty the mode-line sample buffer");
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     call(
         &mut interp,
         "insert",
@@ -34049,7 +34049,7 @@ fn glass_mode_line_pads_min_width_spans_like_the_display_engine() {
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = crate::lisp::types::Env::new();
     call(&mut interp, "erase-buffer", &[], &mut env).expect("empty the mode-line sample buffer");
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     for n in 0..60 {
         call(
             &mut interp,
@@ -34090,7 +34090,7 @@ fn glass_mode_line_honors_font_lock_face_string_properties() {
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = crate::lisp::types::Env::new();
     call(&mut interp, "erase-buffer", &[], &mut env).expect("empty the mode-line sample buffer");
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let form = Reader::new(
         "(setq mode-line-format
                (list (propertize \" git failed\"
@@ -34213,7 +34213,7 @@ fn interactive_undo_restores_the_unmodified_state() {
     let mut interp = crate::batch::initialize_batch_interpreter(&options)
         .expect("initialize GNU-compatible batch interpreter");
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     let directory = std::env::temp_dir().join(format!("emaxx-undo-clean-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("create test dir");
     let path = directory.join("clean.txt");
@@ -35564,7 +35564,7 @@ fn secondary_terminal_input_waits_through_a_hung_up_terminal_s_deletion() {
         _master, _slave, ..
     } = hung_up;
     drop(_master);
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     crate::lisp::alloc::clobber_stack();
     assert!(
         interp
@@ -35572,7 +35572,7 @@ fn secondary_terminal_input_waits_through_a_hung_up_terminal_s_deletion() {
             .expect("read the terminals"),
         "input was read"
     );
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
     let result = crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -37168,7 +37168,7 @@ fn assert_purecopy_callback_contract(program: &str, expected: &str) {
     // message_with_string's interactive callbacks require live window metrics.
     let mut interp = crate::test_support::initialized_upstream_interactive_interpreter();
     let mut env = Env::new();
-    interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
     // Read as `load' reads: through the same symbols as the loaded Lisp
     // runtime, with its literals built.
     let form = crate::lisp::read_next_load_form(&mut interp, program, &mut 0, &mut env)
@@ -37248,7 +37248,7 @@ fn text_conversion_c_store_does_not_localize_or_duplicate_the_field() {
     let current = interp.current_buffer_id();
     let (other, _) = interp.create_buffer("text-style-other-359");
     let default = Value::list([Value::Integer(367)]);
-    interp.set_global_binding_key(cached_symbol!("text-conversion-style"), default);
+    interp.set_global_binding_key(slot_key!("text-conversion-style"), default);
     let written = Value::vector([Value::Integer(373)]);
     interp.buffer.borrow_mut().text_conversion_style = written;
     assert_eq!(
@@ -37265,7 +37265,7 @@ fn text_conversion_c_store_does_not_localize_or_duplicate_the_field() {
             .all(|(name, _)| !name.is_interned_as("text-conversion-style"))
     );
     assert_eq!(
-        interp.default_value_key(cached_symbol!("text-conversion-style")),
+        interp.default_value_key(slot_key!("text-conversion-style")),
         Some(default)
     );
     assert_eq!(
@@ -37290,7 +37290,7 @@ fn text_conversion_c_store_does_not_localize_or_duplicate_the_field() {
         .restore_special_dynamic(restore, &mut env)
         .expect("restore C value as default");
     assert_eq!(
-        interp.default_value_key(cached_symbol!("text-conversion-style")),
+        interp.default_value_key(slot_key!("text-conversion-style")),
         Some(written)
     );
     assert_eq!(
@@ -37311,7 +37311,7 @@ fn text_conversion_c_store_does_not_localize_or_duplicate_the_field() {
     assert!(interp.symbol_value_cell("text-conversion-style").is_err());
     let replacement = Value::cons(Value::Integer(383), Value::Nil);
     interp.buffer.borrow_mut().text_conversion_style = replacement;
-    interp.set_symbol_value_key(cached_symbol!("text-conversion-style"), Value::Integer(389));
+    interp.set_symbol_value_key(slot_key!("text-conversion-style"), Value::Integer(389));
     assert_eq!(
         interp.forwarded_c_value("text-conversion-style"),
         Some(replacement)

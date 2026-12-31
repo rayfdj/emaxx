@@ -119,7 +119,7 @@ impl Interpreter {
 
     /// Vread_circle as the reader tests it.
     pub(crate) fn read_circle(&self) -> bool {
-        self.symbol_value_key(cached_symbol!("read-circle"))
+        self.symbol_value_key(slot_key!("read-circle"))
             .is_some_and(|value| value.is_truthy())
     }
 
@@ -234,7 +234,7 @@ impl Interpreter {
         // No cycle check here: data.c:defalias leaves it to Ffset, which
         // a `defalias-fset-function' (advice's) takes the store from.
         if self
-            .symbol_value_key(cached_symbol!("purify-flag"))
+            .symbol_value_key(slot_key!("purify-flag"))
             .is_some_and(|value| value.is_truthy())
             && !crate::lisp::primitives::is_keymap_value(self, &function)
         {

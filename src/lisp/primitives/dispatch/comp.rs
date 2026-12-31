@@ -95,7 +95,7 @@ fn loadsearch_regexps(interp: &mut Interpreter, env: &mut Env) -> Result<[Value;
         &[Value::string("\\`[[:ascii:]]+"), quoted_relative],
     )?;
     let source_directory = interp
-        .symbol_value_key(cached_symbol!("source-directory"))
+        .symbol_value_key(slot_key!("source-directory"))
         .unwrap_or(Value::Nil);
     let dump_load_search = c_primitive(
         interp,
@@ -194,7 +194,7 @@ fn comp_el_to_eln_filename(
     let mut base_dir = args.get(1).cloned().filter(Value::is_truthy);
     if base_dir.is_none() {
         let load_path = interp
-            .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+            .symbol_value_key(slot_key!("native-comp-eln-load-path"))
             .unwrap_or(Value::Nil)
             .to_vec()?;
         for directory in load_path {
@@ -232,7 +232,7 @@ fn comp_el_to_eln_filename(
     };
     if !c_primitive(interp, env, "file-name-absolute-p", &[base_dir])?.is_truthy() {
         let invocation_directory = interp
-            .symbol_value_key(cached_symbol!("invocation-directory"))
+            .symbol_value_key(slot_key!("invocation-directory"))
             .unwrap_or(Value::Nil);
         base_dir = c_primitive(
             interp,
@@ -250,11 +250,11 @@ fn comp_el_to_eln_filename(
         &[Value::string("LISP_PRELOADED"), Value::Nil],
     )?;
     let version_dir = interp
-        .symbol_value_key(cached_symbol!("comp-native-version-dir"))
+        .symbol_value_key(slot_key!("comp-native-version-dir"))
         .unwrap_or(Value::Nil);
     base_dir = c_primitive(interp, env, "expand-file-name", &[version_dir, base_dir])?;
     let preloaded_p = interp
-        .symbol_value_key(cached_symbol!("comp-file-preloaded-p"))
+        .symbol_value_key(slot_key!("comp-file-preloaded-p"))
         .is_some_and(|value| value.is_truthy());
     let preloaded = preloaded_p
         || (lisp_preloaded.is_truthy() && {
@@ -292,7 +292,7 @@ fn file_in_eln_sys_dir(
     filename: &Value,
 ) -> Result<bool, LispError> {
     let system_directory = interp
-        .symbol_value_key(cached_symbol!("native-comp-eln-load-path"))
+        .symbol_value_key(slot_key!("native-comp-eln-load-path"))
         .unwrap_or(Value::Nil)
         .to_vec()?
         .pop()
@@ -337,7 +337,7 @@ pub(crate) fn native_elisp_load(
     let candidate_unit = Value::NativeCompUnit(candidate);
     interp.with_lisp_stack_roots(&candidate_unit, |interp| {
         let loaded_units = interp
-            .symbol_value_key(cached_symbol!("comp-loaded-comp-units-h"))
+            .symbol_value_key(slot_key!("comp-loaded-comp-units-h"))
             .unwrap_or(Value::Nil);
         let loaded_before = c_primitive(
             interp,
@@ -494,7 +494,7 @@ define_dispatch!(
                 })?;
                 crate::lisp::native_comp::install_trampoline(interp, subroutine_index, trampoline)?;
                 let installed = interp
-                    .symbol_value_key(cached_symbol!("comp-installed-trampolines-h"))
+                    .symbol_value_key(slot_key!("comp-installed-trampolines-h"))
                     .unwrap_or(Value::Nil);
                 crate::lisp::native_comp::call_c_primitive(
                     interp,

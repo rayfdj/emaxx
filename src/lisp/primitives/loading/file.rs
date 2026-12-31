@@ -117,7 +117,7 @@ pub(crate) fn load_file(
     {
         if let Some(slot) = interp
             .detached_forwarded_variables
-            .get_mut(&cached_symbol!("user-init-file").symbol())
+            .get_mut(&slot_key!("user-init-file").symbol())
         {
             *slot = found.name;
         } else {
@@ -529,7 +529,7 @@ mod tests {
         let path = gnu_root().join("test/src/comp-resources/comp-test-45603.el");
         let mut interp = Interpreter::new();
         let mut env = Env::new();
-        interp.set_symbol_value_key(cached_symbol!("purify-flag"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("purify-flag"), Value::Nil);
         let file = fs::File::open(&path).expect("open unchanged GNU fixture");
         let descriptor = Value::string(&format!("/dev/fd/{}", file.as_raw_fd()));
         let before = super::super::super::call(
@@ -549,7 +549,7 @@ mod tests {
             &[192, 193, 33, 135],
             vec![Value::symbol("file-exists-p"), descriptor],
         );
-        interp.set_symbol_value_key(cached_symbol!("load-source-file-function"), callback);
+        interp.set_symbol_value_key(slot_key!("load-source-file-function"), callback);
         let name = Value::string(&path.display().to_string());
         let request = LoadRequest::new(&[name, Value::Nil, Value::T])
             .expect("construct a valid load request");
@@ -574,7 +574,7 @@ mod tests {
     fn direct_load_keeps_the_selected_inode_when_its_filename_is_replaced() {
         let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
         let mut env = Env::new();
-        interp.set_symbol_value_key(cached_symbol!("load-source-file-function"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("load-source-file-function"), Value::Nil);
         let root = std::env::temp_dir().join(format!(
             "load-descriptor-{}-{}",
             std::process::id(),

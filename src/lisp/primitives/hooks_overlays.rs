@@ -97,7 +97,7 @@ pub(crate) fn flush_combined_after_change(
     // non-nil `combine-after-change-calls' the combined change is deferred
     // again.  Fcombine_after_change_execute_1 sets back the value it had.
     let flag = interp
-        .symbol_value_key(cached_symbol!("combine-after-change-calls"))
+        .symbol_value_key(slot_key!("combine-after-change-calls"))
         .unwrap_or(Value::Nil);
     let result = interp.with_lisp_stack_roots(&[flag], |interp| {
         let result = signal_after_change(interp, change, env).and_then(|()| {

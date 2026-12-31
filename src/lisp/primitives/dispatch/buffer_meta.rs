@@ -541,7 +541,7 @@ define_dispatch!(
                     .symbol_value_key(cached_symbol!("buffer-file-name"))
                     .is_some_and(|value| value.is_truthy());
                 let auto_saves = interp
-                    .symbol_value_key(cached_symbol!("buffer-auto-save-file-name"))
+                    .symbol_value_key(slot_key!("buffer-auto-save-file-name"))
                     .is_some_and(|value| value.is_truthy());
                 if !visits_file && auto_saves {
                     crate::lisp::primitives::hooks_overlays::call_named_function(
@@ -632,7 +632,7 @@ define_dispatch!(
                 for buffer_id in [current_id, other_id] {
                     interp.set_buffer_local_value_key(
                         buffer_id,
-                        cached_symbol!("point-before-scroll"),
+                        slot_key!("point-before-scroll"),
                         Value::Nil,
                     );
                 }
@@ -798,7 +798,7 @@ define_dispatch!(
                         .buffer_alist_local_variables(buffer_id)
                         .into_iter()
                         .filter(|(symbol, _)| {
-                            symbol.is(cached_symbol!("text-conversion-style"))
+                            symbol.is(slot_key!("text-conversion-style"))
                                 || crate::lisp::eval::native_per_buffer_slot(symbol).is_none()
                         })
                         .map(|(symbol, value)| {
@@ -1498,7 +1498,7 @@ define_dispatch!(
                 let non_nil = name == "read-non-nil-coding-system";
                 need_arg_range(name, args, 1, if non_nil { 1 } else { 2 })?;
                 let collection = interp
-                    .symbol_value_key(cached_symbol!("coding-system-alist"))
+                    .symbol_value_key(slot_key!("coding-system-alist"))
                     .unwrap_or(Value::Nil);
                 // coding.c: a symbol default is its name; read-coding-system
                 // binds `completion-ignore-case' to t around the reading.

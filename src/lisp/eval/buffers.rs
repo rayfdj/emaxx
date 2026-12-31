@@ -114,7 +114,7 @@ impl Interpreter {
         // Past `undo-outer-limit' by the first boundary, the function is
         // offered the list.
         let outer = self
-            .symbol_value_key(cached_symbol!("undo-outer-limit"))
+            .symbol_value_key(slot_key!("undo-outer-limit"))
             .unwrap_or(Value::Nil);
         let past_outer = match outer.kind() {
             Kind::Integer(limit) => limit < size,
@@ -125,7 +125,7 @@ impl Interpreter {
             _ => false,
         };
         let function = self
-            .symbol_value_key(cached_symbol!("undo-outer-limit-function"))
+            .symbol_value_key(slot_key!("undo-outer-limit-function"))
             .unwrap_or(Value::Nil);
         if past_outer && !function.is_nil() {
             let handled = self.call_function_value(function, None, &[Value::Integer(size)], env)?;
@@ -140,8 +140,8 @@ impl Interpreter {
                 .and_then(|value| value.integer_value())
                 .unwrap_or(0)
         };
-        let undo_limit = limit_of(self, cached_symbol!("undo-limit"));
-        let undo_strong_limit = limit_of(self, cached_symbol!("undo-strong-limit"));
+        let undo_limit = limit_of(self, slot_key!("undo-limit"));
+        let undo_strong_limit = limit_of(self, slot_key!("undo-strong-limit"));
         // Keep additional undo data, if it fits in the limits.
         while let Some((element, tail)) = next.cons_values() {
             if element.is_nil() {
@@ -353,7 +353,7 @@ impl Interpreter {
 
     /// Vchar_property_alias_alist as the current buffer holds it.
     pub(crate) fn property_alias_alist(&self) -> Value {
-        self.symbol_value_key(cached_symbol!("char-property-alias-alist"))
+        self.symbol_value_key(slot_key!("char-property-alias-alist"))
             .unwrap_or(Value::Nil)
     }
 

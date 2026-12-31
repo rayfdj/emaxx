@@ -520,7 +520,7 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
 /// `unicode-category-table''s value for C: character.h's general category
 /// number, or None where the entry is no fixnum.
 fn general_category(interp: &Interpreter, c: u32) -> Option<i64> {
-    let table = interp.symbol_value_key(cached_symbol!("unicode-category-table"))?;
+    let table = interp.symbol_value_key(slot_key!("unicode-category-table"))?;
     match table.kind() {
         Kind::CharTable(table) => table.get(c).integer_value(),
         _ => None,
@@ -570,8 +570,8 @@ impl WordBoundaryVars {
         let list = |key| interp.symbol_value_key(key).unwrap_or(Value::Nil);
         WordBoundaryVars {
             scripts,
-            separating: list(cached_symbol!("word-separating-categories")),
-            combining: list(cached_symbol!("word-combining-categories")),
+            separating: list(slot_key!("word-separating-categories")),
+            combining: list(slot_key!("word-combining-categories")),
         }
     }
 }
@@ -881,7 +881,7 @@ fn compile_pattern(
     let fold = translate.is_some();
     let whitespace = menv
         .interp
-        .symbol_value_key(cached_symbol!("search-spaces-regexp"))
+        .symbol_value_key(slot_key!("search-spaces-regexp"))
         .filter(|value| matches!(value.kind(), Kind::StringObject(_)));
     let whitespace_bytes = whitespace
         .as_ref()
@@ -1863,7 +1863,7 @@ fn search_buffer(
     if re
         && !(pattern.with_bytes(non_re::trivial_regexp_p)
             && interp
-                .symbol_value_key(cached_symbol!("search-spaces-regexp"))
+                .symbol_value_key(slot_key!("search-spaces-regexp"))
                 .is_none_or(|value| value.is_nil()))
     {
         return search_buffer_re(interp, env, string, pos, lim, n, posix);
@@ -2624,7 +2624,7 @@ mod in_place_text_tests {
         let snapshot = unsafe { BufferSnapshot::take(&interp) };
         assert!(snapshot.kept.get().is_none(), "no Lisp can run yet");
         assert_eq!((snapshot.point, snapshot.point_byte), (3, 2));
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         {
             let mut menv = LispMatchEnv::new(&mut interp, &mut env, None);
             menv.reads(&snapshot);
@@ -2681,7 +2681,7 @@ mod in_place_text_tests {
         let haystack = interp
             .global_binding_value("a4-haystack")
             .expect("the haystack");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let found = string_match_1(
             &mut interp,
             &mut env,
@@ -2726,7 +2726,7 @@ mod in_place_text_tests {
         let haystack = interp
             .global_binding_value("a4-haystack")
             .expect("the haystack");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         (interp, env, haystack)
     }
 
@@ -2894,7 +2894,7 @@ mod in_place_text_tests {
         let haystack = interp
             .global_binding_value("a4-haystack")
             .expect("the haystack");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let found = string_match_1(
             &mut interp,
             &mut env,
@@ -2949,7 +2949,7 @@ mod in_place_text_tests {
                                   nil)))"#,
         )
         .expect("set up the buffer and the debugger");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         fast_looking_at(
             &mut interp,
             &mut env,
@@ -2988,7 +2988,7 @@ mod in_place_text_tests {
             ),
         )
         .expect("set up the buffer and the debugger");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let found = fast_looking_at(
             &mut interp,
             &mut env,
@@ -3094,7 +3094,7 @@ mod in_place_text_tests {
             ),
         )
         .expect("set up the buffer and the debugger");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let found = search_command(
             &mut interp,
             &mut env,
@@ -3191,7 +3191,7 @@ mod in_place_text_tests {
         let haystack = interp
             .global_binding_value("a4-haystack")
             .expect("the haystack");
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         (interp, env, haystack)
     }
 
@@ -3424,7 +3424,7 @@ mod cache_root_tests {
         crate::lisp::alloc::clobber_stack();
         // SAFETY: nothing runs Lisp before the quit check keeps the text.
         let snapshot = unsafe { BufferSnapshot::take(interp) };
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let mut menv = LispMatchEnv::new(interp, env, None);
         menv.reads(&snapshot);
         menv.setup_syntax(at);
@@ -3450,7 +3450,7 @@ mod cache_root_tests {
         crate::lisp::alloc::clobber_stack();
         // SAFETY: nothing runs Lisp before the quit check keeps the text.
         let snapshot = unsafe { BufferSnapshot::take(interp) };
-        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
         let mut menv = LispMatchEnv::new(interp, env, None);
         menv.reads(&snapshot);
         set_up_syntax(&mut menv, 0);

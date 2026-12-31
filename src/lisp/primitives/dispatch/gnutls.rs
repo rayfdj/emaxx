@@ -1732,7 +1732,7 @@ pub(crate) fn flush_gnutls_log(interp: &mut Interpreter, env: &mut Env) -> Resul
         return Ok(());
     }
     let global = interp
-        .symbol_value_key(cached_symbol!("gnutls-log-level"))
+        .symbol_value_key(slot_key!("gnutls-log-level"))
         .and_then(|value| value.integer_value())
         .unwrap_or(0);
     let max = global.clamp(i64::from(c_int::MIN), i64::from(c_int::MAX)) as c_int;
@@ -2462,7 +2462,7 @@ define_dispatch!(
                 let version = encoded_library_version(&library.api);
                 if option_env!("EMAXX_GNUTLS_VERSION").is_none() {
                     interp.set_global_binding_key(
-                        cached_symbol!("libgnutls-version"),
+                        slot_key!("libgnutls-version"),
                         Value::Integer(version.unwrap_or(-1)),
                     );
                 }

@@ -281,7 +281,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
     }
     if c > 0x7F {
         let width = interp
-            .symbol_value_key(cached_symbol!("char-width-table"))
+            .symbol_value_key(slot_key!("char-width-table"))
             .and_then(|table| match table.kind() {
                 Kind::CharTable(table) => interp.char_table_get(table, c),
                 _ => None,
@@ -298,7 +298,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
     if c == u32::from(b'\t') {
         // SANE_TAB_WIDTH.
         return interp
-            .symbol_value_key(cached_symbol!("tab-width"))
+            .symbol_value_key(slot_key!("tab-width"))
             .and_then(|width| width.integer_value())
             .filter(|width| (1..=1000).contains(width))
             .unwrap_or(8) as usize;
@@ -307,7 +307,7 @@ pub(crate) fn character_width(interp: &Interpreter, c: u32) -> usize {
         return 0;
     }
     if interp
-        .symbol_value_key(cached_symbol!("ctl-arrow"))
+        .symbol_value_key(slot_key!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy())
     {
         2
@@ -323,8 +323,8 @@ pub(crate) fn buffer_display_table(
     interp: &Interpreter,
 ) -> Option<crate::lisp::types::CharTableRef> {
     [
-        cached_symbol!("buffer-display-table"),
-        cached_symbol!("standard-display-table"),
+        slot_key!("buffer-display-table"),
+        slot_key!("standard-display-table"),
     ]
     .into_iter()
     .find_map(|key| match interp.symbol_value_key(key)?.kind() {

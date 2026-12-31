@@ -716,7 +716,7 @@ define_dispatch!(
                     // buffer.c: a nil default takes the current buffer's
                     // mode unless that is a special mode.
                     let current = interp
-                        .symbol_value_key(cached_symbol!("major-mode"))
+                        .symbol_value_key(slot_key!("major-mode"))
                         .unwrap_or(Value::Nil);
                     if mode.is_nil()
                         && super::call(interp, "get", &[current, Value::symbol("mode-class")], env)?
@@ -1108,7 +1108,7 @@ define_dispatch!(
                 if users.is_empty() {
                     users.push(
                         interp
-                            .symbol_value_key(cached_symbol!("user-real-login-name"))
+                            .symbol_value_key(slot_key!("user-real-login-name"))
                             .unwrap_or(Value::Nil),
                     );
                 }
@@ -3378,7 +3378,7 @@ define_dispatch!(
                     // Ffile_exists_p finds and that is not the visited
                     // file's, then do_yes_or_no_p and the Lisp function.
                     let auto_save_name = interp
-                        .buffer_local_value_key(id, cached_symbol!("buffer-auto-save-file-name"))
+                        .buffer_local_value_key(id, slot_key!("buffer-auto-save-file-name"))
                         .unwrap_or(Value::Nil);
                     let wanted =
                         |interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey| {
@@ -3387,8 +3387,8 @@ define_dispatch!(
                                 .is_some_and(|value| value.is_truthy())
                         };
                     if modified
-                        && wanted(interp, cached_symbol!("kill-buffer-delete-auto-save-files"))
-                        && wanted(interp, cached_symbol!("delete-auto-save-files"))
+                        && wanted(interp, slot_key!("kill-buffer-delete-auto-save-files"))
+                        && wanted(interp, slot_key!("delete-auto-save-files"))
                         && interp
                             .get_buffer_by_id(id)
                             .is_some_and(|buffer| buffer.recent_auto_save_p())
@@ -3869,7 +3869,7 @@ pub(crate) fn make_pipe_process_value(
         interp.install_pipe_process_channels(process_id, channels);
         // add_process_read_fd, then p->adaptive_read_buffering.
         let adaptive = interp
-            .symbol_value_key(cached_symbol!("process-adaptive-read-buffering"))
+            .symbol_value_key(slot_key!("process-adaptive-read-buffering"))
             .unwrap_or(Value::Nil);
         interp.set_process_adaptive_read_buffering(process_id, adaptive);
         let buffer = match plist_argument(args, cached_symbol!(":buffer")) {
@@ -4024,7 +4024,7 @@ fn make_process_value(
             return Err(LispError::WrongTypeArgument("null".into(), stop));
         }
         let default_pty = interp
-            .symbol_value_key(cached_symbol!("process-connection-type"))
+            .symbol_value_key(slot_key!("process-connection-type"))
             .is_some_and(|value| value.is_truthy());
         let connection_type = plist_argument(args, cached_symbol!(":connection-type"));
         let pty_modes = procs::process_connection_pty_modes(
@@ -4046,12 +4046,12 @@ fn make_process_value(
         // !(NILP (buffer) || !inherit_process_coding_system).
         let inherit_coding_system = !buffer.is_nil()
             && interp
-                .symbol_value_key(cached_symbol!("inherit-process-coding-system"))
+                .symbol_value_key(slot_key!("inherit-process-coding-system"))
                 .is_some_and(|value| value.is_truthy());
         interp.set_process_inherit_coding_system_flag(process_id, inherit_coding_system)?;
         // p->adaptive_read_buffering from `process-adaptive-read-buffering'.
         let adaptive = interp
-            .symbol_value_key(cached_symbol!("process-adaptive-read-buffering"))
+            .symbol_value_key(slot_key!("process-adaptive-read-buffering"))
             .unwrap_or(Value::Nil);
         interp.set_process_adaptive_read_buffering(process_id, adaptive);
         if program.is_nil() {
@@ -4756,9 +4756,9 @@ fn file_name_completion_1(
     // A file-name coding that decomposes characters (HFS+) needs the
     // decoded names compared too, FILE recomposed first.
     let coding = interp
-        .symbol_value_key(cached_symbol!("file-name-coding-system"))
+        .symbol_value_key(slot_key!("file-name-coding-system"))
         .filter(Value::is_truthy)
-        .or_else(|| interp.symbol_value_key(cached_symbol!("default-file-name-coding-system")))
+        .or_else(|| interp.symbol_value_key(slot_key!("default-file-name-coding-system")))
         .unwrap_or(Value::Nil);
     let check_decoded = !coding.is_nil() && {
         let plist = super::call(interp, "coding-system-plist", &[coding], env)?;
@@ -4836,7 +4836,7 @@ fn file_name_completion_1(
         };
         if !all {
             let extensions = interp
-                .symbol_value_key(cached_symbol!("completion-ignored-extensions"))
+                .symbol_value_key(slot_key!("completion-ignored-extensions"))
                 .unwrap_or(Value::Nil);
             let mut canexclude = false;
             if directoryp && (bytes == b"." || bytes == b"..") {
@@ -4912,7 +4912,7 @@ fn file_name_completion_1(
             }
         }
         let mut regexps = interp
-            .symbol_value_key(cached_symbol!("completion-regexp-list"))
+            .symbol_value_key(slot_key!("completion-regexp-list"))
             .unwrap_or(Value::Nil);
         while let Some((regexp, rest)) = regexps.cons_values() {
             regexps = rest;
@@ -5076,7 +5076,7 @@ fn decode_system(
 ) -> Result<Value, LispError> {
     let raw = super::super::coding::bytes_to_unibyte_value(bytes);
     let coding = interp
-        .symbol_value_key(cached_symbol!("locale-coding-system"))
+        .symbol_value_key(slot_key!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     if coding.is_nil() {
         return Ok(raw);

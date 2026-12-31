@@ -296,7 +296,7 @@ fn lock_file_on_first_change(interp: &mut Interpreter, env: &mut Env) -> Result<
         return Ok(());
     }
     let Some(truename) = interp
-        .symbol_value_key(cached_symbol!("buffer-file-truename"))
+        .symbol_value_key(slot_key!("buffer-file-truename"))
         .filter(|value| value.is_truthy())
     else {
         return Ok(());
@@ -472,7 +472,7 @@ fn defer_after_change(
     env: &mut Env,
 ) -> Result<bool, LispError> {
     if !interp
-        .symbol_value_key(cached_symbol!("combine-after-change-calls"))
+        .symbol_value_key(slot_key!("combine-after-change-calls"))
         .is_some_and(|value| !value.is_nil())
         || !interp.buffer.borrow().overlays.is_empty()
     {

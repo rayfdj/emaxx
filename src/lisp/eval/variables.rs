@@ -12,18 +12,18 @@ use std::sync::atomic::Ordering;
 /// symbol table's or the fault handler's), which its symbol forwards to
 /// (`connect_forwarded_eval_cells').
 const FORWARDED_EVAL_CELLS: [crate::lisp::types::symbols::SymbolKey; 13] = [
-    cached_symbol!("quit-flag"),
+    slot_key!("quit-flag"),
     cached_symbol!("inhibit-quit"),
-    cached_symbol!("throw-on-input"),
+    slot_key!("throw-on-input"),
     cached_symbol!("overriding-plist-environment"),
-    cached_symbol!("load-path"),
-    cached_symbol!("max-lisp-eval-depth"),
+    slot_key!("load-path"),
+    slot_key!("max-lisp-eval-depth"),
     cached_symbol!("debug-on-next-call"),
     cached_symbol!("symbols-with-pos-enabled"),
-    cached_symbol!("undo-inhibit-record-point"),
-    cached_symbol!("attempt-orderly-shutdown-on-fatal-signal"),
+    slot_key!("undo-inhibit-record-point"),
+    slot_key!("attempt-orderly-shutdown-on-fatal-signal"),
     cached_symbol!("case-fold-search"),
-    cached_symbol!("parse-sexp-lookup-properties"),
+    slot_key!("parse-sexp-lookup-properties"),
     cached_symbol!("inhibit-changing-match-data"),
 ];
 
@@ -61,7 +61,7 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
 pub(super) fn loadable(symbol: &SymbolName) -> bool {
     symbol.cell().has_local_value_cells()
         && !is_forwarded_eval_cell(symbol)
-        && !symbol.is(cached_symbol!("text-conversion-style"))
+        && !symbol.is(slot_key!("text-conversion-style"))
         && !symbol.is(cached_symbol!("buffer-undo-list"))
 }
 
@@ -250,21 +250,21 @@ impl Interpreter {
     /// SYMBOL is `text-conversion-style', still forwarded to buffer.h's
     /// native field.
     pub(crate) fn has_native_text_conversion_style(&self, symbol: &SymbolName) -> bool {
-        cached_symbol!("text-conversion-style").with(|key| key == symbol)
+        slot_key!("text-conversion-style").with(|key| key == symbol)
             && self.globals.has_flag(symbol, FORWARDED)
     }
 
     /// The C default survives disconnection of its Lisp symbol. The existing
     /// detached-slot storage then owns that default, not a buffer field copy.
     pub(crate) fn native_text_conversion_style_default(&self) -> Value {
-        if let Some(value) = cached_symbol!("text-conversion-style")
+        if let Some(value) = slot_key!("text-conversion-style")
             .with(|symbol| self.detached_forwarded_variables.get(symbol))
         {
             return *value;
         }
         // Not a KBOARD variable: the global cell, by the symbol held
         // interned (each new buffer reads it).
-        cached_symbol!("text-conversion-style")
+        slot_key!("text-conversion-style")
             .with(|symbol| self.globals.value(symbol))
             .unwrap_or(Value::Nil)
     }
@@ -310,19 +310,19 @@ impl Interpreter {
         // In FIXED_SLOT_NAMES' order.
         const SLOTS: [crate::lisp::types::symbols::SymbolKey; super::local_cells::FIXED_SLOTS] = [
             cached_symbol!("default-directory"),
-            cached_symbol!("buffer-backed-up"),
-            cached_symbol!("buffer-saved-size"),
-            cached_symbol!("buffer-auto-save-file-name"),
+            slot_key!("buffer-backed-up"),
+            slot_key!("buffer-saved-size"),
+            slot_key!("buffer-auto-save-file-name"),
             cached_symbol!("buffer-read-only"),
-            cached_symbol!("major-mode"),
-            cached_symbol!("local-minor-modes"),
-            cached_symbol!("mode-name"),
-            cached_symbol!("buffer-file-format"),
-            cached_symbol!("buffer-auto-save-file-format"),
-            cached_symbol!("point-before-scroll"),
-            cached_symbol!("buffer-invisibility-spec"),
-            cached_symbol!("buffer-display-count"),
-            cached_symbol!("buffer-display-time"),
+            slot_key!("major-mode"),
+            slot_key!("local-minor-modes"),
+            slot_key!("mode-name"),
+            slot_key!("buffer-file-format"),
+            slot_key!("buffer-auto-save-file-format"),
+            slot_key!("point-before-scroll"),
+            slot_key!("buffer-invisibility-spec"),
+            slot_key!("buffer-display-count"),
+            slot_key!("buffer-display-time"),
         ];
         let symbols = SLOTS.map(|key| key.with(Clone::clone));
         debug_assert!(
@@ -369,11 +369,11 @@ impl Interpreter {
     pub(crate) fn reset_major_mode_slots(&mut self, buffer_id: u64) {
         for (key, value) in [
             (
-                cached_symbol!("major-mode"),
+                slot_key!("major-mode"),
                 Value::Symbol(cached_symbol!("fundamental-mode").with(Clone::clone)),
             ),
-            (cached_symbol!("mode-name"), self.fundamental_mode_name),
-            (cached_symbol!("buffer-invisibility-spec"), Value::T),
+            (slot_key!("mode-name"), self.fundamental_mode_name),
+            (slot_key!("buffer-invisibility-spec"), Value::T),
         ] {
             let symbol = key.with(Clone::clone);
             self.set_buffer_local_value_symbol(buffer_id, &symbol, value);
@@ -1621,7 +1621,7 @@ impl Interpreter {
         }
         // data.c:store_symval_forwarding stores an intmax_t and
         // do_symval_forwarding recreates the corresponding Lisp integer.
-        if is(cached_symbol!("max-lisp-eval-depth")) && !self.forwarded_variable_detached(symbol) {
+        if is(slot_key!("max-lisp-eval-depth")) && !self.forwarded_variable_detached(symbol) {
             return value
                 .as_integer()
                 .map(crate::lisp::primitives::normalize_integer_value)
@@ -2219,7 +2219,7 @@ impl Interpreter {
         // One name converts its value here; another's is stored as it is.
         // (A per-buffer variable's predicate is set_internal's check,
         // `check_per_buffer_predicate'.)
-        if symbol.is(cached_symbol!("display-hourglass")) {
+        if symbol.is(slot_key!("display-hourglass")) {
             return Ok(if value.is_nil() { Value::Nil } else { Value::T });
         }
         Ok(value)
@@ -2957,7 +2957,7 @@ impl Interpreter {
             self.store_plain_restore(restore);
             return Ok(());
         }
-        if restore.name.is(cached_symbol!("text-conversion-style"))
+        if restore.name.is(slot_key!("text-conversion-style"))
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
                 if !self.has_buffer_local_binding_symbol(buffer_id, &restore.name))
         {
@@ -4075,7 +4075,7 @@ impl Interpreter {
         // `if (! NILP (Vsignal_hook_function) && !oom)': edebug's hook,
         // with room for it on the stack.
         let hook = self
-            .symbol_value_key(cached_symbol!("signal-hook-function"))
+            .symbol_value_key(slot_key!("signal-hook-function"))
             .unwrap_or(Value::Nil);
         // A nil ERROR-SYMBOL is the memory-full form (`oom'): no hook, and
         // no signaling function.
@@ -4149,7 +4149,7 @@ impl Interpreter {
     ) -> Result<bool, LispError> {
         let clause = self.catching_clause(error, native);
         let debug_on_signal = self
-            .symbol_value_key(cached_symbol!("debug-on-signal"))
+            .symbol_value_key(slot_key!("debug-on-signal"))
             .is_some_and(|value| value.is_truthy());
         if !debug_on_signal
             && !matches!(
@@ -4261,11 +4261,11 @@ impl Interpreter {
                 .iter()
                 .any(|name| name.is(cached_symbol!("quit")));
         let wanted = if quit {
-            self.symbol_value_key(cached_symbol!("debug-on-quit"))
+            self.symbol_value_key(slot_key!("debug-on-quit"))
                 .is_some_and(|value| value.is_truthy())
         } else {
             let list = self
-                .symbol_value_key(cached_symbol!("debug-on-error"))
+                .symbol_value_key(slot_key!("debug-on-error"))
                 .unwrap_or(Value::Nil);
             wants_debugger(list, &conditions)
         };
@@ -4305,7 +4305,7 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<bool, LispError> {
         let ignored = self
-            .symbol_value_key(cached_symbol!("debug-ignored-errors"))
+            .symbol_value_key(slot_key!("debug-ignored-errors"))
             .unwrap_or(Value::Nil);
         let mut message = None;
         let mut tail = ignored;
@@ -4740,12 +4740,12 @@ fn buffer_field_slot(symbol: &SymbolName) -> Option<BufferFieldSlot> {
             BufferFieldSlot::FileName,
         ),
         (
-            cached_symbol!("buffer-file-truename"),
+            slot_key!("buffer-file-truename"),
             BufferFieldSlot::FileTruename,
         ),
-        (cached_symbol!("mark-active"), BufferFieldSlot::MarkActive),
+        (slot_key!("mark-active"), BufferFieldSlot::MarkActive),
         (
-            cached_symbol!("enable-multibyte-characters"),
+            slot_key!("enable-multibyte-characters"),
             BufferFieldSlot::Multibyte,
         ),
         (
@@ -5155,7 +5155,7 @@ mod forwarded_eval_cell_tests {
         let mut env = Env::new();
         let table = hold_a_load_path(&mut interp, &mut env);
         assert!(matches!(
-            cached_symbol!("load-path").symbol().cell().forward(),
+            slot_key!("load-path").symbol().cell().forward(),
             Some(LispFwd::Obj(variable))
                 if std::ptr::eq(variable.as_ptr(), &interp.c_variables.load_path)
         ));
@@ -5204,7 +5204,7 @@ mod forwarded_eval_cell_tests {
         )
         .expect("a store");
         let mut copy = interp.deep_clone_image();
-        let symbol = cached_symbol!("throw-on-input").symbol();
+        let symbol = slot_key!("throw-on-input").symbol();
         assert!(matches!(
             symbol.cell().forward(),
             Some(LispFwd::Obj(variable))

@@ -740,7 +740,7 @@ impl<'a> ModeLine<'a> {
                 }
                 let prec = precision - n;
                 if c == 'M' {
-                    let global = bvar(interp, cached_symbol!("global-mode-string"));
+                    let global = bvar(interp, slot_key!("global-mode-string"));
                     n += self.display_mode_element(
                         interp, env, depth, field, prec, global, props, risky,
                     )?;
@@ -1017,7 +1017,7 @@ impl<'a> ModeLine<'a> {
                     // Lisp of the elements before.
                     let class = crate::lisp::primitives::invisibility::text_prop_means_invisible(
                         invisible,
-                        bvar(interp, cached_symbol!("buffer-invisibility-spec")),
+                        bvar(interp, slot_key!("buffer-invisibility-spec")),
                     );
                     if class != 0 {
                         let mut skip = pos;
@@ -1436,13 +1436,11 @@ impl ModeLine<'_> {
                 return Ok(text(&pint2str(width, shown)));
             }
             'e' => {
-                return Ok(text(
-                    if bvar(interp, cached_symbol!("memory-full")).is_nil() {
-                        ""
-                    } else {
-                        "!MEM FULL! "
-                    },
-                ));
+                return Ok(text(if bvar(interp, slot_key!("memory-full")).is_nil() {
+                    ""
+                } else {
+                    "!MEM FULL! "
+                }));
             }
             'F' => {
                 // The frame's title, else its name (a terminal frame's).
@@ -1477,7 +1475,7 @@ impl ModeLine<'_> {
                 }));
             }
             'l' => return Ok(text(&self.line_number_spec(interp, width))),
-            'm' => bvar(interp, cached_symbol!("mode-name")),
+            'm' => bvar(interp, slot_key!("mode-name")),
             'n' => {
                 let buffer = interp.buffer.borrow();
                 if buffer.point_min() > 1 || buffer.point_max() < buffer.size_total() + 1 {
@@ -1568,8 +1566,7 @@ impl ModeLine<'_> {
         if base.pos == -1 {
             return no_value();
         }
-        if let Some(limit) =
-            bvar(interp, cached_symbol!("line-number-display-limit")).integer_value()
+        if let Some(limit) = bvar(interp, slot_key!("line-number-display-limit")).integer_value()
             && (zv - begv) as i64 > limit
         {
             // If the buffer is very big, don't waste time.
@@ -1579,7 +1576,7 @@ impl ModeLine<'_> {
             return no_value();
         }
         let selective = {
-            let value = bvar(interp, cached_symbol!("selective-display"));
+            let value = bvar(interp, slot_key!("selective-display"));
             !value.is_nil() && value.integer_value().is_none()
         };
         let (mut line, linepos) =
@@ -1597,7 +1594,7 @@ impl ModeLine<'_> {
             base.number = topline;
             base.pos = begv as i64;
         } else if nlines < height + 25 || nlines > height * 3 + 50 || linepos == begv {
-            let limit_width = bvar(interp, cached_symbol!("line-number-display-limit-width"))
+            let limit_width = bvar(interp, slot_key!("line-number-display-limit-width"))
                 .integer_value()
                 .unwrap_or(200);
             let distance = if limit_width < 0 {
@@ -1789,7 +1786,7 @@ fn decode_mode_spec_coding(
         // Not yet decided.
         None => {
             buf.push(if multibyte { '-' } else { ' ' });
-            bvar(interp, cached_symbol!("eol-mnemonic-undecided"))
+            bvar(interp, slot_key!("eol-mnemonic-undecided"))
         }
         Some((mnemonic, eol_value)) => {
             buf.push(if multibyte {
@@ -1800,14 +1797,14 @@ fn decode_mode_spec_coding(
             bvar(
                 interp,
                 if eol_value.is_key(cached_symbol!("unix")) {
-                    cached_symbol!("eol-mnemonic-unix")
+                    slot_key!("eol-mnemonic-unix")
                 } else if eol_value.is_key(cached_symbol!("dos")) {
-                    cached_symbol!("eol-mnemonic-dos")
+                    slot_key!("eol-mnemonic-dos")
                 } else if eol_value.is_key(cached_symbol!("mac")) {
-                    cached_symbol!("eol-mnemonic-mac")
+                    slot_key!("eol-mnemonic-mac")
                 } else {
                     // A vector of subsidiaries: not yet decided.
-                    cached_symbol!("eol-mnemonic-undecided")
+                    slot_key!("eol-mnemonic-undecided")
                 },
             )
         }
@@ -2099,7 +2096,7 @@ pub(super) fn display_mode_line(
     compact: bool,
     cells: &dyn ModeLineCells,
 ) -> Result<(String, FaceSpans), LispError> {
-    let tab_width = match bvar(interp, cached_symbol!("tab-width")).kind() {
+    let tab_width = match bvar(interp, slot_key!("tab-width")).kind() {
         Kind::Integer(width) if (1..=1000).contains(&width) => width as usize,
         _ => 8,
     };
@@ -2119,7 +2116,7 @@ pub(super) fn display_mode_line(
     // record_unwind_save_match_data.
     let match_data = primitive(interp, env, "match-data", &[])?;
     let result = (|| -> Result<(), LispError> {
-        let compact_value = bvar(interp, cached_symbol!("mode-line-compact"));
+        let compact_value = bvar(interp, slot_key!("mode-line-compact"));
         if !compact || compact_value.is_nil() {
             ml.display_mode_element(interp, env, 0, 0, 0, format, Value::Nil, false)?;
             return Ok(());

@@ -78,11 +78,11 @@ fn self_insert_command(
     };
     let c = match args.get(1).filter(|value| !value.is_nil()) {
         Some(c) => {
-            interp.set_symbol_value_key(cached_symbol!("last-command-event"), *c);
+            interp.set_symbol_value_key(slot_key!("last-command-event"), *c);
             *c
         }
         None => interp
-            .symbol_value_key(cached_symbol!("last-command-event"))
+            .symbol_value_key(slot_key!("last-command-event"))
             .unwrap_or(Value::Nil),
     };
     if n < 0 {
@@ -96,7 +96,7 @@ fn self_insert_command(
     match c.kind() {
         Kind::Integer(code) if (0..=0x3F_FFFF).contains(&code) => {
             let table = interp
-                .symbol_value_key(cached_symbol!("translation-table-for-input"))
+                .symbol_value_key(slot_key!("translation-table-for-input"))
                 .unwrap_or(Value::Nil);
             let character = translate_char(interp, &table, code as u32);
             if internal_self_insert(interp, character, n, env)? == 2 {
@@ -187,7 +187,7 @@ fn internal_self_insert(
         syntax::syntax_entry_for_code(interp, interp.current_syntax_table_id(), code).class
     };
     let point = interp.current_buffer().pt();
-    if truthy(interp, cached_symbol!("abbrev-mode"))
+    if truthy(interp, slot_key!("abbrev-mode"))
         && syntax_class(interp, c) != syntax::SyntaxClass::Word
         && !truthy(interp, cached_symbol!("buffer-read-only"))
         && point > interp.current_buffer().begv()
@@ -265,7 +265,7 @@ fn internal_self_insert(
             .is_some_and(|value| value.is_truthy()),
         _ => c == u32::from(b' ') || c == u32::from(b'\n'),
     };
-    if auto_fill_character && truthy(interp, cached_symbol!("auto-fill-function")) {
+    if auto_fill_character && truthy(interp, slot_key!("auto-fill-function")) {
         // After a newline, fill the line it ends, with the newline in
         // place already.
         if c == u32::from(b'\n') {
@@ -1184,7 +1184,7 @@ define_dispatch!(
                 let buffer_id = interp.current_buffer_id();
                 interp.set_buffer_local_value_symbol(
                     buffer_id,
-                    &cached_symbol!("buffer-saved-size").with(Clone::clone),
+                    &slot_key!("buffer-saved-size").with(Clone::clone),
                     Value::Integer(0),
                 );
                 Ok(Value::Nil)
@@ -1204,7 +1204,7 @@ define_dispatch!(
                 };
                 if args.get(2).is_some_and(Value::is_truthy) {
                     let extractor = interp
-                        .symbol_value_key(cached_symbol!("region-extract-function"))
+                        .symbol_value_key(slot_key!("region-extract-function"))
                         .ok_or_else(|| LispError::Void(Value::symbol("region-extract-function")))?;
                     let bounds = call_function_value(
                         interp,
@@ -1922,7 +1922,7 @@ pub(crate) fn iterator_first_visible(
 /// than the batch model: Fvertical_motion's `noninteractive' test.
 pub(crate) fn interactive_motion(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("noninteractive"))
+        .symbol_value_key(slot_key!("noninteractive"))
         .is_some_and(|value| value.is_nil())
 }
 
@@ -2310,7 +2310,7 @@ pub(crate) fn visual_segment_starts(
 ) -> Vec<usize> {
     let mut starts = vec![bol];
     if interp
-        .symbol_value_key(cached_symbol!("truncate-lines"))
+        .symbol_value_key(slot_key!("truncate-lines"))
         .is_some_and(|value| value.is_truthy())
     {
         return starts;
@@ -2507,7 +2507,7 @@ fn display_motion_width(
     }
     if character == '\t' {
         let tab_width = interp
-            .symbol_value_key(cached_symbol!("tab-width"))
+            .symbol_value_key(slot_key!("tab-width"))
             .and_then(|value| value.integer_value())
             .unwrap_or(8)
             .max(1);
@@ -2516,7 +2516,7 @@ fn display_motion_width(
     }
     if character.is_control() {
         return if interp
-            .symbol_value_key(cached_symbol!("ctl-arrow"))
+            .symbol_value_key(slot_key!("ctl-arrow"))
             .is_some_and(|value| value.is_truthy())
         {
             2
@@ -2687,7 +2687,7 @@ pub(super) fn display_motion(
     // canonical display cell.
     width = width.max(1);
     let truncates_partial_window = match interp
-        .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
+        .symbol_value_key(slot_key!("truncate-partial-width-windows"))
         .map(|v| v.kind())
     {
         Some(Kind::Integer(threshold)) => width + 1 < interp.frame_width() && width + 1 < threshold,
@@ -2697,7 +2697,7 @@ pub(super) fn display_motion(
     let truncates = hscroll > 0
         || truncates_partial_window
         || interp
-            .symbol_value_key(cached_symbol!("truncate-lines"))
+            .symbol_value_key(slot_key!("truncate-lines"))
             .is_some_and(|value| value.is_truthy());
     let left_margin = if hscroll > 0 { 1 - hscroll } else { 0 };
 
@@ -3538,7 +3538,7 @@ pub(crate) fn current_column(
     // from the line's start, an approximation, which is not recorded.
     if interp.buffer.borrow().long_line_optimizations_p()
         && let Some(Kind::Integer(threshold)) = interp
-            .symbol_value_key(cached_symbol!("long-line-threshold"))
+            .symbol_value_key(slot_key!("long-line-threshold"))
             .map(|value| value.kind())
         && (point - bol) as i64 > threshold
     {
@@ -3568,15 +3568,15 @@ fn plain_current_column(interp: &Interpreter, bol: usize, point: usize) -> Optio
     }
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(cached_symbol!("tab-width"))
+        .symbol_value_key(slot_key!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8) as usize;
     let ctl_arrow = interp
-        .symbol_value_key(cached_symbol!("ctl-arrow"))
+        .symbol_value_key(slot_key!("ctl-arrow"))
         .is_some_and(|value| value.is_truthy());
     let selective_display = interp
-        .symbol_value_key(cached_symbol!("selective-display"))
+        .symbol_value_key(slot_key!("selective-display"))
         .is_some_and(|value| matches!(value.kind(), Kind::T));
     let display_table = crate::lisp::primitives::buffer_display_table(interp);
     let buffer = interp.buffer.borrow();
@@ -3669,12 +3669,12 @@ pub(super) fn indent_to(
     }
     // SANE_TAB_WIDTH.
     let tab_width = interp
-        .symbol_value_key(cached_symbol!("tab-width"))
+        .symbol_value_key(slot_key!("tab-width"))
         .and_then(|value| value.integer_value())
         .filter(|width| (1..=1000).contains(width))
         .unwrap_or(8);
     if interp
-        .symbol_value_key(cached_symbol!("indent-tabs-mode"))
+        .symbol_value_key(slot_key!("indent-tabs-mode"))
         .is_some_and(|value| value.is_truthy())
     {
         let tabs = min_col / tab_width - from_col / tab_width;

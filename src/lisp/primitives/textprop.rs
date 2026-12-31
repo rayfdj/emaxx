@@ -754,7 +754,7 @@ pub(crate) fn text_property_stickiness(
 ) -> Result<i32, LispError> {
     let prev_pos = Value::Integer(pos - 1);
     let defaults = interp
-        .symbol_value_key(cached_symbol!("text-property-default-nonsticky"))
+        .symbol_value_key(slot_key!("text-property-default-nonsticky"))
         .unwrap_or(Value::Nil);
     // Fassq, which signals for DEFAULTS not a list.
     let default = crate::intervals::assq_by(|car| prop.is(car), defaults)?;
@@ -1392,7 +1392,7 @@ pub(crate) fn update_buffer_properties(
         return Ok(());
     }
     let fontified = interp
-        .symbol_value_key(cached_symbol!("buffer-access-fontified-property"))
+        .symbol_value_key(slot_key!("buffer-access-fontified-property"))
         .unwrap_or(Value::Nil);
     let (start, end) = (Value::Integer(start as i64), Value::Integer(end as i64));
     if !fontified.is_nil()

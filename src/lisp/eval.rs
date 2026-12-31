@@ -723,7 +723,7 @@ pub(crate) fn native_per_buffer_slot(symbol: &SymbolName) -> Option<PerBufferSlo
     }
     let always_local = symbol.cell().flags.get() & symbol_cell_flags::ALWAYS_LOCAL != 0;
     let permanent = cached_symbol!("buffer-file-coding-system").with(|key| key == symbol)
-        || cached_symbol!("truncate-lines").with(|key| key == symbol);
+        || slot_key!("truncate-lines").with(|key| key == symbol);
     Some(PerBufferSlot {
         always_local,
         permanent,
@@ -9281,9 +9281,7 @@ impl Interpreter {
         // its order: no D-Bus (HAVE_DBUS) or w32 events, threads and inotify
         // file notification as in this build, and no `select-window' (GNU
         // keeps that one commented out).
-        if let Some(special_event_map) =
-            interp.symbol_value_key(cached_symbol!("special-event-map"))
-        {
+        if let Some(special_event_map) = interp.symbol_value_key(slot_key!("special-event-map")) {
             for (event, command) in [
                 ("delete-frame", "handle-delete-frame"),
                 ("ns-put-working-text", "ns-put-working-text"),
@@ -9311,16 +9309,16 @@ impl Interpreter {
         }
         // keymap.c: DEFVAR_LISP's nil.  subr.el and simple.el's
         // `define-minor-mode' forms fill this and `minor-mode-list'.
-        interp.set_global_binding_key(cached_symbol!("minor-mode-map-alist"), Value::Nil);
+        interp.set_global_binding_key(slot_key!("minor-mode-map-alist"), Value::Nil);
         interp.define_per_buffer_special("font-lock-mode", Value::Nil);
         interp.define_per_buffer_special("font-lock-fontified", Value::Nil);
         // buffer_defaults' slots (every buffer has its own; see
         // `reset_always_local_slots').
         interp.set_global_binding_key(
-            cached_symbol!("major-mode"),
+            slot_key!("major-mode"),
             Value::Symbol("fundamental-mode".into()),
         );
-        interp.set_global_binding_key(cached_symbol!("mode-name"), Value::Nil);
+        interp.set_global_binding_key(slot_key!("mode-name"), Value::Nil);
         // buffer.c:4794 seeds the C default as the string "%-", with the
         // comment "real setup is done in bindings.el"; that preloaded file
         // installs the real spec and its `standard-value'.  Transcribing
@@ -9642,9 +9640,9 @@ impl Interpreter {
         // callint.c DEFVAR_KBOARD/DEFVAR_LISP variables.  Command helpers
         // dynamically bind these around calls into separately defined
         // functions, so lexical code must still observe the active prefix.
-        interp.set_global_binding_key(cached_symbol!("prefix-arg"), Value::Nil);
-        interp.set_global_binding_key(cached_symbol!("last-prefix-arg"), Value::Nil);
-        interp.set_global_binding_key(cached_symbol!("current-prefix-arg"), Value::Nil);
+        interp.set_global_binding_key(slot_key!("prefix-arg"), Value::Nil);
+        interp.set_global_binding_key(slot_key!("last-prefix-arg"), Value::Nil);
+        interp.set_global_binding_key(slot_key!("current-prefix-arg"), Value::Nil);
         // keyboard.c exposes command-loop state through DEFVAR_LISP and
         // DEFVAR_KBOARD.  Those C definitions are special declarations just
         // like Lisp `defvar': a lexical `let' around a call must be visible
@@ -10098,7 +10096,7 @@ impl Interpreter {
 
     pub fn current_global_map_value(&self) -> Value {
         self.current_global_map
-            .or_else(|| self.symbol_value_key(cached_symbol!("global-map")))
+            .or_else(|| self.symbol_value_key(slot_key!("global-map")))
             .unwrap_or(Value::Nil)
     }
 
@@ -10119,7 +10117,7 @@ impl Interpreter {
         self.c_variables.load_path.set(value);
         // init_lread writes the C slot. After makunbound that slot is
         // independent of the now-plain Lisp symbol (data.c:set_internal).
-        if !self.forwarded_variable_detached(&cached_symbol!("load-path").symbol()) {
+        if !self.forwarded_variable_detached(&slot_key!("load-path").symbol()) {
             self.set_symbol_value_cell("load-path", value);
         }
     }

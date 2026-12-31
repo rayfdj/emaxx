@@ -379,7 +379,7 @@ fn setting_predicate(
     thing: Value,
 ) -> Result<Option<Value>, LispError> {
     let settings = interp
-        .symbol_value_key(cached_symbol!("treesit-thing-settings"))
+        .symbol_value_key(slot_key!("treesit-thing-settings"))
         .unwrap_or(Value::Nil);
     for language_entry in settings.to_vec()? {
         let values = language_entry.to_vec()?;

@@ -1297,7 +1297,7 @@ pub(crate) fn gc_tuning(interpreter: &Interpreter) -> (i64, Option<f64>) {
     // variables' current values, read from their symbols.
     MEMORY_FULL.store(
         interpreter
-            .symbol_value_key(cached_symbol!("memory-full"))
+            .symbol_value_key(slot_key!("memory-full"))
             .is_some_and(|value| !value.is_nil()),
         std::sync::atomic::Ordering::Relaxed,
     );
@@ -6945,7 +6945,7 @@ extern "C" fn runtime_sanitizer_assert(value: NativeWord, kind: NativeWord) -> N
             let interpreter = unsafe { &mut *active.interpreter.get() };
             let environment = unsafe { &mut *active.environment.get() };
             if !interpreter
-                .symbol_value_key(cached_symbol!("comp-sanitizer-active"))
+                .symbol_value_key(slot_key!("comp-sanitizer-active"))
                 .is_some_and(|active| active.is_truthy())
             {
                 return Ok(0);
@@ -14264,7 +14264,7 @@ mod tests {
         let mut environment = Env::new();
         let mut runtime = NativeRuntime::default();
         let tag = "cl-struct-type-boundary-probe";
-        interpreter.set_global_binding_key(cached_symbol!("cl-old-struct-compat-mode"), Value::T);
+        interpreter.set_global_binding_key(slot_key!("cl-old-struct-compat-mode"), Value::T);
         interpreter.put_symbol_property("type-boundary-probe", "cl--class", Value::T);
         interpreter.set_function_binding(tag, Some(Value::symbol(":quick-object-witness-check")));
         let vector = Value::vector(vec![Value::symbol(tag)]);
@@ -14302,8 +14302,8 @@ mod tests {
         let record = interpreter.create_record("type-boundary-probe", vec![Value::Nil]);
         // Internal negative control, not a claim that Lisp may set these
         // constants. Fcl_type_of must not read their Lisp value cells at all.
-        interpreter.set_global_binding_key(cached_symbol!("most-positive-fixnum"), Value::Nil);
-        interpreter.set_global_binding_key(cached_symbol!("most-negative-fixnum"), Value::Nil);
+        interpreter.set_global_binding_key(slot_key!("most-positive-fixnum"), Value::Nil);
+        interpreter.set_global_binding_key(slot_key!("most-negative-fixnum"), Value::Nil);
         for (value, expected) in [
             (Value::Nil, "null"),
             (Value::T, "boolean"),
@@ -15953,7 +15953,7 @@ mod tests {
             .expect("automatic collection finishes through native entry");
         assert_eq!(runtime.heap.gc.collections, 2);
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("gcs-done")),
+            interpreter.symbol_value_key(slot_key!("gcs-done")),
             Some(Value::Integer(1))
         );
         assert_eq!(
@@ -15969,7 +15969,7 @@ mod tests {
             Some(Value::Nil)
         );
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("gc-elapsed")),
+            interpreter.symbol_value_key(slot_key!("gc-elapsed")),
             Some(Value::Nil)
         );
         assert!(!interpreter.garbage_collection_is_inhibited());
@@ -20114,8 +20114,8 @@ mod tests {
         let mut environment = Env::new();
         let mut runtime = NativeRuntime::default();
         let payload = Value::list([Value::symbol("error"), Value::string("allocation-probe-47")]);
-        interpreter.set_symbol_value_key(cached_symbol!("memory-signal-data"), payload);
-        interpreter.set_symbol_value_key(cached_symbol!("memory-full"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("memory-signal-data"), payload);
+        interpreter.set_symbol_value_key(slot_key!("memory-full"), Value::Nil);
         for code in [97, 128, 0x20_0000] {
             let args = [Value::Integer(1_i64 << 58), Value::Integer(code)];
             let error = crate::lisp::primitives::call(
@@ -20137,7 +20137,7 @@ mod tests {
                 .expect_err("native nonlocal exit carries the same Lisp condition");
             assert!(crate::lisp::eval::error_condition_value(&error).eq_value(payload));
             assert_eq!(
-                interpreter.symbol_value_key(cached_symbol!("memory-full")),
+                interpreter.symbol_value_key(slot_key!("memory-full")),
                 Some(Value::Nil)
             );
         }

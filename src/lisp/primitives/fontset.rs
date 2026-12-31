@@ -622,7 +622,7 @@ pub(crate) fn new_fontset(
                 .symbol_value_symbol(&SymbolName::intern_str("fontset-alias-alist"))
                 .unwrap_or(Value::Nil);
             interp.set_global_binding_key(
-                cached_symbol!("fontset-alias-alist"),
+                slot_key!("fontset-alias-alist"),
                 Value::cons(Value::cons(name, short_name), aliases),
             );
             font::aset(

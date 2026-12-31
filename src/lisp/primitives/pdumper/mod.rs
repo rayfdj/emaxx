@@ -31,7 +31,7 @@ pub(crate) fn dump_emacs_portable(
 ) -> Result<Value, LispError> {
     // eassert (initialized): a primitive only runs in an initialized image.
     if !interp
-        .symbol_value_key(cached_symbol!("noninteractive"))
+        .symbol_value_key(slot_key!("noninteractive"))
         .is_some_and(|value| value.is_truthy())
     {
         return Err(LispError::Signal(
@@ -140,10 +140,10 @@ impl DumpContextVariables {
     }
 
     fn leave(self, interp: &mut Interpreter) {
-        interp.set_global_binding_key(cached_symbol!("purify-flag"), self.old_purify_flag);
+        interp.set_global_binding_key(slot_key!("purify-flag"), self.old_purify_flag);
         interp.set_global_binding_key(cached_symbol!("post-gc-hook"), self.old_post_gc_hook);
         interp.set_global_binding_key(
-            cached_symbol!("process-environment"),
+            slot_key!("process-environment"),
             self.old_process_environment,
         );
     }

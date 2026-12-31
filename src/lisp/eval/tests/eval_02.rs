@@ -1841,7 +1841,7 @@ fn byte_compile_file_uses_dynamic_log_buffer_across_helper_call() {
 fn bytecomp_tests_suppression_helper_matches_prefixless_defvar() {
     run_with_large_stack(|| {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_global_binding_key(cached_symbol!("noninteractive"), Value::T);
+        interp.set_global_binding_key(slot_key!("noninteractive"), Value::T);
         let path = upstream_emacs_repo().join("test/lisp/emacs-lisp/bytecomp-tests.el");
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         assert_eq!(
@@ -1863,7 +1863,7 @@ fn bytecomp_tests_suppression_helper_matches_prefixless_defvar() {
 fn bytecomp_tests_suppression_case_passes_in_default_ert_run() {
     run_with_large_stack(|| {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_global_binding_key(cached_symbol!("noninteractive"), Value::T);
+        interp.set_global_binding_key(slot_key!("noninteractive"), Value::T);
         let path = upstream_emacs_repo().join("test/lisp/emacs-lisp/bytecomp-tests.el");
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         let selector =
@@ -6724,7 +6724,7 @@ fn membership_checks_quit_after_the_same_traversals_as_gnu() {
                 .expect("FOR_EACH_TAIL returns a second-element match before checking quit");
         assert_eq!(found.word(), list.cdr().expect("second cell").word());
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("quit-flag")),
+            interp.symbol_value_key(slot_key!("quit-flag")),
             Some(Value::T)
         );
         let error =
@@ -6735,7 +6735,7 @@ fn membership_checks_quit_after_the_same_traversals_as_gnu() {
             Value::list([Value::symbol("quit")])
         );
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("quit-flag")),
+            interp.symbol_value_key(slot_key!("quit-flag")),
             Some(Value::Nil)
         );
     }
@@ -6824,8 +6824,8 @@ fn cl_defmacro_autoloads_and_expands_in_batch_runtime() {
         let load_path = crate::compat::emaxx_upstream_load_path(&emacs_repo).unwrap();
         let mut interp = Interpreter::new();
         interp.set_load_path(load_path);
-        interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
-        interp.set_symbol_value_key(cached_symbol!("command-line-args-left"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
+        interp.set_symbol_value_key(slot_key!("command-line-args-left"), Value::Nil);
         let _ = interp.load_target("backquote");
         load_gnu_batch_runtime(&mut interp);
         assert_eq!(
@@ -7124,7 +7124,7 @@ fn selected_gnu_elc_never_falls_back_to_its_sibling_source() {
         let mut source_interp = Interpreter::new();
         source_interp.set_load_path(vec![root.clone()]);
         source_interp.set_symbol_value_key(
-            cached_symbol!("load-suffixes"),
+            slot_key!("load-suffixes"),
             Value::list([Value::string(".el")]),
         );
         assert_eq!(source_interp.load_target("sample").unwrap(), source);
@@ -8371,8 +8371,8 @@ fn mouse_wheel_mode_binds_scroll_command() {
         let load_path = crate::compat::emaxx_upstream_load_path(&emacs_repo).unwrap();
         let mut interp = Interpreter::new();
         interp.set_load_path(load_path);
-        interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
-        interp.set_symbol_value_key(cached_symbol!("command-line-args-left"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("noninteractive"), Value::T);
+        interp.set_symbol_value_key(slot_key!("command-line-args-left"), Value::Nil);
         let _ = interp.load_target("backquote");
         load_gnu_batch_runtime(&mut interp);
 

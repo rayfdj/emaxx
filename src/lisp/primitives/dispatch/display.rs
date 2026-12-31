@@ -121,7 +121,7 @@ pub(crate) fn truncate_echo_area(
         .forwarded_c_value("noninteractive")
         .is_some_and(|value| value.is_truthy());
     let executing_macro = interp
-        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
+        .symbol_value_key(slot_key!("executing-kbd-macro"))
         .is_some_and(|value| value.is_truthy());
     let Some(message) = echo_area_message_value() else {
         return Ok(());
@@ -261,7 +261,7 @@ pub(crate) fn message_to_stderr(
             let coding = interp
                 .forwarded_c_value_key(cached_symbol!("coding-system-for-write"))
                 .filter(|value| !value.is_nil())
-                .or_else(|| interp.forwarded_c_value_key(cached_symbol!("locale-coding-system")))
+                .or_else(|| interp.forwarded_c_value_key(slot_key!("locale-coding-system")))
                 .unwrap_or(Value::Nil);
             let encoded = if coding.is_nil() {
                 *message
@@ -459,7 +459,7 @@ pub(crate) fn message3_nolog(
     }
     // INTERACTIVE: nothing is shown while a keyboard macro executes.
     if interp
-        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
+        .symbol_value_key(slot_key!("executing-kbd-macro"))
         .is_some_and(|value| value.is_truthy())
     {
         return Ok(());
@@ -664,10 +664,10 @@ fn log_message_dolog(
     // message_dolog reads the two C variables (DEFVAR_LISP, so never
     // lexically bound) by their symbols.
     let buffer_name = interp
-        .symbol_value_key(cached_symbol!("messages-buffer-name"))
+        .symbol_value_key(slot_key!("messages-buffer-name"))
         .filter(|value| matches!(value.kind(), Kind::StringObject(_)));
     let log_max = interp
-        .symbol_value_key(cached_symbol!("message-log-max"))
+        .symbol_value_key(slot_key!("message-log-max"))
         .unwrap_or(Value::T);
     if log_max.is_nil() {
         return Ok(());
@@ -684,7 +684,7 @@ fn log_message_dolog(
     };
     // xdisp.c message_dolog: `buffer-undo-list' is t and
     // `cache-long-scans' nil in the log buffer on every message.
-    cached_symbol!("cache-long-scans")
+    slot_key!("cache-long-scans")
         .with(|symbol| interp.set_buffer_local_value_symbol(buffer_id, symbol, Value::Nil));
     // The log is the current buffer for its changes, whose marker
     // adjustments make adjust_suspend_auto_hscroll's check.
@@ -880,7 +880,7 @@ fn strtoimax(input: &[u8]) -> (i64, &[u8]) {
 /// the terminal's bell.
 pub(crate) fn ring_bell(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
     let function = interp
-        .symbol_value_key(cached_symbol!("ring-bell-function"))
+        .symbol_value_key(slot_key!("ring-bell-function"))
         .unwrap_or(Value::Nil);
     if function.is_nil() {
         // FRAME_TERMINAL (f)->ring_bell_hook: the initial terminal (the
@@ -899,9 +899,9 @@ pub(crate) fn ring_bell(interp: &mut Interpreter, env: &mut Env) -> Result<(), L
             .and_then(|()| output.flush())
             .map_err(|error| LispError::Signal(error.to_string()));
     }
-    interp.set_symbol_value_key(cached_symbol!("ring-bell-function"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("ring-bell-function"), Value::Nil);
     interp.call_function_value(function, None, &[], env)?;
-    interp.set_symbol_value_key(cached_symbol!("ring-bell-function"), function);
+    interp.set_symbol_value_key(slot_key!("ring-bell-function"), function);
     Ok(())
 }
 
@@ -917,7 +917,7 @@ pub(crate) fn bitch_at_user(interp: &mut Interpreter, env: &mut Env) -> Result<(
         return Ok(());
     }
     if interp
-        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
+        .symbol_value_key(slot_key!("executing-kbd-macro"))
         .is_some_and(|value| value.is_truthy())
     {
         return Err(LispError::SignalValue(Value::list([
@@ -1015,13 +1015,13 @@ pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
 fn current_bidi_paragraph_direction_value(interp: &Interpreter) -> Value {
     if !interp.current_buffer().multibyte()
         || interp
-            .symbol_value_key(cached_symbol!("bidi-display-reordering"))
+            .symbol_value_key(slot_key!("bidi-display-reordering"))
             .is_some_and(|value| value.is_nil())
     {
         return Value::symbol("left-to-right");
     }
     if let Some(direction) = interp
-        .symbol_value_key(cached_symbol!("bidi-paragraph-direction"))
+        .symbol_value_key(slot_key!("bidi-paragraph-direction"))
         .filter(|value| !value.is_nil())
     {
         return direction;
@@ -1237,7 +1237,7 @@ pub(crate) fn mark_window_display_inaccurate(interp: &mut Interpreter, window: W
 /// string, so the next redisplay draws its arrow afresh.
 fn mark_overlay_arrows_inaccurate(interp: &mut Interpreter) {
     let mut list = interp
-        .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
+        .symbol_value_key(slot_key!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     while let Some((variable, rest)) = list.cons_values() {
         if variable.is_symbol() {
@@ -2542,7 +2542,7 @@ pub(crate) fn window_face_spans(
         // uses, which is how comint's font-lock-face-only output reaches
         // the glass.
         let face_aliases: Vec<Value> = interp
-            .buffer_local_value_key(buffer_id, cached_symbol!("char-property-alias-alist"))
+            .buffer_local_value_key(buffer_id, slot_key!("char-property-alias-alist"))
             .and_then(|value| value.to_vec().ok())
             .unwrap_or_default()
             .into_iter()
@@ -2568,7 +2568,7 @@ pub(crate) fn window_face_spans(
             && !(region_for_selected
                 && is_current
                 && interp
-                    .symbol_value_key(cached_symbol!("mark-active"))
+                    .symbol_value_key(slot_key!("mark-active"))
                     .is_some_and(|active| active.is_truthy()))
         {
             return spans;
@@ -2658,10 +2658,10 @@ pub(crate) fn window_face_spans(
     if region_for_selected
         && is_current
         && interp
-            .symbol_value_key(cached_symbol!("transient-mark-mode"))
+            .symbol_value_key(slot_key!("transient-mark-mode"))
             .is_some_and(|mode| mode.is_truthy())
         && interp
-            .symbol_value_key(cached_symbol!("mark-active"))
+            .symbol_value_key(slot_key!("mark-active"))
             .is_some_and(|active| active.is_truthy())
         // The buffer's mark marker is native buffer.c state; `mark' itself
         // is GNU simple.el's and must not enter the native dispatcher.
@@ -3510,7 +3510,7 @@ fn split_window_tree(
     let old_parent = old_window.parent_window();
     let limit_is_t = matches!(
         interp
-            .symbol_value_key(cached_symbol!("window-combination-limit"))
+            .symbol_value_key(slot_key!("window-combination-limit"))
             .map(|value| value.kind()),
         Some(Kind::T)
     );
@@ -3526,7 +3526,7 @@ fn split_window_tree(
         frame_selected_window(frame)
     };
     let resize = interp
-        .symbol_value_key(cached_symbol!("window-combination-resize"))
+        .symbol_value_key(slot_key!("window-combination-resize"))
         .is_some_and(|value| value.is_truthy());
     if window_is_minibuffer(old_window) {
         return Err(LispError::Signal(
@@ -4687,7 +4687,7 @@ pub(crate) fn window_line_number_layout(
         _ => LineNumberMode::Absolute,
     };
     let current_absolute =
-        buffer_local(cached_symbol!("display-line-numbers-current-absolute")).is_truthy();
+        buffer_local(slot_key!("display-line-numbers-current-absolute")).is_truthy();
     let offset = match mode {
         LineNumberMode::Absolute => buffer_local(cached_symbol!("display-line-numbers-offset"))
             .as_integer()
@@ -4732,8 +4732,8 @@ pub(crate) fn window_line_number_layout(
         current_absolute,
         offset,
         widen,
-        major_tick: tick(cached_symbol!("display-line-numbers-major-tick")),
-        minor_tick: tick(cached_symbol!("display-line-numbers-minor-tick")),
+        major_tick: tick(slot_key!("display-line-numbers-major-tick")),
+        minor_tick: tick(slot_key!("display-line-numbers-minor-tick")),
     })
 }
 
@@ -5235,7 +5235,7 @@ define_dispatch!(
                     .symbol_value_key(cached_symbol!("last-nonmenu-event"))
                     .unwrap_or(Value::Nil);
                 let use_dialog_box = interp
-                    .symbol_value_key(cached_symbol!("use-dialog-box"))
+                    .symbol_value_key(slot_key!("use-dialog-box"))
                     .is_some_and(|value| value.is_truthy());
                 let after_mouse = last_nonmenu_event.is_nil()
                     || matches!(last_nonmenu_event.kind(), Kind::Cons(_));
@@ -5250,7 +5250,7 @@ define_dispatch!(
                 need_args(name, args, 0)?;
                 // GNU batch mode has no echo area; `current-message' is nil.
                 if interp
-                    .symbol_value_key(cached_symbol!("noninteractive"))
+                    .symbol_value_key(slot_key!("noninteractive"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     return Ok(Value::Nil);
@@ -5309,7 +5309,7 @@ define_dispatch!(
                 // into a clean exit (2026-08-23 audit finding 80).
                 if !minibuffer_quit
                     && interp
-                        .symbol_value_key(cached_symbol!("noninteractive"))
+                        .symbol_value_key(slot_key!("noninteractive"))
                         .is_some_and(|value| value.is_truthy())
                 {
                     // print_error_message and Fterpri with
@@ -5494,11 +5494,11 @@ define_dispatch!(
                 // CONSP (Vunread_command_events) or either input-method
                 // queue non-nil, answers t.
                 if interp
-                    .symbol_value_key(cached_symbol!("unread-command-events"))
+                    .symbol_value_key(slot_key!("unread-command-events"))
                     .is_some_and(|events| events.is_cons())
                     || [
-                        cached_symbol!("unread-post-input-method-events"),
-                        cached_symbol!("unread-input-method-events"),
+                        slot_key!("unread-post-input-method-events"),
+                        slot_key!("unread-input-method-events"),
                     ]
                     .into_iter()
                     .any(|key| interp.symbol_value_key(key).is_some_and(|v| !v.is_nil()))
@@ -5527,7 +5527,7 @@ define_dispatch!(
             "discard-input" => {
                 need_args(name, args, 0)?;
                 if interp
-                    .symbol_value_key(cached_symbol!("defining-kbd-macro"))
+                    .symbol_value_key(slot_key!("defining-kbd-macro"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     // end_kbd_macro.
@@ -5539,10 +5539,10 @@ define_dispatch!(
                             .truncate(state.kbd_macro_committed_len);
                     }
                     let last_macro = Value::vector(interp.kbd_macro_definition.iter().cloned());
-                    interp.set_symbol_value_key(cached_symbol!("last-kbd-macro"), last_macro);
+                    interp.set_symbol_value_key(slot_key!("last-kbd-macro"), last_macro);
                 }
-                interp.set_symbol_value_key(cached_symbol!("unread-command-events"), Value::Nil);
-                interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::Nil);
+                interp.set_symbol_value_key(slot_key!("unread-command-events"), Value::Nil);
+                interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), Value::Nil);
                 crate::lisp::primitives::discard_tty_input();
                 Ok(Value::Nil)
             }
@@ -5565,7 +5565,7 @@ define_dispatch!(
                 if let Kind::StringObject(string) = args[0].kind()
                     && string.borrow().props.intervals().is_none()
                     && interp
-                        .symbol_value_key(cached_symbol!("print-continuous-numbering"))
+                        .symbol_value_key(slot_key!("print-continuous-numbering"))
                         .is_none_or(|value| value.is_nil())
                 {
                     super::super::file_io::with_print_stream(
@@ -5616,7 +5616,7 @@ define_dispatch!(
                             let batch = matches!(sink, PrintSink::Stdout)
                                 || (matches!(sink, PrintSink::Function(_))
                                     && interp
-                                        .symbol_value_key(cached_symbol!("noninteractive"))
+                                        .symbol_value_key(slot_key!("noninteractive"))
                                         .is_some_and(|value| value.is_truthy()));
                             if batch {
                                 // `printchar_stdout_last == 10'.
@@ -5716,7 +5716,7 @@ define_dispatch!(
                 // and loops on `read-from-minibuffer' until the user types
                 // yes or no; in batch, EOF on stdin signals end-of-file.
                 if interp
-                    .symbol_value_key(cached_symbol!("use-short-answers"))
+                    .symbol_value_key(slot_key!("use-short-answers"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     return crate::lisp::primitives::call_named_function(
@@ -5728,7 +5728,7 @@ define_dispatch!(
                     prompt.push(' ');
                 }
                 let suffix = interp
-                    .symbol_value_key(cached_symbol!("yes-or-no-prompt"))
+                    .symbol_value_key(slot_key!("yes-or-no-prompt"))
                     .and_then(|value| string_like(&value).map(|text| text.text))
                     .unwrap_or_else(|| "(yes or no) ".into());
                 prompt.push_str(&suffix);
@@ -6192,7 +6192,7 @@ define_dispatch!(
                     && crate::tty::window_end_outdated(interp, window, buffer_id)
                     && interactive_window_metrics().is_some()
                     && !interp
-                        .symbol_value_key(cached_symbol!("noninteractive"))
+                        .symbol_value_key(slot_key!("noninteractive"))
                         .is_some_and(|value| value.is_truthy())
                 {
                     let (point_min, point_max) = buffer_point_bounds(interp, buffer_id);
@@ -6281,7 +6281,7 @@ define_dispatch!(
                 let selected = decode_live_window(interp, None)?;
                 let mut candidate = if window_is_minibuffer(selected) {
                     interp
-                        .symbol_value_key(cached_symbol!("minibuffer-scroll-window"))
+                        .symbol_value_key(slot_key!("minibuffer-scroll-window"))
                         .filter(Value::is_truthy)
                 } else {
                     None
@@ -6289,7 +6289,7 @@ define_dispatch!(
 
                 if candidate.is_none()
                     && let Some(buffer @ Kind::Buffer(_)) = interp
-                        .symbol_value_key(cached_symbol!("other-window-scroll-buffer"))
+                        .symbol_value_key(slot_key!("other-window-scroll-buffer"))
                         .map(|v| v.kind())
                     && let Kind::Buffer(buffer_value) = buffer
                     && interp.has_buffer_id(buffer_value.id)
@@ -6310,7 +6310,7 @@ define_dispatch!(
 
                 if candidate.is_none()
                     && let Some(default) = interp
-                        .symbol_value_key(cached_symbol!("other-window-scroll-default"))
+                        .symbol_value_key(slot_key!("other-window-scroll-default"))
                         .filter(Value::is_truthy)
                     && crate::lisp::primitives::call(
                         interp,
@@ -6868,7 +6868,7 @@ define_dispatch!(
                 need_arg_range(name, args, 0, 2)?;
                 let height = selected_command_text_height(interp);
                 let interactive = !interp
-                    .symbol_value_key(cached_symbol!("noninteractive"))
+                    .symbol_value_key(slot_key!("noninteractive"))
                     .is_some_and(|value| value.is_truthy());
                 crate::lisp::primitives::window::recenter_selected_window(
                     interp,
@@ -7112,7 +7112,7 @@ define_dispatch!(
                 interp.set_current_buffer_id(buffer_id)?;
                 let result = (|| {
                     if !interp
-                        .symbol_value_key(cached_symbol!("bidi-display-reordering"))
+                        .symbol_value_key(slot_key!("bidi-display-reordering"))
                         .is_some_and(|value| value.is_truthy())
                         || !interp.current_buffer().multibyte()
                     {
@@ -7325,7 +7325,7 @@ define_dispatch!(
                     && force.is_nil()
                     && !dont_pause)
                     || interp
-                        .symbol_value_key(cached_symbol!("executing-kbd-macro"))
+                        .symbol_value_key(slot_key!("executing-kbd-macro"))
                         .is_some_and(|value| value.is_truthy())
                 {
                     return Ok(Value::Nil);
@@ -8382,7 +8382,7 @@ fn key_description(
     let nkeys = sequence_length_value(&keys)?;
     let nprefix = sequence_length_value(&prefix)?;
     let meta_prefix_char = interp
-        .symbol_value_key(cached_symbol!("meta-prefix-char"))
+        .symbol_value_key(slot_key!("meta-prefix-char"))
         .unwrap_or(Value::Integer(KEY_DESCRIPTION_META_PREFIX));
     let sep = Value::String(SharedText::from_host_str(" "));
     let mut args = Vec::new();
@@ -8730,7 +8730,7 @@ mod tests {
                 Value::symbol("dont-clear-message"),
             ],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         interp.set_symbol_value_key(cached_symbol!("inhibit-quit"), Value::Nil);
         interp.set_symbol_value_key(cached_symbol!("inhibit-redisplay"), Value::Nil);
         set_echo_area_message(Some("preserved".into()));
@@ -8767,7 +8767,7 @@ mod tests {
             &[192, 135],
             vec![Value::symbol("dont-clear-message")],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         for gc_inhibited in [true, false] {
             set_echo_area_message(Some("must clear".into()));
             if gc_inhibited {
@@ -8786,7 +8786,7 @@ mod tests {
             assert!(echo_area_message().is_none());
         }
         interp.set_symbol_value_key(cached_symbol!("inhibit-eval-during-redisplay"), Value::Nil);
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), Value::Integer(42));
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), Value::Integer(42));
         set_echo_area_message(Some("nonfunction".into()));
         clear_message(&mut interp, &mut env, true, true).expect("FUNCTIONP rejects nonfunctions");
         assert!(echo_area_message().is_none());
@@ -8812,10 +8812,7 @@ mod tests {
             &mut env,
         )
         .expect("install a test-owned bytecode callback");
-        interp.set_symbol_value_key(
-            cached_symbol!("clear-message-function"),
-            Value::symbol("ignore"),
-        );
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), Value::symbol("ignore"));
         interp.set_symbol_value_key(cached_symbol!("inhibit-quit"), Value::Nil);
         interp.set_symbol_value_key(cached_symbol!("inhibit-redisplay"), Value::Nil);
         set_echo_area_message(Some("old message".into()));
@@ -8853,7 +8850,7 @@ mod tests {
             &[192, 193, 194, 34, 135],
             vec![Value::symbol("throw"), tag, Value::Integer(7)],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         interp.set_symbol_value_key(cached_symbol!("inhibit-quit"), Value::Nil);
         interp.set_symbol_value_key(cached_symbol!("inhibit-redisplay"), Value::Nil);
         set_echo_area_message(Some("not reached".into()));
@@ -8893,7 +8890,7 @@ mod tests {
                 Value::symbol("current-local-map"),
             ],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         let map = super::super::call(&mut interp, "make-sparse-keymap", &[], &mut env)
             .expect("allocate the minibuffer keymap");
         let active = crate::lisp::primitives::activate_minibuffer(
@@ -8935,7 +8932,7 @@ mod tests {
             &[192, 193, 194, 34, 135],
             vec![Value::symbol("throw"), tag, Value::Integer(7)],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         let catcher = interp.push_active_catch_tag(tag);
         let result = crate::lisp::primitives::activate_minibuffer(
             &mut interp,
@@ -8970,7 +8967,7 @@ mod tests {
             &[192, 135],
             vec![Value::symbol("dont-clear-message")],
         );
-        interp.set_symbol_value_key(cached_symbol!("clear-message-function"), callback);
+        interp.set_symbol_value_key(slot_key!("clear-message-function"), callback);
         crate::lisp::eval::Interpreter::push_bindings(
             &mut env,
             vec![

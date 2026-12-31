@@ -234,11 +234,11 @@ impl Interpreter {
         // emacs.c:main calls macros.c:init_macros in the new process.
         // A saved Lisp array remains in the image, but execution does not
         // resume merely because it was the active macro at dump time.
-        self.set_global_binding_key(cached_symbol!("executing-kbd-macro"), Value::Nil);
+        self.set_global_binding_key(slot_key!("executing-kbd-macro"), Value::Nil);
         // emacs.c:main computes this after load_pdump, from this process's
         // locale rather than the locale under which the image was built.
         self.set_global_binding_key(
-            cached_symbol!("internal--text-quoting-flag"),
+            slot_key!("internal--text-quoting-flag"),
             if primitives::values::locale_uses_utf8() {
                 Value::T
             } else {
@@ -248,14 +248,8 @@ impl Interpreter {
         // callproc.c:set_initial_environment fills both lists from
         // environ (Fdump_emacs_portable dumped `process-environment' as
         // nil for exactly this).
-        self.set_global_binding_key(
-            cached_symbol!("initial-environment"),
-            initial_environment_list(),
-        );
-        self.set_global_binding_key(
-            cached_symbol!("process-environment"),
-            initial_environment_list(),
-        );
+        self.set_global_binding_key(slot_key!("initial-environment"), initial_environment_list());
+        self.set_global_binding_key(slot_key!("process-environment"), initial_environment_list());
         // xfaces.c:init_xfaces: lface_id_to_name from the loaded
         // face--new-frame-defaults.
         self.rebuild_lface_id_to_name();
@@ -291,7 +285,7 @@ impl Interpreter {
         self.set_buffer_local_value_key(minibuffer, cached_symbol!("default-directory"), directory);
         // emacs.c:init_cmdargs.
         self.set_global_binding_key(
-            cached_symbol!("command-line-args"),
+            slot_key!("command-line-args"),
             primitives::command_line_args_value(),
         );
         for name in [
@@ -310,7 +304,7 @@ impl Interpreter {
             }
         }
         self.set_global_binding_key(
-            cached_symbol!("exec-directory"),
+            slot_key!("exec-directory"),
             Value::string(
                 &primitives::current_invocation_directory()
                     .unwrap_or_else(primitives::default_directory),
@@ -319,7 +313,7 @@ impl Interpreter {
         crate::startup::initialize_exec_path(self)?;
         // charset.c:init_charset.
         let charset_map_path = self.charset_map_path()?;
-        self.set_global_binding_key(cached_symbol!("charset-map-path"), charset_map_path);
+        self.set_global_binding_key(slot_key!("charset-map-path"), charset_map_path);
         // timefns.c:init_timefns takes the new process's TZ.
         self.local_time_zone_rule = std::env::var("TZ")
             .map(|value| Value::String(SharedText::new(value)))
@@ -478,7 +472,7 @@ mod tests {
         // Simulate a dump from the opposite locale. The ordinary process
         // control also loads a real C-locale image under C and en_US.UTF-8.
         interpreter.set_global_binding_key(
-            cached_symbol!("internal--text-quoting-flag"),
+            slot_key!("internal--text-quoting-flag"),
             if utf8 { Value::Nil } else { Value::T },
         );
         interpreter

@@ -47,7 +47,7 @@ fn eval_buffer_uses_the_supplied_history_filename_without_visiting_it() {
     .expect("an empty buffer still records its explicit history filename");
     assert_eq!(result, Value::Nil);
     let history = interp
-        .symbol_value_key(cached_symbol!("load-history"))
+        .symbol_value_key(slot_key!("load-history"))
         .expect("load history");
     assert_eq!(
         history.car().expect("new history entry"),
@@ -95,7 +95,7 @@ fn eval_buffer_nil_filename_records_an_independent_nil_history_entry() {
         super::super::call(&mut interp, "eval-buffer", &[], &mut env)
             .expect("nil filename is a valid read/eval-loop source name");
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("load-history")),
+            interp.symbol_value_key(slot_key!("load-history")),
             Some(Value::list([Value::list([Value::Nil]),]))
         );
         assert!(values_eq_in_env(
@@ -184,16 +184,16 @@ fn load_source_callback_receives_gnu_arguments_and_owns_the_return_value() {
     let mut env = Env::new();
     interp.set_load_path(vec![directory]);
     interp.set_symbol_value_key(
-        cached_symbol!("load-source-file-function"),
+        slot_key!("load-source-file-function"),
         Value::symbol("list"),
     );
     for (purifying, force) in [(false, false), (true, false), (false, true)] {
         interp.set_symbol_value_key(
-            cached_symbol!("purify-flag"),
+            slot_key!("purify-flag"),
             if purifying { Value::T } else { Value::Nil },
         );
         interp.set_symbol_value_key(
-            cached_symbol!("force-load-messages"),
+            slot_key!("force-load-messages"),
             if force { Value::T } else { Value::Nil },
         );
         let actual = super::super::call(
@@ -247,7 +247,7 @@ fn load_source_callback_observes_and_restores_the_outer_c_bindings() {
             Value::symbol("lread--unescaped-character-literals"),
         ],
     );
-    interp.set_symbol_value_key(cached_symbol!("load-source-file-function"), callback);
+    interp.set_symbol_value_key(slot_key!("load-source-file-function"), callback);
     let result = super::super::call(
         &mut interp,
         "load",
@@ -281,7 +281,7 @@ fn load_source_callback_nonlocal_exit_unwinds_even_with_noerror() {
         &[192, 193, 194, 34, 135],
         vec![Value::symbol("throw"), tag, Value::Integer(23)],
     );
-    interp.set_symbol_value_key(cached_symbol!("load-source-file-function"), callback);
+    interp.set_symbol_value_key(slot_key!("load-source-file-function"), callback);
     interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
     let catcher = interp.push_active_catch_tag(tag);
     let result = super::super::call(
@@ -311,7 +311,7 @@ fn load_source_callback_reads_the_detached_c_slot() {
     let mut interp = Interpreter::new();
     let mut env = Env::new();
     interp.set_symbol_value_key(
-        cached_symbol!("load-source-file-function"),
+        slot_key!("load-source-file-function"),
         Value::symbol("list"),
     );
     super::super::call(
@@ -348,7 +348,7 @@ fn load_recursion_limit_counts_only_the_same_file_and_restores_the_stack() {
     let mut interp = Interpreter::new();
     let mut env = Env::new();
     interp.set_symbol_value_key(
-        cached_symbol!("load-source-file-function"),
+        slot_key!("load-source-file-function"),
         Value::symbol("list"),
     );
     for count in [3, 4] {
@@ -394,7 +394,7 @@ fn load_search_obeys_the_gnu_suffix_list_instead_of_a_private_vm_preference() {
         let env = Env::new();
         interp.set_load_path(vec![root.clone()]);
         interp.set_symbol_value_key(
-            cached_symbol!("load-suffixes"),
+            slot_key!("load-suffixes"),
             Value::list([Value::string(suffix)]),
         );
         assert_eq!(
@@ -425,7 +425,7 @@ fn load_search_expands_home_from_the_lisp_process_environment() {
     let env = Env::new();
     interp.set_load_path(vec![root.clone()]);
     interp.set_symbol_value_key(
-        cached_symbol!("process-environment"),
+        slot_key!("process-environment"),
         Value::list([Value::string(&format!("HOME={}", root.display()))]),
     );
     assert_eq!(
@@ -441,7 +441,7 @@ fn load_search_nil_path_uses_the_current_buffers_default_directory() {
     let root = gnu_root().join("test/src/comp-resources");
     let mut interp = Interpreter::new();
     let env = Env::new();
-    interp.set_symbol_value_key(cached_symbol!("load-path"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("load-path"), Value::Nil);
     interp.set_symbol_value_key(
         cached_symbol!("default-directory"),
         Value::string(&format!("{}/", root.display())),
@@ -580,14 +580,14 @@ fn load_suffix_product_reads_c_slots_and_obeys_gnu_tail_iteration() {
     let mut env = Env::new();
     // concat2 accepts character sequences, not just strings.
     interp.set_symbol_value_key(
-        cached_symbol!("load-suffixes"),
+        slot_key!("load-suffixes"),
         Value::cons(
             Value::list([Value::Integer(46), Value::Integer(101), Value::Integer(108)]),
             Value::Integer(7),
         ),
     );
     interp.set_symbol_value_key(
-        cached_symbol!("load-file-rep-suffixes"),
+        slot_key!("load-file-rep-suffixes"),
         Value::cons(Value::string(""), Value::T),
     );
     assert_eq!(
@@ -658,7 +658,7 @@ fn load_search_newer_stays_in_first_directory_and_preserves_suffix_ties() {
     let mut interp = Interpreter::new();
     let env = Env::new();
     interp.set_load_path(vec![first.clone(), second]);
-    interp.set_symbol_value_key(cached_symbol!("load-prefer-newer"), Value::T);
+    interp.set_symbol_value_key(slot_key!("load-prefer-newer"), Value::T);
     assert_eq!(
         resolve_load_target_in_env(&mut interp, "sample", &env).expect("newest in first entry"),
         Some(first.join("sample.el"))
@@ -674,7 +674,7 @@ fn load_search_newer_stays_in_first_directory_and_preserves_suffix_ties() {
         resolve_load_target_in_env(&mut interp, "sample", &env).expect("earlier suffix wins tie"),
         Some(first.join("sample.elc"))
     );
-    interp.set_symbol_value_key(cached_symbol!("load-prefer-newer"), Value::Nil);
+    interp.set_symbol_value_key(slot_key!("load-prefer-newer"), Value::Nil);
     assert_eq!(
         resolve_load_target_in_env(&mut interp, "sample", &env).expect("normal suffix order"),
         Some(first.join("sample.elc"))
@@ -706,7 +706,7 @@ fn load_search_newer_stays_in_first_directory_and_preserves_suffix_ties() {
 #[inline(never)]
 fn load_suffixes_quitting_in_the_walk(interp: &mut Interpreter, env: &mut Env) -> Value {
     crate::lisp::alloc::clobber_stack();
-    interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+    interp.set_symbol_value_key(slot_key!("quit-flag"), Value::T);
     get_load_suffixes_value(interp, env).expect("get the load suffixes")
 }
 
@@ -740,7 +740,7 @@ fn load_suffixes_made_before_a_quit_s_collection_live() {
     );
     assert!(
         interp
-            .symbol_value_key(cached_symbol!("quit-flag"))
+            .symbol_value_key(slot_key!("quit-flag"))
             .is_none_or(|flag| flag.is_nil()),
         "the walk's quit check took the quit"
     );

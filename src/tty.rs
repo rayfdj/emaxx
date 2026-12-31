@@ -12,7 +12,7 @@
 //! matrices, faces on glass, and multiple live windows layer on top of this
 //! loop without changing its shape.
 
-use crate::lisp::cached_symbol;
+use crate::lisp::{cached_symbol, slot_key};
 use std::io::{self, Write};
 
 use crossterm::{cursor, queue, style, terminal};
@@ -1377,7 +1377,7 @@ fn wrapped_echo_cursor(
 /// the frame's ROWS.
 fn max_mini_window_rows(interpreter: &Interpreter, inner_rows: usize, rows: usize) -> usize {
     let max_height = match interpreter
-        .symbol_value_key(cached_symbol!("max-mini-window-height"))
+        .symbol_value_key(slot_key!("max-mini-window-height"))
         .map(|v| v.kind())
     {
         Some(Kind::Float(fraction)) => (fraction.get() * inner_rows as f64) as i64,
@@ -1644,7 +1644,7 @@ fn term_get_fkeys(
     keys: &[(Vec<u8>, String)],
 ) -> Result<(), LispError> {
     let map = interpreter
-        .symbol_value_key(cached_symbol!("input-decode-map"))
+        .symbol_value_key(slot_key!("input-decode-map"))
         .unwrap_or(Value::Nil);
     if map.is_nil() {
         return Ok(());
@@ -1829,7 +1829,7 @@ fn window_render_geometry(
     let partial = info.width < frame_cols;
     let partial_truncates = partial
         && match interpreter
-            .symbol_value_key(cached_symbol!("truncate-partial-width-windows"))
+            .symbol_value_key(slot_key!("truncate-partial-width-windows"))
             .map(|v| v.kind())
         {
             Some(Kind::Integer(columns)) => columns > info.width as i64,
@@ -1876,7 +1876,7 @@ fn window_render_geometry(
         let row_start = cursor_row_start.unwrap_or_else(|| buffer.line_start_at(point_pos));
         let nchars = point_pos.saturating_sub(row_start);
         let threshold = interpreter
-            .symbol_value_key(cached_symbol!("large-hscroll-threshold"))
+            .symbol_value_key(slot_key!("large-hscroll-threshold"))
             .and_then(|value| value.integer_value())
             .unwrap_or(0);
         let fast_move = buffer.long_line_optimizations_p() && nchars as i64 > threshold;
@@ -2047,7 +2047,7 @@ fn window_render_geometry(
         };
         let w = body_width as i64;
         let margin = interpreter
-            .symbol_value_key(cached_symbol!("hscroll-margin"))
+            .symbol_value_key(slot_key!("hscroll-margin"))
             .and_then(|value| value.integer_value())
             .unwrap_or(5)
             .clamp(0, 1_000_000);
@@ -2090,7 +2090,7 @@ fn window_render_geometry(
                 } else {
                     0
                 };
-            let step = interpreter.symbol_value_key(cached_symbol!("hscroll-step"));
+            let step = interpreter.symbol_value_key(slot_key!("hscroll-step"));
             let new_hscroll = match step.map(|v| v.kind()) {
                 Some(Kind::Float(relative)) if relative.get() >= 0.0 => {
                     let wanted = if cursor_x >= text_w - margin {
@@ -6371,7 +6371,7 @@ fn cursor_movement_usable(
         }
     }
     let mut variables = interpreter
-        .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
+        .symbol_value_key(slot_key!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     while let Some(cell) = variables.cons_ref() {
         let variable = cell.car.get();
@@ -7973,7 +7973,7 @@ fn resize_mini_window(
     // minibuffer-only), `grow-only' grows until an empty echo area or an
     // exact resize shrinks it, and any other value resizes exactly.
     let policy = interpreter
-        .symbol_value_key(cached_symbol!("resize-mini-windows"))
+        .symbol_value_key(slot_key!("resize-mini-windows"))
         .unwrap_or(Value::Nil);
     let grow_only =
         matches!(policy.kind(), Kind::Symbol(name) if name.is(cached_symbol!("grow-only")));
@@ -8150,13 +8150,13 @@ fn redraw_with_echo_policy(
         redisplay_flags::count_redisplay_cause(
             interpreter,
             env,
-            cached_symbol!("redisplay--all-windows-cause"),
+            slot_key!("redisplay--all-windows-cause"),
             all_cause,
         );
         redisplay_flags::count_redisplay_cause(
             interpreter,
             env,
-            cached_symbol!("redisplay--mode-lines-cause"),
+            slot_key!("redisplay--mode-lines-cause"),
             mode_lines_cause,
         );
     }
@@ -8203,7 +8203,7 @@ fn redraw_with_echo_policy(
         &Value::symbol("default"),
     );
     let inverse_video = interpreter
-        .symbol_value_key(cached_symbol!("inverse-video"))
+        .symbol_value_key(slot_key!("inverse-video"))
         .is_some_and(|value| value.is_truthy());
     set_paint_faces(
         default_face,
@@ -8751,7 +8751,7 @@ fn redraw_with_echo_policy(
         }
         {
             let mut variables = interpreter
-                .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
+                .symbol_value_key(slot_key!("overlay-arrow-variable-list"))
                 .unwrap_or(Value::Nil);
             while let Kind::Cons(_) = variables.kind() {
                 let Ok(symbol_value) = variables.car() else {
@@ -9018,7 +9018,7 @@ fn redraw_with_echo_policy(
         let display = display.mode_lines;
         let mode_line_active = info.selected
             || interpreter
-                .symbol_value_key(cached_symbol!("mode-line-in-non-selected-windows"))
+                .symbol_value_key(slot_key!("mode-line-in-non-selected-windows"))
                 .is_some_and(|value| value.is_nil())
             || (interpreter.minibuffer_depth() > 0
                 && interpreter
@@ -10139,7 +10139,7 @@ fn redraw_with_echo_policy(
 /// redisplay must survive a callback error and continue painting the frame.
 fn run_pre_redisplay_function(interpreter: &mut Interpreter, env: &mut Env, windows: Value) {
     let Some(function) = interpreter
-        .symbol_value_key(cached_symbol!("pre-redisplay-function"))
+        .symbol_value_key(slot_key!("pre-redisplay-function"))
         .filter(Value::is_truthy)
     else {
         return;
@@ -12488,7 +12488,7 @@ mod tests {
         interp
             .eval(&form, &mut env)
             .expect("evaluate true-overlay invisibility probe");
-        interp.set_symbol_value_key(cached_symbol!("buffer-invisibility-spec"), Value::T);
+        interp.set_symbol_value_key(slot_key!("buffer-invisibility-spec"), Value::T);
         let spec = resolve_buffer_invisibility(
             &interp,
             &interp.buffer.borrow(),
@@ -12520,7 +12520,7 @@ mod tests {
         interp
             .eval(&form, &mut env)
             .expect("evaluate window overlay-string probe");
-        interp.set_symbol_value_key(cached_symbol!("buffer-invisibility-spec"), Value::T);
+        interp.set_symbol_value_key(slot_key!("buffer-invisibility-spec"), Value::T);
         let spec = resolve_buffer_invisibility(
             &interp,
             &interp.buffer.borrow(),
@@ -12707,7 +12707,7 @@ mod tests {
         interp
             .eval(&form, &mut env)
             .expect("evaluate invisible overlay-string probe");
-        interp.set_symbol_value_key(cached_symbol!("buffer-invisibility-spec"), Value::T);
+        interp.set_symbol_value_key(slot_key!("buffer-invisibility-spec"), Value::T);
         let spec = resolve_buffer_invisibility(
             &interp,
             &interp.buffer.borrow(),
@@ -12850,7 +12850,7 @@ mod tests {
     fn interactive_startup_initializes_scratch_and_messages_buffers() {
         let mut interp = initialized_interactive_runtime();
         let mut env: Env = crate::lisp::types::Env::new();
-        interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         // This fixture now reaches the end of GNU startup, not the former
         // handwritten midpoint before its startup message. A separate GNU
         // -nw -Q session confirms this line in *Messages*. Check the text
@@ -13055,7 +13055,7 @@ mod tests {
             &mut env,
         )
         .expect("a UTF-8 keyboard");
-        interp.set_symbol_value_key(cached_symbol!("unread-command-events"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("unread-command-events"), Value::Nil);
         let queue = SharedEventQueue::default();
         let tty = TtyBytes::new(b"\xc3(", 2);
         tty.read(&mut interp, &mut env, &queue);
@@ -13069,7 +13069,7 @@ mod tests {
         let unread =
             crate::lisp::primitives::unread_command_events(&interp).expect("a list of events");
         assert_eq!(unread, [Value::Integer(i64::from(b'('))]);
-        interp.set_symbol_value_key(cached_symbol!("unread-command-events"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("unread-command-events"), Value::Nil);
     }
 
     #[test]
@@ -13167,7 +13167,7 @@ mod tests {
         let mut env = Env::new();
         let map = crate::lisp::primitives::call(&mut interp, "make-sparse-keymap", &[], &mut env)
             .expect("a keymap");
-        interp.set_symbol_value_key(cached_symbol!("input-decode-map"), map);
+        interp.set_symbol_value_key(slot_key!("input-decode-map"), map);
         term_get_fkeys(
             &mut interp,
             &mut env,
@@ -13496,7 +13496,7 @@ mod tests {
     fn active_minibuffer_only_owns_cursor_while_its_window_is_selected() {
         let mut interpreter = initialized_interactive_runtime();
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         let ordinary_window = interpreter.selected_window_ref();
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
@@ -13520,7 +13520,7 @@ mod tests {
     fn transient_printed_value_takes_precedence_over_an_active_minibuffer() {
         let mut interpreter = initialized_interactive_runtime();
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
             &Value::String(crate::lisp::types::SharedText::from_host_str("Outer: ")),
@@ -13548,7 +13548,7 @@ mod tests {
     fn minibuffer_before_string_inherits_its_prompt_anchor_face() {
         let mut interpreter = initialized_interactive_runtime();
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
             &Value::String(crate::lisp::types::SharedText::from_host_str("Prompt: ")),
@@ -13908,7 +13908,7 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("evaluate invisible-tail window probe");
-        interpreter.set_symbol_value_key(cached_symbol!("buffer-invisibility-spec"), Value::T);
+        interpreter.set_symbol_value_key(slot_key!("buffer-invisibility-spec"), Value::T);
         let spec = resolve_buffer_invisibility(
             &interpreter,
             &interpreter.buffer.borrow(),
@@ -14806,7 +14806,7 @@ mod tests {
         let mut interpreter =
             crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         crate::test_support::eval_lisp(
             &mut interpreter,
             &mut env,
@@ -14879,7 +14879,7 @@ mod tests {
         let mut interpreter =
             crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         interpreter
             .load_target("isearch")
             .expect("isearch.el loads");
@@ -14930,7 +14930,7 @@ gamma word three
         let mut interpreter =
             crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         crate::lisp::primitives::call(&mut interpreter, "erase-buffer", &[], &mut env)
             .expect("erase the scratch banner");
         assert_eq!(
@@ -14944,12 +14944,12 @@ gamma word three
             "((nil \"\" 1) (self-insert-command \"h\" 2))"
         );
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("last-command-event")),
+            interpreter.symbol_value_key(slot_key!("last-command-event")),
             Some(Value::Integer(104))
         );
         assert_eq!(interpreter.buffer.borrow().buffer_string(), "h");
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("last-command")),
+            interpreter.symbol_value_key(slot_key!("last-command")),
             Some(Value::Symbol("self-insert-command".into()))
         );
     }
@@ -14966,7 +14966,7 @@ gamma word three
         let mut interpreter =
             crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
         let mut env: Env = crate::lisp::types::Env::new();
-        interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
+        interpreter.set_symbol_value_key(slot_key!("noninteractive"), Value::Nil);
         interpreter
             .buffer
             .borrow_mut()
@@ -15788,10 +15788,10 @@ fn mouse_get_xy(
     let frame = interpreter.selected_frame_value();
     let mut mouse = Value::cons(frame, Value::cons(Value::Nil, Value::Nil));
     let call_function = interpreter
-        .symbol_value_key(cached_symbol!("tty-menu-calls-mouse-position-function"))
+        .symbol_value_key(slot_key!("tty-menu-calls-mouse-position-function"))
         .is_some_and(|value| value.is_truthy());
     let function = interpreter
-        .symbol_value_key(cached_symbol!("mouse-position-function"))
+        .symbol_value_key(slot_key!("mouse-position-function"))
         .unwrap_or(Value::Nil);
     if call_function && !function.is_nil() {
         mouse = interpreter.call_function_value(function, None, &[mouse], env)?;

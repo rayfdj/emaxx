@@ -2,8 +2,8 @@
 //! buffer holding a line longer than `long-line-threshold', which sets
 //! the buffer's long_line_optimizations_p for good.
 
-use crate::lisp::cached_symbol;
 use crate::lisp::eval::Interpreter;
+use crate::lisp::slot_key;
 use crate::lisp::types::Kind;
 
 /// redisplay_window's "Check whether the buffer to be displayed contains
@@ -13,7 +13,7 @@ use crate::lisp::types::Kind;
 /// UNCHANGED_MODIFIED > 8) or its restriction changed, the accessible
 /// text is scanned line by line.
 pub(super) fn note_long_lines(interp: &mut Interpreter, buffer_id: u64) {
-    let key = cached_symbol!("long-line-threshold");
+    let key = slot_key!("long-line-threshold");
     let threshold = interp
         .buffer_local_value_key(buffer_id, key)
         .or_else(|| interp.default_value_key(key));

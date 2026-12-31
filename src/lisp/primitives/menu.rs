@@ -166,7 +166,7 @@ fn set_item_prop(interp: &Interpreter, index: usize, value: Value) {
 /// Whether `enable-disabled-menus-and-buttons' is non-nil.
 fn enable_disabled_menus_and_buttons(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("enable-disabled-menus-and-buttons"))
+        .symbol_value_key(slot_key!("enable-disabled-menus-and-buttons"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -536,7 +536,7 @@ fn menu_bar_items_1(
         .symbol_value_key(cached_symbol!("overriding-local-map"))
         .unwrap_or(Value::Nil);
     let menu_flag = interp
-        .symbol_value_key(cached_symbol!("overriding-local-map-menu-flag"))
+        .symbol_value_key(slot_key!("overriding-local-map-menu-flag"))
         .is_some_and(|value| value.is_truthy());
     if menu_flag && !olm.is_nil() {
         // Yes, use them (if non-nil) as well as the global map.
@@ -595,7 +595,7 @@ fn menu_bar_items_1(
 
     // Move to the end those items that should be at the end.
     let mut tail = interp
-        .symbol_value_key(cached_symbol!("menu-bar-final-items"))
+        .symbol_value_key(slot_key!("menu-bar-final-items"))
         .unwrap_or(Value::Nil);
     let mut cycle = super::values::ForEachTail::new(tail);
     while let Some((head, next)) = tail.cons_values() {
@@ -751,7 +751,7 @@ pub(crate) fn show_help_echo(
     }
     if help.is_string() || help.is_nil() {
         let function = interp
-            .symbol_value_key(cached_symbol!("show-help-function"))
+            .symbol_value_key(slot_key!("show-help-function"))
             .unwrap_or(Value::Nil);
         if !function.is_nil() {
             let help = help_echo_substitute_command_keys(interp, help, env)?;
@@ -890,7 +890,7 @@ fn frame_initial_p(frame: Value) -> bool {
 
 fn menu_updating_frame(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(cached_symbol!("menu-updating-frame"))
+        .symbol_value_key(slot_key!("menu-updating-frame"))
         .unwrap_or(Value::Nil)
 }
 
@@ -2026,7 +2026,7 @@ pub(crate) fn update_menu_bar(
             interp.set_current_buffer_id(buffer)?;
         }
         if !interp
-            .symbol_value_key(cached_symbol!("overriding-local-map-menu-flag"))
+            .symbol_value_key(slot_key!("overriding-local-map-menu-flag"))
             .is_some_and(|value| value.is_truthy())
         {
             interp.specbind_symbol(
@@ -2222,7 +2222,7 @@ fn event_has_parameters(event: Value) -> bool {
 
 fn menu_prompting(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("menu-prompting"))
+        .symbol_value_key(slot_key!("menu-prompting"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -2240,7 +2240,7 @@ fn record_menu_key(interp: &mut Interpreter, c: Value, env: &mut Env) -> Result<
     super::add_read_event_to_command_keys(interp, c, env)?;
     super::echo_update(interp, env)?;
     // Re-reading in the middle of a command.
-    interp.set_symbol_value_key(cached_symbol!("last-input-event"), c);
+    interp.set_symbol_value_key(slot_key!("last-input-event"), c);
     Ok(())
 }
 
@@ -2290,10 +2290,10 @@ pub(crate) fn read_char_x_menu_prompt(
             // If we got more than one event, put all but the first onto
             // this list to be read later.  Return just the first event now.
             let unread = interp
-                .symbol_value_key(cached_symbol!("unread-command-events"))
+                .symbol_value_key(slot_key!("unread-command-events"))
                 .unwrap_or(Value::Nil);
             let combined = super::call(interp, "nconc", &[rest, unread], env)?;
-            interp.set_symbol_value_key(cached_symbol!("unread-command-events"), combined);
+            interp.set_symbol_value_key(slot_key!("unread-command-events"), combined);
             value = first;
         } else if value.is_nil() {
             value = Value::T;
@@ -2472,9 +2472,9 @@ pub(crate) fn read_char_minibuf_menu_prompt(
         // pressed.  Help characters are not recorded because menu
         // prompting is not used on replay.
         let orig_defn_macro = interp
-            .symbol_value_key(cached_symbol!("defining-kbd-macro"))
+            .symbol_value_key(slot_key!("defining-kbd-macro"))
             .unwrap_or(Value::Nil);
-        interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), Value::Nil);
+        interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), Value::Nil);
         // That read_char records the key (record_char, with no macro being
         // defined) and adds it to this-command-keys (add_command_key and
         // echo_update), where the read_char that prompts adds nothing.
@@ -2483,10 +2483,10 @@ pub(crate) fn read_char_minibuf_menu_prompt(
                 super::record_unrecorded_event(interp, &obj);
                 super::add_read_event_to_command_keys(interp, obj, env).map(|()| obj)
             });
-        interp.set_symbol_value_key(cached_symbol!("defining-kbd-macro"), orig_defn_macro);
+        interp.set_symbol_value_key(slot_key!("defining-kbd-macro"), orig_defn_macro);
         let obj = obj?;
         let more = interp
-            .symbol_value_key(cached_symbol!("menu-prompt-more-char"))
+            .symbol_value_key(slot_key!("menu-prompt-more-char"))
             .unwrap_or(Value::Nil);
         let is_more = crate::lisp::types::eq(obj, more)
             || more

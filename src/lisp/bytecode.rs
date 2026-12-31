@@ -1279,7 +1279,7 @@ pub(crate) mod tests {
             let [Kind::Symbol(head), name_form, object_form] = kinds.as_slice() else {
                 continue;
             };
-            if !head.is(cached_symbol!("defalias")) {
+            if !head.is(slot_key!("defalias")) {
                 continue;
             }
             let Ok(name_items) = name_form.value().to_vec() else {

@@ -1605,7 +1605,7 @@ pub(crate) fn fexpand_file_name(
                 default_directory = dir;
             } else {
                 let absdir = interp
-                    .symbol_value_key(cached_symbol!("invocation-directory"))
+                    .symbol_value_key(slot_key!("invocation-directory"))
                     .filter(|value| {
                         lisp_string_bytes(value)
                             .is_some_and(|(bytes, _)| bytes.first() == Some(&b'/'))
@@ -2138,8 +2138,8 @@ fn file_name_coding(
     interp: &Interpreter,
 ) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     for variable in [
-        cached_symbol!("file-name-coding-system"),
-        cached_symbol!("default-file-name-coding-system"),
+        slot_key!("file-name-coding-system"),
+        slot_key!("default-file-name-coding-system"),
     ] {
         if let Some(coding) = interp
             .symbol_value_key(variable)
@@ -2287,8 +2287,8 @@ fn loaded_file_name_coding(
     env: &mut Env,
 ) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     for variable in [
-        cached_symbol!("file-name-coding-system"),
-        cached_symbol!("default-file-name-coding-system"),
+        slot_key!("file-name-coding-system"),
+        slot_key!("default-file-name-coding-system"),
     ] {
         if let Some(coding) = interp
             .symbol_value_key(variable)
@@ -2404,7 +2404,7 @@ pub(crate) fn find_file_name_handler(
         .unwrap_or(Value::Nil);
     let inhibited = if values_eq_in_env(interp, &inhibited_operation, &operation, env) {
         interp
-            .symbol_value_key(cached_symbol!("inhibit-file-name-handlers"))
+            .symbol_value_key(slot_key!("inhibit-file-name-handlers"))
             .unwrap_or(Value::Nil)
     } else {
         Value::Nil

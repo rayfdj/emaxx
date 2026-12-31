@@ -954,7 +954,7 @@ pub(crate) fn set_last_coding_system_used_value(
     coding: Value,
     _env: &mut Env,
 ) {
-    let variable = cached_symbol!("last-coding-system-used").with(Clone::clone);
+    let variable = slot_key!("last-coding-system-used").with(Clone::clone);
     interp.set_symbol_value_cell_resolved(&variable, coding);
 }
 
@@ -2768,13 +2768,13 @@ pub(crate) fn decode_translation_table(
     coding: &(impl CodingRef + ?Sized),
 ) -> Value {
     if interp
-        .symbol_value_key(cached_symbol!("enable-character-translation"))
+        .symbol_value_key(slot_key!("enable-character-translation"))
         .is_none_or(|value| value.is_nil())
     {
         return Value::Nil;
     }
     let standard = interp
-        .symbol_value_key(cached_symbol!("standard-translation-table-for-decode"))
+        .symbol_value_key(slot_key!("standard-translation-table-for-decode"))
         .unwrap_or(Value::Nil);
     let table = coding_attr(interp, coding, ":decode-translation-table").unwrap_or(Value::Nil);
     if table.is_nil() {
@@ -2823,13 +2823,13 @@ pub(crate) fn decode_translation_table(
 /// `standard-translation-table-for-decode' after it.
 fn decode_translation_table_p(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> bool {
     if interp
-        .symbol_value_key(cached_symbol!("enable-character-translation"))
+        .symbol_value_key(slot_key!("enable-character-translation"))
         .is_none_or(|value| value.is_nil())
     {
         return false;
     }
     let standard = interp
-        .symbol_value_key(cached_symbol!("standard-translation-table-for-decode"))
+        .symbol_value_key(slot_key!("standard-translation-table-for-decode"))
         .unwrap_or(Value::Nil);
     let table = coding_attr(interp, coding, ":decode-translation-table").unwrap_or(Value::Nil);
     if table.is_nil() {
@@ -3054,7 +3054,7 @@ fn emacs_mule_layout(interp: &Interpreter) -> EmacsMuleLayout {
     lengths[0x9C] = 4;
     lengths[0x9D] = 4;
     let mut charsets = vec![None; 256];
-    if let Some(table) = interp.symbol_value_key(cached_symbol!("emacs-mule-charset-table"))
+    if let Some(table) = interp.symbol_value_key(slot_key!("emacs-mule-charset-table"))
         && let Ok(entries) = vector_items(&table)
     {
         for (id, entry) in entries.into_iter().take(256).enumerate() {
@@ -3219,13 +3219,13 @@ pub(crate) fn encode_translation_tables(
     env: &mut Env,
 ) -> Result<Vec<Value>, LispError> {
     if interp
-        .symbol_value_key(cached_symbol!("enable-character-translation"))
+        .symbol_value_key(slot_key!("enable-character-translation"))
         .is_some_and(|value| value.is_nil())
     {
         return Ok(Vec::new());
     }
     let standard = interp
-        .symbol_value_key(cached_symbol!("standard-translation-table-for-encode"))
+        .symbol_value_key(slot_key!("standard-translation-table-for-encode"))
         .unwrap_or(Value::Nil);
     let table = coding_attr(interp, coding, ":encode-translation-table").unwrap_or(Value::Nil);
     if table.is_nil() {
@@ -3332,7 +3332,7 @@ pub(crate) fn find_coding_systems_region_internal_value(
     // coding.c walks the actual Lisp registration list, retaining its
     // order and duplicates, including a dynamically bound list.
     let mut registered = interp
-        .symbol_value_key(cached_symbol!("coding-system-list"))
+        .symbol_value_key(slot_key!("coding-system-list"))
         .unwrap_or(Value::Nil);
     while let Some((head, tail)) = registered.cons_values() {
         let coding_value = head;
@@ -3501,11 +3501,11 @@ pub(crate) fn find_operation_coding_system_value(
         target = file;
     }
     let alist_name = if insert || operation_name.is(cached_symbol!("write-region")) {
-        cached_symbol!("file-coding-system-alist")
+        slot_key!("file-coding-system-alist")
     } else if network {
-        cached_symbol!("network-coding-system-alist")
+        slot_key!("network-coding-system-alist")
     } else {
-        cached_symbol!("process-coding-system-alist")
+        slot_key!("process-coding-system-alist")
     };
     let mut chain = interp.symbol_value_key(alist_name).unwrap_or(Value::Nil);
     while let Some((elt, rest)) = chain.cons_values() {
@@ -3700,7 +3700,7 @@ fn encode_coding_converted(
         .coding_id(&coding)
         .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     // code_convert_string only preserves identity for ASCII-compatible,
     // ASCII-only input with no EOL work. It runs before pre-write conversion.
@@ -3768,7 +3768,7 @@ pub(crate) fn encode_process_block(
         .coding_system_canonical_name(coding)
         .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     let pre_write = coding_attr(interp, &canonical, ":pre-write-conversion").unwrap_or(Value::Nil);
     let converted = if pre_write.is_nil() {
@@ -3824,7 +3824,7 @@ pub(crate) fn coding_requires_encoding(interp: &Interpreter, coding: &Value) -> 
         return true;
     }
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     !inhibit_eol_conversion && matches!(coding_eol_type(interp, &canonical), Some(1 | 2))
 }
@@ -4135,7 +4135,7 @@ fn decode_coding(
     let attrs = interp.coding_spec_at(settled_id.spec).attrs();
     let for_unibyte = attrs.get(coding_attr::FOR_UNIBYTE).is_truthy();
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     // decode_coding_gap's ASCII optimization: with an ascii-compatible
     // coding, no post-read conversion and no translation table, ASCII
@@ -4150,7 +4150,7 @@ fn decode_coding(
         && text.is_none()
         && (bytes.is_ascii() || utf_8_whole)
         && interp
-            .symbol_value_key(cached_symbol!("disable-ascii-optimization"))
+            .symbol_value_key(slot_key!("disable-ascii-optimization"))
             .is_none_or(|value| value.is_nil())
         && attrs.get(coding_attr::ASCII_COMPAT).is_truthy()
         && attrs.get(coding_attr::POST_READ).is_nil()
@@ -4401,7 +4401,7 @@ fn decode_coding_parts(
     // once for the conversion.
     let canonical = setup_coding_id(interp, &coding)?;
     let inhibit_eol_conversion = interp
-        .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
+        .symbol_value_key(slot_key!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
     // code_convert_string's fast path: an ascii-compatible coding, an
     // ASCII string (a multibyte one whose characters are its bytes) and

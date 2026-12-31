@@ -40,6 +40,7 @@ macro_rules! slot_key {
         SYMBOL
     }};
 }
+pub(crate) use slot_key;
 
 /// Define a primitive dispatcher and derive its name probe from the same arms.
 ///
@@ -1297,11 +1298,11 @@ fn run_ert_file_owned(
     // comp.el's comp--final uses these ordinary GNU variables. Keep the
     // compiler enabled and let its normal child process report any failure.
     interp.set_global_binding_key(
-        cached_symbol!("invocation-name"),
+        slot_key!("invocation-name"),
         types::Value::string(&name.to_string_lossy()),
     );
     interp.set_global_binding_key(
-        cached_symbol!("invocation-directory"),
+        slot_key!("invocation-directory"),
         types::Value::string(&format!("{}/", directory.display())),
     );
     let helper = crate::compat::compat_path("compat/emacs_compat_runner.el");

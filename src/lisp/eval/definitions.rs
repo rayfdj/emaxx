@@ -308,7 +308,7 @@ impl Interpreter {
         // Environment filtering is owned by the unchanged GNU cconv.el.
         if !closure_env.is_nil()
             && let Some(filter) = self
-                .symbol_value_key(cached_symbol!("internal-make-interpreted-closure-function"))
+                .symbol_value_key(slot_key!("internal-make-interpreted-closure-function"))
                 .filter(Value::is_truthy)
         {
             return self.call_function_value(

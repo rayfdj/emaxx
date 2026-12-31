@@ -2376,7 +2376,7 @@ impl DumpContext {
         for (symbol, value) in &locals {
             // dump_buffer's `buffer->display_count_ = make_fixnum (0)'
             // (2813): the loading process's windows count the showings.
-            let value = if symbol.is(cached_symbol!("buffer-display-count")) {
+            let value = if symbol.is(slot_key!("buffer-display-count")) {
                 Value::Integer(0)
             } else {
                 *value

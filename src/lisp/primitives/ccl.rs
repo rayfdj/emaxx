@@ -2243,7 +2243,7 @@ mod tests {
             vec![(Value::Integer(17), Value::Integer(16))],
         );
         interp.set_global_binding_key(
-            cached_symbol!("translation-hash-table-vector"),
+            slot_key!("translation-hash-table-vector"),
             vector([Value::cons(Value::Symbol("table".into()), table)]),
         );
         interp.put_symbol_property("table", "translation-hash-table-id", Value::Integer(0));

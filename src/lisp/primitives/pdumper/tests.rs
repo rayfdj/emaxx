@@ -482,7 +482,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
         .get_buffer_by_id_mut(first_id)
         .expect("C store")
         .text_conversion_style = graph;
-    source.set_buffer_local_value_key(second_id, cached_symbol!("text-conversion-style"), graph);
+    source.set_buffer_local_value_key(second_id, slot_key!("text-conversion-style"), graph);
     for id in [first_id, second_id] {
         assert!(
             source
@@ -1363,13 +1363,10 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
         Value::Integer(i64::from(std::process::id())),
     );
     interpreter.set_global_binding_key(
-        cached_symbol!("executing-kbd-macro"),
+        slot_key!("executing-kbd-macro"),
         Value::string("saved macro"),
     );
-    interpreter.set_global_binding_key(
-        cached_symbol!("executing-kbd-macro-index"),
-        Value::Integer(3),
-    );
+    interpreter.set_global_binding_key(slot_key!("executing-kbd-macro-index"), Value::Integer(3));
     interpreter.set_buffer_local_value(
         interpreter.current_buffer_id(),
         "default-directory",

@@ -4,7 +4,6 @@
 //! last complete redisplay left (mark_window_display_accurate_1), which
 //! redisplay_internal and redisplay_window decide from.
 
-use crate::lisp::cached_symbol;
 use crate::lisp::eval::Interpreter;
 use crate::lisp::eval::runtime::REDISPLAY_SOME;
 use crate::lisp::primitives::{
@@ -12,6 +11,7 @@ use crate::lisp::primitives::{
     window_last_point, window_marker_position,
 };
 use crate::lisp::types::{Env, Kind, Value};
+use crate::lisp::{cached_symbol, slot_key};
 
 /// REDISPLAY_SOME_P: redisplay need only consider the windows, buffers
 /// and frames marked for it.
@@ -162,7 +162,7 @@ fn overlay_arrow_string(interp: &Interpreter, var: Value) -> Value {
 /// The symbols of `overlay-arrow-variable-list' with their values.
 fn overlay_arrow_variables(interp: &Interpreter) -> Vec<(Value, Option<Value>)> {
     let mut list = interp
-        .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
+        .symbol_value_key(slot_key!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     let mut variables = Vec::new();
     while let Some((var, rest)) = list.cons_values() {

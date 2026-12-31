@@ -48,7 +48,7 @@ impl UnitData {
     /// in `comp.c`; it is not an alternative frontend.
     pub(crate) fn read(interp: &mut Interpreter, env: &mut Env) -> Result<Self, LispError> {
         let context = interp
-            .symbol_value_key(cached_symbol!("comp-ctxt"))
+            .symbol_value_key(slot_key!("comp-ctxt"))
             .filter(Value::is_truthy)
             .ok_or_else(|| native_ice("comp-ctxt is nil"))?;
 
@@ -103,7 +103,7 @@ impl UnitData {
         let function_docs = call_one(interp, env, "comp-ctxt-function-docs", context)?;
         let function_docs = print_static(interp, env, &function_docs)?;
         let abi_hash = interp
-            .symbol_value_key(cached_symbol!("comp-abi-hash"))
+            .symbol_value_key(slot_key!("comp-abi-hash"))
             .filter(Value::is_truthy)
             .ok_or_else(|| native_ice("comp-abi-hash is nil"))?;
         let abi_hash = print_static(interp, env, &abi_hash)?;
