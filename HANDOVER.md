@@ -294,6 +294,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   make_gap_larger bounds it, insertions testing the gap before make_gap,
   and `point' 70.2 to 67.1 within 5.7; the census test's program fixed.
   Round 478 is stage 8 of the plan of runtime ownership; S26 follows.
+  Round 479: S26, the three plain arms of native Ffuncall test maybe_gc
+  on the active call's trigger (`funcall' 342.1 to 340.1 against GNU's
+  316.0, `funcall-subr' 191.1 to 189.2 against 209.0); the closing table
+  has 38 of 43 probes within 5.7's bound and three over it by what their
+  names cover, and lacks two things: `delq''s unshown `jmp' and
+  `window-nil''s account, round 480's work.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -29442,6 +29448,100 @@ setup_process_coding_systems's check now refuses). A 13-form
   review, and the owner decided it closes on hand-checks.  A4.7, C5.1
   and D43 wait for the controls' logs from CI, which wait for the step's
   place.
+- **Round 479: D4 stage S26, native Ffuncall's arms test maybe_gc on the
+  active call's trigger; D4's closing table measured, and two things it
+  lacks (M2, D4; not closed).**  **GNU**: maybe_gc tests one global,
+  `consing_until_gc < 0' (lisp.h 5926-5929), and Ffuncall runs it after
+  its record (eval.c 3088).  **Before**: the three plain arms of native
+  code's Ffuncall (`invoke_plain_native_funcall',
+  `invoke_plain_builtin_funcall' and `invoke_plain_bytecode_funcall',
+  src/lisp/native_comp/runtime.rs) read the activation's runtime, its
+  heap and the heap's trigger (`NativeHeap::collection_cannot_be_due'),
+  two loads more than the thread-local trigger of the active call's
+  collector, which Rust's Ffuncall already reads
+  (`active_collection_cannot_be_due').  **The change**: the three arms
+  test `active_collection_cannot_be_due'.  The two triggers are one on
+  every path that reaches an arm, shown by code: each write of the
+  active call's record comes with the collector of that record's runtime
+  (`with_active_call', its guard's drop, a thread switch's clear and
+  restore) or leaves the runtime as it was (a call nested in the active
+  call), and the collector's trigger is written in one function,
+  `publish_trigger', which sets the thread-local when the collector is
+  the active one.  No arm keeps the heap's read, and nothing is added:
+  no static, cache, table, thread-local or fast path.  **Tests**
+  (cli_parity, each compared with GNU): a collection due at the call by
+  bytes consed past a small threshold and by `gc-cons-threshold' bound
+  below them, from native `funcall', `apply', `mapcar', `maphash' and
+  `plist-member' of subrs, native functions and byte code (48 rows); the
+  counter read as it stands inside post-gc-hook, over thirty calls in a
+  loop (ten collections, at each third call), with the threshold moved
+  by a binding and by `garbage-collect', from nested callers and after
+  another thread lowered it (23 rows); and, from the review, after a
+  native callee entered in an active call of its own lowered the
+  threshold and returned, threw or signalled (15 rows).  The base prints
+  GNU's rows in all three: they guard the stage and show no fault of the
+  base.  With the arms never declining, 45 of the 48 and 23 of the 23
+  rows differ from GNU's.  **The review** (one reviewer): the
+  equivalence, the tests, the diff, the comments and the cost pass.  A
+  scratch build whose arms abort when the active trigger differs from
+  the heap's ran 49 native tests of cli_parity, 268 library tests and
+  the 18 thread tests with no mismatch, and two programs written to
+  break it (114 rows: a callee, another thread, a loaded file, a process
+  filter and a timer moving the counter) print GNU's rows on the base
+  and the head.  Its builds with a stale trigger: the collector's word
+  never lowered fails two tests, a thread switch putting back the word
+  it saved fails one, and the end of an active call putting back the
+  word saved at its start failed none, its one finding on the commits,
+  answered by the third test (10 of its 15 rows differ on that build,
+  none with the fault off).  The subr arm's SAFETY comment, which stood
+  after the test it explains, is moved before it.  **Validation** of the
+  round's source, gate profile, one test thread a process, run as a user
+  other than root, on 8522462f (the commit after it changes this file
+  alone): the grouped gate 3,921 passed, 0 failed, 2 ignored; cli 30,
+  cli_parity 327, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 31 that
+  must fail to compile; the harness's own tests 59.  cli_parity's nine
+  `native_funcall_' tests pass on the gate profile, plain and under
+  EMAXX_GC_VERIFY=1.  The round audit reports no hard finding, 535
+  changed lines with three tests added, the three above.  Clippy `-D
+  warnings' and rustfmt clean.  **Cost** (callgrind, the minimal
+  environment, the base b479a, round 478's code, the head h479a,
+  f2de64d2's code; the two commits after it add a test and move a
+  comment): `funcall' 342.1 to 340.1 a unit (GNU 316.0), `funcall-subr'
+  191.1 to 189.2 (209.0), `funcall-native' 188.1 to 187.1 (207.0),
+  `apply' 553.1 to 551.1 (545.0), `mapcar' 4,657.7 to 4,634.6 (5,777.7),
+  `maphash' 3,076.1 to 3,066.1 (3,188.0); the other 37 native probes
+  within 0.1.  probes.sh: its three natively compiled callees 43.0, 10.0
+  and 1.0 cheaper, callint 38.8 cheaper, the rest within 2 but
+  mapcar-bc, +3.6: by function +7.0 in one environment and -5.9 in the
+  other, no function on the probe's path moving by 0.25 in either, the
+  run's own spread in functions that run once at startup.  Startup 3,457
+  instructions lower on four runs each, every run of the head under
+  every run of the base (the review's runs: 5,303 lower).  `.text' 96
+  bytes larger; six functions differ.  `funcall' is +23.0 over GNU
+  against 5.7's 18.5 (+25.0 before); maybe_gc's test is three
+  instructions against GNU's two, the 1 that A4.3 keeps (the count and
+  the trigger two words where consing_until_gc is one);
+  `funcall-native''s one new executed `nop' is the jump-erratum padding.
+  **D4's closing, measured** (all 43 native probes, the head and GNU in
+  one session; the log's table, recomputed by the review): 38 are within
+  5.7's bound.  `funcall' is 4.5 over it, `quo' 3.5 and `point' 0.5,
+  each by what its recorded names cover, with no unshown piece (rounds
+  473, 474 and 477).  Two things 5.9's "Closing" asks are missing.
+  `delq' (+24.0, 20.5 over) is covered by its names but for one
+  instruction: the `jmp' of 5.8's piece D7, the answer's jump over the
+  error path's blocks to the shared epilogue, classed "unshown" in round
+  470 and neither shown nor removed since, no stage having had `delq' as
+  its probe.  And `window-nil' (+19.0, 9.5 over), round 463's probe, is
+  in neither of the plan's tables: its account (the selected window's
+  Option test 6, recorded by name in round 463; two tag tests 2; the
+  padding 2; two hoisted `movabs' netted against two instructions of
+  GNU's) is in that round's entry alone and was never classed as 5.8
+  classes a piece.  **Milestones**: D4 is not closed.  Round 480 is its
+  closing work: `delq''s `jmp' shown or removed, `window-nil''s account
+  against GNU's lines, and the plan's closing record.  M2 stands at 12
+  of 30.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34615,6 +34715,16 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 479), outside the round.**  One
+  line each: inside post-gc-hook every native Ffuncall declines to the
+  full path and calls the collection trampoline, which returns at the
+  inhibition test, where GNU's maybe_gc is one compare
+  (inhibit_garbage_collection sets consing_until_gc to HI_THRESHOLD,
+  alloc.c 6132): cost only, the answers are GNU's; the library tests'
+  harness for GNU's own Lisp tests (src/lisp/eval/tests/eval_05.rs)
+  makes a scratch directory for each interpreter under the system's
+  temporary directory and removes none (2,756 of them after this
+  container's gates, and 362 left by other tests, 420 MB in all).
 - **Found after the scope lock (round 478), outside the round.**  One
   line each: the honesty audit's row 157 still reads OPEN beside its
   note, and E157 here keeps its old text; `Runtime::with_host_symbols'
