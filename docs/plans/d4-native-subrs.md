@@ -927,8 +927,11 @@ over the probes) the order is S11 (about 540), S12 (97), S13 (94), S16
 
 - **A3.6** (the buffers plan's fields and ids, the symbols' lispsym):
   the buffer state's `RefCell` test in `point` (3) and every buffer read;
-  `purify-flag`'s key slot (6), since a DEFSYM is a heap symbol found
-  through ACTIVE_KEYS where GNU's is a lispsym static. D4 leaves both as
+  `purify-flag`'s key slot (6): the variable's symbol is found through
+  ACTIVE_KEYS where GNU's Fpurecopy reads the C variable Vpurify_flag
+  (a DEFVAR_LISP, alloc.c 8218; GNU has no DEFSYM of the name, as round
+  481's design of the mirrors plan found, which leaves this slot with
+  the other C variables' until their forwarded form). D4 leaves both as
   the bounds of 5.6 state them. The window's buffer id is A3.6's kind of
   work too, but no plan schedules it (`docs/plans/d13-buffers.md:74`
   counts window contents as objects already), so S13 does it: D4 needs
@@ -966,7 +969,7 @@ path is under GNU's are not netted against a bound.
 | +3 | `char-table-p` | general entry, body inlined: ACTIVE_CALL's load, `test` and `je` (3) |
 | +1 | `geq` | the comparison driver (27) against Fgeq (26): its count and vector test (`cmp`, `sete`, `test`, `setne`, `test`, `je`: 6 against Fgeq's `cmp`, `jne`: +4), the two fixnums tested together (8 against 7) and the answer by `cmovl` (6 against 5), less GNU's `endbr64` and three register saves and restores against one (-5); the same one the loops credit to `<` (27 against Flss 26) |
 | +6 | `point` | the context entry's 3 and the buffer state's `RefCell` borrow test (`movabs`, `cmp`, `jae`: 3), until A3.6 |
-| +10 | `purecopy` | the key slot of a heap DEFSYM (ACTIVE_KEYS's `fs:` load, `test`, `je`, the slot's load, `test`, `je`: 6) and the cell's plain test (`mov`, `and`, `cmp`, `jne`: 4), until A3.6 |
+| +10 | `purecopy` | the key slot of the variable's symbol, a DEFVAR_LISP's and no DEFSYM (ACTIVE_KEYS's `fs:` load, `test`, `je`, the slot's load, `test`, `je`: 6) and the cell's plain test (`mov`, `and`, `cmp`, `jne`: 4), until A3.6 |
 | +9 | `window` (three calls) | entries of their own, the window's contents as GNU's (S13): ACTIVE_CALL's load, `test` and `je` (3) an accessor |
 | +10 | `quo` | in line in its entry (S15): the MANY count and vector test (6), ACTIVE_CALL's 3, the interpreter pointer (1) |
 | +0 | `logand` | in line in its entry (S15): the same 10, against a body 20 under Flogand's |
