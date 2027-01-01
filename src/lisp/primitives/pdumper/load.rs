@@ -2995,7 +2995,10 @@ fn immediate_value(word: u64) -> Result<Value, LoadError> {
     if let Some(fixnum) = word_fixnum(word) {
         return Ok(Value::Integer(fixnum));
     }
-    if crate::lisp::alloc::lispsym_word_p(word as usize) {
+    // Qnil's word, lispsym's first offset, is most of the words without
+    // a relocation: it is taken before the rule's division, which cost
+    // nine instructions more a word.
+    if word == 0 || crate::lisp::alloc::lispsym_word_p(word as usize) {
         // SAFETY: the word of the symbol whose cell is lispsym's at that
         // offset (lisp.h's make_lisp_symbol).
         return Ok(unsafe { Value::from_word(word as usize) });
