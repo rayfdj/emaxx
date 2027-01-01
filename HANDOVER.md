@@ -35332,6 +35332,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   skipped in both runs, as these dispatches leave them, so the Darwin
   table of round 482 is as unconfirmed as before.
 
+**On `a88e6fd`** (round 483): the Rust gate (run 53178155405) passed on
+  its first attempt: 3,925 library tests, the eight integration targets
+  (398), the binaries' tests (63) and the doc stage, nine doctests
+  passing and thirty-one that must fail to compile, none failed; the
+  three library tests and the four of cli_parity that round 483 added
+  are what it has over round 482's. The frozen run (run 53178157662)
+  matched all 7,928 outcomes with no unsuccessful execution and no
+  accepted pair (`eglot-test-rust-completion-exit-function' passed on
+  both sides, 5.34 s and 5.58 s). Setup 51.2 s against 47.6 s (1.076),
+  test bodies 224.3 s against 223.1 s (1.005), in all 1.018 (GNU's suite
+  took 271 s); process-tests' bodies took 1.41 s against 1.87 s,
+  `process-tests/multiple-threads-waiting' 0.002 s against 0.002 s,
+  round 427's wait not met in this run; without process-tests the bodies
+  read 1.007, without it and the eglot file 1.012, and over the 35 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.007. The widest body gaps are tramp-tests (15.10 s against
+  13.41 s), comp-tests (11.25 against 10.46), semantic-utest-ia (2.40
+  against 2.02), mule-tests (1.74 against 1.38), package-tests (5.83
+  against 5.48) and flymake-tests (9.36 against 9.14). The macOS jobs
+  were skipped in both runs, as these dispatches leave them, so the
+  Darwin table of round 482 is as unconfirmed as before.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
