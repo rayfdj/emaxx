@@ -2746,6 +2746,16 @@ impl Value {
             .then(|| unsafe { SymbolName::of_word(self.0) })
     }
 
+    /// lisp.h's XBARE_SYMBOL of any word tagged Lisp_Symbol, the unbound
+    /// marker's among them (GNU's Qunbound is a symbol, lispsym's third
+    /// entry, which `is_symbol' leaves out); None for any other word.
+    /// pdumper's tests of a lispsym cell read a word's cell by it.
+    #[inline(always)]
+    pub(crate) fn tagged_symbol(self) -> Option<SymbolName> {
+        // SAFETY: a word with the symbol tag names its cell, as in `kind'.
+        (self.0 & TAG_MASK == TAG_SYMBOL).then(|| unsafe { SymbolName::of_word(self.0) })
+    }
+
     /// nil, t or a fixnum: the immediates `eval' returns as they are.
     #[inline(always)]
     pub(crate) fn is_nil_t_or_fixnum(self) -> bool {

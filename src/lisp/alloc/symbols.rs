@@ -1224,6 +1224,16 @@ pub(crate) fn init_lispsym() {
     LISPSYM.owner.set(std::ptr::null());
 }
 
+/// Whether WORD is the word of a symbol whose cell is lispsym's, the
+/// cell's offset from lispsym: lisp.h's c_symbol_p of the cell (1196-1207),
+/// and a multiple of a cell's size, as alloc.c's valid_lisp_object_p asks
+/// of such a word (5589-5590).
+#[inline(always)]
+pub(crate) fn lispsym_word_p(word: usize) -> bool {
+    word < std::mem::size_of::<[SymbolCell; LISPSYM_SIZE]>()
+        && word.is_multiple_of(SYMBOL_CELL_SIZE)
+}
+
 /// The editor whose contents lispsym's cells hold (`LispSym::owner'),
 /// null for none.
 #[inline(always)]

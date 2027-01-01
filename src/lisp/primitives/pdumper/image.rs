@@ -701,13 +701,9 @@ impl RootSlot {
 }
 
 // Self-representing words.  lisp.h: a fixnum is its value shifted past
-// the two tag bits with Lisp_Int0 (2) in them; Qnil is word 0; the other
-// built-in symbols are offsets into `lispsym'.  Emaxx represents three
-// symbols specially (nil, t and the unbound marker), and those three are
-// the image's self-representing symbol words.
-pub(crate) const WORD_NIL: u64 = 0;
-pub(crate) const WORD_UNBOUND: u64 = 8;
-pub(crate) const WORD_T: u64 = 16;
+// the two tag bits with Lisp_Int0 (2) in them; a built-in symbol's word
+// is its cell's offset from `lispsym' (Qnil's is 0), the same in the
+// image and in every process (`context::self_representing_word').
 const FIXNUM_TAG: u64 = 2;
 /// lisp.h: MOST_POSITIVE_FIXNUM is 2^61 - 1 on this configuration.
 pub(crate) const MOST_POSITIVE_FIXNUM: i64 = (1_i64 << 61) - 1;
@@ -811,8 +807,10 @@ mod tests {
             word_fixnum(fixnum_word(MOST_NEGATIVE_FIXNUM).expect("the bound is a fixnum")),
             Some(MOST_NEGATIVE_FIXNUM)
         );
-        assert_eq!(word_fixnum(WORD_NIL), None);
-        assert_eq!(word_fixnum(WORD_T), None);
+        // nil's and t's words, their cells' offsets from lispsym.
+        let word = |value: crate::lisp::types::Value| value.word() as u64;
+        assert_eq!(word_fixnum(word(crate::lisp::types::Value::Nil)), None);
+        assert_eq!(word_fixnum(word(crate::lisp::types::Value::T)), None);
     }
 
     #[test]

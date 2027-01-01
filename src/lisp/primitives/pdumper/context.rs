@@ -128,27 +128,24 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
     })
 }
 
-/// dump_object_self_representing_p: fixnums and lispsym's symbols.
-pub(crate) fn self_representing_word(value: &Value) -> Option<u64> {
-    match crate::lisp::types::eq_dispatch(value).kind() {
-        Kind::Nil => Some(WORD_NIL),
-        Kind::T => Some(WORD_T),
-        Kind::Unbound => Some(WORD_UNBOUND),
-        Kind::Integer(integer) => fixnum_word(integer),
-        _ => None,
-    }
+/// pdumper.c's dump_builtin_symbol_p (726-729), SYMBOLP (object) &&
+/// c_symbol_p (XSYMBOL (object)): the symbol VALUE names when its cell is
+/// one of lispsym's, Qunbound's among them.
+fn builtin_symbol(value: &Value) -> Option<SymbolName> {
+    value
+        .tagged_symbol()
+        .filter(|symbol| symbol.cell().is_c_symbol())
 }
 
-/// The heap's word for the self-representing image word WORD: the
-/// value the loader reads it as.
-fn runtime_word(word: u64) -> u64 {
-    let value = match word {
-        WORD_NIL => Value::Nil,
-        WORD_T => Value::T,
-        WORD_UNBOUND => Value::Unbound,
-        _ => return word,
-    };
-    value.word() as u64
+/// dump_object_self_representing_p (pdumper.c 736-739): a fixnum, and a
+/// symbol whose cell is lispsym's, whose word, the cell's offset from
+/// lispsym, is the same in the image and in every process.
+pub(crate) fn self_representing_word(value: &Value) -> Option<u64> {
+    let value = crate::lisp::types::eq_dispatch(value);
+    match value.kind() {
+        Kind::Integer(integer) => fixnum_word(integer),
+        _ => builtin_symbol(&value).map(|_| value.word() as u64),
+    }
 }
 
 /// The state of a symbol the image maps in place, or None for one it
@@ -1393,13 +1390,9 @@ impl DumpContext {
         self.field_lv(start, &mut words, 1, &cdr, WEIGHT_NORMAL);
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
-            // The cell's words as the heap holds them: the loader writes
-            // only the words its relocations name.
-            for word in &mut words {
-                if *word != FIXUP_PLACEHOLDER {
-                    *word = runtime_word(*word);
-                }
-            }
+            // The cell's words as the heap holds them, a self-representing
+            // word being the heap's: the loader writes only the words its
+            // relocations name.
             self.cons_cells.push(words);
         }
         Ok(start)
@@ -1784,15 +1777,9 @@ impl DumpContext {
         }
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
-            let lisp = std::array::from_fn(|index| {
-                let word = words[1 + index];
-                if word == FIXUP_PLACEHOLDER {
-                    word
-                } else {
-                    runtime_word(word)
-                }
-            });
-            let mut lisp = lisp;
+            // The words after the header, a self-representing one the
+            // heap's own.
+            let mut lisp: [u64; 5] = std::array::from_fn(|index| words[1 + index]);
             let mut state = state;
             let mut forward_bits = symbol.cell().forward_bits();
             match self.forward_word(interp, symbol, u32::from(state)) {
@@ -1808,7 +1795,7 @@ impl DumpContext {
                     let header = crate::lisp::alloc::header_unforwarded(u32::from(state));
                     state = header as u16;
                     forward_bits = 0;
-                    lisp[1] = runtime_word(WORD_UNBOUND);
+                    lisp[1] = Value::Unbound.word() as u64;
                 }
                 None => {}
             }
@@ -1917,13 +1904,9 @@ impl DumpContext {
         }
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
-            // The vector's words as the heap holds them: the loader writes
+            // The vector's words as the heap holds them, a
+            // self-representing word being the heap's: the loader writes
             // only the words its relocations name.
-            for &(index, _) in fields {
-                if words[index] != FIXUP_PLACEHOLDER {
-                    words[index] = runtime_word(words[index]);
-                }
-            }
             self.vector_cells.push(&words);
         }
         Ok(start)
@@ -2093,11 +2076,6 @@ impl DumpContext {
             let mut words = vec![0_u64; buckets.len()];
             for (index, bucket) in buckets.iter().enumerate() {
                 self.field_lv(start, &mut words, index, bucket, WEIGHT_STRONG);
-            }
-            for word in &mut words {
-                if *word != FIXUP_PLACEHOLDER {
-                    *word = runtime_word(*word);
-                }
             }
             self.object_finish(&words)?;
             self.remember_fixup_ptr_raw(offset + 8 * BUCKETS_WORD as u32, start);
@@ -2541,11 +2519,6 @@ impl DumpContext {
         for (index, entry) in entries.iter().enumerate() {
             self.field_lv(start, &mut words, index, entry, WEIGHT_STRONG);
         }
-        for word in &mut words {
-            if *word != FIXUP_PLACEHOLDER {
-                *word = runtime_word(*word);
-            }
-        }
         self.object_finish(&words)?;
         self.remember_fixup_ptr_raw(offset + 8 * KEY_AND_VALUE_WORD as u32, start);
         Ok(offset)
@@ -2828,17 +2801,10 @@ impl DumpContext {
                     // (RELOC_DUMP_TO_EMACS_PTR_RAW), a cell of the blocks
                     // by its offset (RELOC_DUMP_TO_DUMP_PTR_RAW), and a
                     // symbol the loader makes by its number.
-                    let lispsym = match value.kind() {
-                        Kind::Nil => Some(0),
-                        Kind::T => Some(1),
-                        Kind::Unbound => Some(2),
-                        _ => None,
-                    };
-                    let (word, reloc) = if let Some(index) = lispsym {
-                        (
-                            (index * crate::lisp::alloc::SYMBOL_CELL_BYTES) as u32,
-                            RelocType::DumpToEmacsPtrRaw,
-                        )
+                    let (word, reloc) = if builtin_symbol(&value).is_some() {
+                        // emacs_offset (XSYMBOL (arg)): the symbol's word
+                        // is its cell's offset from lispsym.
+                        (value.word() as u32, RelocType::DumpToEmacsPtrRaw)
                     } else {
                         let Some(ObjectState::Dumped(target)) = self.recall_object(&value) else {
                             panic!("fixup target was dumped");

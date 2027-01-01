@@ -2271,10 +2271,12 @@ impl Loader<'_> {
         code: u32,
         word: u64,
     ) -> Result<SymbolName, LoadError> {
-        let entry = crate::lisp::alloc::SYMBOL_CELL_BYTES as u64;
         let value = match code {
-            EMACS_PTR_RAW if word == 0 => Value::Nil,
-            EMACS_PTR_RAW if word == entry => Value::T,
+            EMACS_PTR_RAW if crate::lisp::alloc::lispsym_word_p(word as usize) => {
+                // SAFETY: the cell at WORD bytes from lispsym, whose
+                // symbol's word WORD is (lisp.h's make_lisp_symbol).
+                unsafe { Value::from_word(word as usize) }
+            }
             PTR_RAW => self.symbols.symbol_at(word as u32)?,
             OBJECT_PTR_RAW => usize::try_from(word)
                 .ok()
@@ -2886,18 +2888,20 @@ fn symbol_of(value: Value, what: &str) -> Result<SymbolName, LoadError> {
         .ok_or_else(|| LoadError::Error(format!("{what} is not a symbol: {:?}", value.kind())))
 }
 
-/// A word without a relocation is self-representing.
+/// A word without a relocation is self-representing: a fixnum, or the
+/// word of a symbol whose cell is lispsym's, the cell's offset from
+/// lispsym (pdumper.c's dump_object_self_representing_p, 736-739).
 #[inline(always)]
 fn immediate_value(word: u64) -> Result<Value, LoadError> {
     if let Some(fixnum) = word_fixnum(word) {
         return Ok(Value::Integer(fixnum));
     }
-    match word {
-        WORD_NIL => Ok(Value::Nil),
-        WORD_T => Ok(Value::T),
-        WORD_UNBOUND => Ok(Value::Unbound),
-        _ => Err(unknown_immediate(word)),
+    if crate::lisp::alloc::lispsym_word_p(word as usize) {
+        // SAFETY: the word of the symbol whose cell is lispsym's at that
+        // offset (lisp.h's make_lisp_symbol).
+        return Ok(unsafe { Value::from_word(word as usize) });
     }
+    Err(unknown_immediate(word))
 }
 
 #[cold]

@@ -57,7 +57,7 @@ pub(crate) use symbols::{
     allocate_symbol, builtin_lisp_symbol, free_symbols, header_forwards, header_kboard_offset,
     header_unforwarded, image_cell_words, image_header_forwards, image_header_forwards_to,
     image_symbol_bytes, image_symbol_offset, init_lispsym, lispsym_base, lispsym_owner,
-    live_symbols, mark_lispsym_roots, set_lispsym_owner, sweep_symbols,
+    lispsym_word_p, live_symbols, mark_lispsym_roots, set_lispsym_owner, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};
 pub(crate) use vectors::{live_record_census, live_vector_census, sweep_vectors};
