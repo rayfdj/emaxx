@@ -2840,8 +2840,12 @@ impl Loader<'_> {
 
     /// The copied cells record of lispsym's entry at ENTRY bytes from it,
     /// nil's or t's: flags, function, plist (RELOC_EMACS_COPY_FROM_DUMP;
-    /// the entry's name and value are lispsym's own).
+    /// the entry's value is the binary's cell's).  The cell is named
+    /// here, and filed in the initial obarray where the record holds it
+    /// SYMBOL_INTERNED_IN_INITIAL_OBARRAY
+    /// (`symbols::define_loaded_symbol').
     fn load_builtin_cells(&mut self, offset: u32, entry: u32) -> Result<LoadedSymbol, LoadError> {
+        let index = entry as usize / crate::lisp::alloc::SYMBOL_CELL_BYTES;
         let symbol = match entry as usize {
             0 => SymbolName::nil(),
             entry if entry == crate::lisp::alloc::SYMBOL_CELL_BYTES => SymbolName::t(),
@@ -2852,6 +2856,10 @@ impl Loader<'_> {
             }
         };
         let flags = self.reader.word(offset)?;
+        crate::lisp::types::symbols::define_loaded_symbol(
+            index,
+            (flags >> SYMBOL_INTERNED_SHIFT) & 3 == SYMBOL_INTERNED_IN_INITIAL_OBARRAY,
+        );
         let function = self.value_at(offset + 8)?;
         let plist = self.value_at(offset + 16)?;
         Ok(LoadedSymbol {

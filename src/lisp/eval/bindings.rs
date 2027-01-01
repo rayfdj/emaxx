@@ -855,6 +855,7 @@ impl Interpreter {
         self.globals.function(symbol).is_some()
     }
 
+    #[cfg(test)]
     pub fn raw_function_binding(&self, name: &str, env: &Env) -> Option<Value> {
         match SymbolName::find(name) {
             Some(symbol) => self.raw_function_binding_symbol(&symbol, env),

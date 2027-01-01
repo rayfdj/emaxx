@@ -121,6 +121,11 @@ impl SymbolCells {
         self.symbols.bucket_lists()
     }
 
+    /// `SymbolOwner::with_lispsym_installed' of this editor's owner.
+    pub(crate) fn with_lispsym_installed<R>(&self, body: impl FnOnce() -> R) -> R {
+        self.symbols.with_lispsym_installed(body)
+    }
+
     #[cfg(test)]
     pub(crate) fn symbol_owner(&self) -> crate::lisp::types::symbols::SymbolOwner {
         self.symbols.clone()
@@ -220,6 +225,7 @@ impl SymbolCells {
         symbol.cell().plist.get()
     }
 
+    #[cfg(test)]
     pub(crate) fn plist_by_name(&self, name: &str) -> Value {
         SymbolName::find(name).map_or(Value::Nil, |symbol| symbol.cell().plist.get())
     }

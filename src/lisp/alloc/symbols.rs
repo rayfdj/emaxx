@@ -278,6 +278,22 @@ impl Default for SymbolPayload {
 }
 
 impl SymbolCell {
+    /// alloc.c's init_symbol of a cell that exists, a lispsym entry's
+    /// (lread.c's define_symbol): named NAME, void (SYMBOL_PLAINVAL,
+    /// Qunbound), its function and plist nil, chaining no symbol,
+    /// SYMBOL_UNINTERNED, SYMBOL_UNTRAPPED_WRITE, not declared special,
+    /// and its gcmarkbit clear.
+    pub(crate) fn init_symbol(&self, name: Value) {
+        self.flags.set(0);
+        self.bits.set(0);
+        self.state.set(0);
+        self.lisp_name.set(name);
+        self.payload.set(SymbolPayload::unbound());
+        self.function.set(Value::Nil);
+        self.plist.set(Value::Nil);
+        self.next.set(None);
+    }
+
     /// lisp.h's c_symbol_p: whether this is one of lispsym's cells.
     #[inline(always)]
     pub(crate) fn is_c_symbol(&self) -> bool {
@@ -1090,27 +1106,31 @@ impl Frontier {
 /// init_obarray_once makes Qnil, Qt and Qunbound first), so that nil's
 /// word is 0, t's 48 and the unbound marker's 96.  Every symbol's word is
 /// its cell's offset from here (lisp.h's make_lisp_symbol), and reading a
-/// cell adds it back (XBARE_SYMBOL).  The cells are the process's: an
-/// editor's initial obarray files nil and t (`define_lispsym'), an
-/// image's load installs what it dumped of them, and every collection
-/// marks them (`mark_lispsym_roots').
+/// cell adds it back (XBARE_SYMBOL).  The cells' storage is the
+/// process's: an editor that loads no image defines their symbols in its
+/// initial obarray (`types::symbols' init_obarray_once), an image's load
+/// installs what it dumped of them, and every collection marks them
+/// (`mark_lispsym_roots').
 ///
-/// What the cells hold (each cell's flags, state, value, function and
-/// plist) is one editor's: GNU has one editor a process, and an Emaxx
+/// What the cells hold is one editor's, each cell whole but its mark bit
+/// (`copy_lispsym_contents'): GNU has one editor a process, and an Emaxx
 /// process can hold several at once (tests, the image template,
-/// embedding), each with its native code bound to it.  So the contents
-/// follow the active editor, as thread.c's rebind_for_thread_switch and
-/// unbind_for_thread_switch swap a thread's state in and out of the
-/// process's symbols: `owner' says whose they are, and an editor that
-/// becomes active while another's are installed saves those into the
-/// other's state and installs its own (`types::symbols'
-/// follow_active_editor).
+/// embedding), each with its native code bound to it, its own initial
+/// obarray, whose chains run through the cells, and its own names.  So
+/// the contents follow the active editor, as thread.c's
+/// rebind_for_thread_switch and unbind_for_thread_switch swap a thread's
+/// state in and out of the process's symbols: `owner' says whose they
+/// are, an editor takes the cells at its construction (`types::symbols'
+/// SymbolOwner::claim_lispsym), and one that becomes active while
+/// another's are installed saves those into the other's state and
+/// installs its own (follow_active_editor there).  An obarray owner that
+/// is no editor's never takes them.
 #[repr(C, align(64))]
 pub(crate) struct LispSym {
     cells: [SymbolCell; LISPSYM_SIZE],
     /// The editor whose contents the cells hold, as the address of its
     /// obarray owner (`types::symbols::Symbols'), which clears it when it
-    /// is dropped; null for temacs's (`init_lispsym').
+    /// is dropped; null for the binary's (`init_lispsym').
     owner: Cell<*const ()>,
 }
 
@@ -1130,11 +1150,12 @@ pub(crate) const LISPSYM_SIZE: usize = 3;
 // obarray owner is dropped.
 unsafe impl Sync for LispSym {}
 
-/// lread.c's init_symbol, then init_obarray_once's stores: nil and t
-/// their own values (SET_SYMBOL_VAL), constant (make_symbol_constant) and
-/// special (declared_special); the unbound marker void, as init_symbol
-/// leaves it.  Uninterned until an initial obarray files nil and t
-/// (define_symbol leaves Qunbound uninterned), and unnamed until then.
+/// A cell as the binary has it, before an editor's init_obarray_once or
+/// an image's load fills it: nil and t their own values (SET_SYMBOL_VAL),
+/// constant (make_symbol_constant) and special (declared_special), which
+/// an image does not carry; the unbound marker void.  Each is unnamed,
+/// uninterned and chains no symbol, as GNU's lispsym is before
+/// init_obarray_once.
 const fn lispsym_cell(value: Value, flags: u8, state: u16) -> SymbolCell {
     SymbolCell {
         flags: Cell::new(flags),
@@ -1169,28 +1190,30 @@ pub(crate) static LISPSYM: LispSym = LispSym {
     owner: Cell::new(std::ptr::null()),
 };
 
-/// What an editor's contents of a lispsym cell are: its flags, state,
-/// value (or alias or forward), function and plist, what `init_lispsym'
-/// starts and an image's load installs.  The name and the obarray fields
-/// (`interned', `next') are the process's and stay in the cell.
+/// What an editor's contents of a lispsym cell are, the whole cell but
+/// its mark bit: its flags, state, name, value (or alias or forward),
+/// function and plist, and what lread.c keeps in it of the editor's
+/// initial obarray, `interned' and `next'.  The mark bit is the
+/// process's: it is clear outside a collection, and no editor takes the
+/// cells inside one.
 fn copy_lispsym_contents(from: &SymbolCell, to: &SymbolCell) {
     to.flags.set(from.flags.get());
+    to.bits
+        .set((from.bits.get() & !GCMARKBIT) | (to.bits.get() & GCMARKBIT));
     to.state.set(from.state.get());
+    to.lisp_name.set(from.lisp_name.get());
     to.payload.set(from.payload.get());
     to.function.set(from.function.get());
     to.plist.set(from.plist.get());
+    to.next.set(from.next.get());
 }
 
-/// A process without an image starts lispsym's cells as temacs does,
-/// with init_symbol's and init_obarray_once's stores: plists and
-/// functions nil, nil and t constant, special and their own values, the
-/// unbound marker void.  An editor starts so when it is first active
-/// (`types::symbols' follow_active_editor), whatever another editor
-/// left in the cells, whose contents were saved into that editor's own
-/// state first; an image's load then installs what it dumped of them.
-/// The cells then hold no editor's contents until one is installed.
-/// The names the first initial obarray made and the cells' obarray
-/// fields (`interned', `next') are kept.  The holder of the runtime calls
+/// The cells as the binary has them (`lispsym_cells'), and no editor
+/// their owner: what the editor whose contents they held leaves when it
+/// dies (`Drop for Symbols' in `types::symbols'), and what an editor's
+/// construction finds when it takes the cells from a live one, whose
+/// contents were saved into its own state first
+/// (SymbolOwner::claim_lispsym there).  The holder of the runtime calls
 /// it, also while it gives the runtime up (`runtime::let_go' releases the
 /// thread's selected editor, which can be the cells' owner, after its
 /// last hold is counted out), so it takes no hold.
@@ -1206,6 +1229,12 @@ pub(crate) fn init_lispsym() {
 #[inline(always)]
 pub(crate) fn lispsym_owner() -> *const () {
     LISPSYM.owner.get()
+}
+
+/// The editor of the obarray owner at OWNER has the cells from now on
+/// (`types::symbols' SymbolOwner::claim_lispsym).
+pub(crate) fn set_lispsym_owner(owner: *const ()) {
+    LISPSYM.owner.set(owner);
 }
 
 /// One editor's contents of lispsym's cells (`copy_lispsym_contents'),
@@ -1235,24 +1264,35 @@ impl LispsymContents {
     }
 
     /// The objects the saved cells hold, as `mark_lispsym_roots' marks
-    /// the installed ones (the names are the cells').
+    /// the installed ones: the chain of the editor's obarray goes on
+    /// from a lispsym cell through the `next' saved here.
     pub(crate) fn mark(&self, mark: &mut dyn FnMut(&Value)) {
         for cell in &self.0 {
-            if let Some(root) = cell.value_or_alias_root() {
-                mark(&root);
-            }
-            mark(&cell.function.get());
-            mark(&cell.plist.get());
+            mark_lispsym_cell(cell, mark);
         }
+    }
+
+    /// The saved cells (the test copier's, which copies what they hold).
+    #[cfg(test)]
+    pub(crate) fn cells(&self) -> &[SymbolCell; LISPSYM_SIZE] {
+        &self.0
     }
 }
 
-/// OWNER's contents are the temacs ones `init_lispsym' just made: an
-/// editor that has none saved, when it is first active.
-pub(crate) fn start_lispsym_contents(owner: *const ()) {
-    crate::lisp::runtime::ensure_held();
-    init_lispsym();
-    LISPSYM.owner.set(owner);
+/// What a lispsym cell holds: its name, value, function and plist, and
+/// the next symbol of its bucket's chain, which the mark of a symbol
+/// follows (alloc.c 7441) and the word naming a lispsym cell, an
+/// immediate to the mark, does not lead to.
+fn mark_lispsym_cell(cell: &SymbolCell, mark: &mut dyn FnMut(&Value)) {
+    mark(&cell.lisp_name.get());
+    if let Some(root) = cell.value_or_alias_root() {
+        mark(&root);
+    }
+    mark(&cell.function.get());
+    mark(&cell.plist.get());
+    if let Some(next) = cell.next.get() {
+        mark(&Value::Symbol(next));
+    }
 }
 
 /// The address every symbol's word is an offset from: a link-time
@@ -1275,19 +1315,12 @@ pub(crate) fn builtin_lisp_symbol(index: usize) -> SymbolRef {
 }
 
 /// alloc.c's visit_static_gc_roots of the lispsym entries, at every
-/// collection: what each cell holds, its name, value, function and plist.
-/// The words naming the cells are immediates to the mark, which never sets
-/// their gcmarkbit.  A lispsym cell ends every chain of the obarrays it is
-/// filed in (`Buckets::insert'), so it names no next symbol.
+/// collection: what each cell holds (`mark_lispsym_cell'), the contents
+/// of the editor that has the cells.  The words naming the cells are
+/// immediates to the mark, which never sets their gcmarkbit.
 pub(crate) fn mark_lispsym_roots(mark: &mut dyn FnMut(&Value)) {
     for cell in &LISPSYM.cells {
-        debug_assert!(cell.next.get().is_none(), "a lispsym cell ends its chain");
-        mark(&cell.lisp_name.get());
-        if let Some(root) = cell.value_or_alias_root() {
-            mark(&root);
-        }
-        mark(&cell.function.get());
-        mark(&cell.plist.get());
+        mark_lispsym_cell(cell, mark);
     }
 }
 

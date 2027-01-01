@@ -198,8 +198,8 @@ fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
 #[test]
 fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
     // The test harness's image template is the process's image: each
-    // clone starts nil's and t's cells as the template kept them when it
-    // was made (`keep_lispsym_cells'), as a load installs a dump's
+    // clone starts nil's and t's cells with copies of what the
+    // template's hold (`deep_clone_image'), as a load installs a dump's
     // (pdumper.c's RELOC_EMACS_COPY_FROM_DUMP), never as the clone before
     // it left them; what that clone put there is then garbage.
     with_runtime(|| {
@@ -208,7 +208,6 @@ fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
             &mut template,
             "(progn (put nil t (list 'r445-kept (make-string 2 ?k))) (fset t 'car))",
         );
-        template.keep_lispsym_cells();
         let witnesses = first_editor_fills_nil_and_t(|| template.deep_clone_image());
         crate::lisp::alloc::clobber_stack();
         let mut second = template.deep_clone_image();

@@ -465,14 +465,11 @@ pub(crate) fn initialized_upstream_batch_interpreter() -> Interpreter {
         }
         if slot.is_none() {
             let started = std::time::Instant::now();
-            let mut interpreter = build_upstream_batch_interpreter();
+            let interpreter = build_upstream_batch_interpreter();
             if !interpreter.native_compiler.can_clone_image() {
                 FRESH_REQUIRED.store(true, std::sync::atomic::Ordering::Relaxed);
                 return interpreter;
             }
-            // A dump keeps nil's and t's cells as they are now; the
-            // template keeps them so for its clones.
-            interpreter.keep_lispsym_cells();
             *slot = Some(AssertSend(interpreter));
             if std::env::var("EMAXX_DEBUG_TEMPLATE").is_ok() {
                 eprintln!("TEMPLATE build {:?}", started.elapsed());

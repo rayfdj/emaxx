@@ -1266,6 +1266,7 @@ impl Interpreter {
         self.globals.unintern_name(name, only).is_some()
     }
 
+    #[cfg(test)]
     pub fn symbol_plist(&self, name: &str) -> Value {
         self.globals.plist_by_name(name)
     }
