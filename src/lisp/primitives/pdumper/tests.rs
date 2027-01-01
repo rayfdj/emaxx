@@ -5679,3 +5679,159 @@ fn a_native_compilation_unit_is_one_of_the_image_s_vectors() {
     );
     drop(target);
 }
+
+#[test]
+fn lispsym_s_names_after_a_load_are_strings_of_the_image() {
+    // pdumper.c dumps every lispsym entry by dump_symbol
+    // (dump_drain_copied_objects, 3392-3432), its name a string of the
+    // dump (dump_field_lv of u.s.name, 2491), and the load copies the
+    // cells back whole (RELOC_EMACS_COPY_FROM_DUMP, 5544-5549).  So in a
+    // loaded process Qnil's, Qt's and Qunbound's names are the dump's
+    // strings, "nil", "t" and "unbound" (globals.h's defsym_name; lread.c
+    // 4996's define_symbol names every entry), nil and t are interned in
+    // the initial obarray and Qunbound is not (5004), as the dumping
+    // process had them.  Round 484's base (a88e6fd7) fails at the first
+    // assertion on a mapped string: its load made "nil" and "t" anew, and
+    // it left Qunbound unnamed.
+    use crate::lisp::alloc::SymbolInterned;
+    let source = Interpreter::new();
+    let target = load_whole_image(&source, "zz-lispsym-names.pdmp");
+    target.select_symbol_owner();
+    for (index, name, interned) in [
+        (0, "nil", SymbolInterned::InInitialObarray),
+        (1, "t", SymbolInterned::InInitialObarray),
+        (2, "unbound", SymbolInterned::Uninterned),
+    ] {
+        let cell = crate::lisp::alloc::builtin_lisp_symbol(index);
+        let held = cell.lisp_name.get();
+        assert_eq!(
+            string_like(&held).map(|string| string.text),
+            Some(name.to_owned()),
+            "lispsym's entry {index} is named `{name}'"
+        );
+        assert!(
+            mapped_object(held),
+            "the name of `{name}' is a string of the image"
+        );
+        assert_eq!(cell.interned(), interned, "the `interned' of `{name}'");
+    }
+    assert!(
+        SymbolName::find("nil").is_some_and(|symbol| symbol == SymbolName::nil())
+            && SymbolName::find("t").is_some_and(|symbol| symbol == SymbolName::t()),
+        "the initial obarray holds lispsym's nil and t under their names"
+    );
+    assert!(
+        SymbolName::find("unbound").is_none_or(|symbol| !symbol.cell().is_c_symbol()),
+        "no name of the initial obarray is Qunbound's cell"
+    );
+}
+
+#[test]
+fn an_image_holds_lispsym_s_cells_whole_under_one_copy_relocation() {
+    // pdumper.c's dump_drain_copied_objects (3392-3432) writes each
+    // lispsym entry in the discardable section with no object start
+    // (3407-3412) and a dump_emacs_reloc_copy_from_dump of the cell (3430;
+    // 1510-1528), and drain_reloc_list merges the copies of adjacent cells
+    // (dump_merge_emacs_relocs, 3885-3924).  So an image has no object of
+    // the type that was the record of nil's and t's flags, function and
+    // plist (code 19), and its copies from the dump are one: into lispsym
+    // from its first byte, every cell of it (144 bytes while its entries
+    // are nil, t and Qunbound), out of the discardable section.  Round
+    // 484's base (a88e6fd7) fails at the object starts: it has two of
+    // code 19, each with a copy relocation that carries no length.
+    let source = Interpreter::new();
+    let bytes = whole_image_bytes(&source);
+    let header = validate_header(&bytes).expect("a valid header");
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+    let records = (0..header.object_starts.nr_entries as usize)
+        .filter(|index| {
+            word(header.object_starts.offset as usize + index * TABLE_ENTRY_LEN + 4) == 19
+        })
+        .count();
+    assert_eq!(records, 0, "no object start is a record of lispsym's cells");
+    let copies = (0..header.emacs_relocs.nr_entries as usize)
+        .map(|index| header.emacs_relocs.offset as usize + index * EMACS_RELOC_LEN)
+        .filter(|at| word(*at) == EmacsRelocKind::CopyFromDump.to_u32())
+        .map(|at| (word(at + 4), word(at + 8), word(at + 12)))
+        .collect::<Vec<_>>();
+    let cells = (crate::lisp::alloc::LISPSYM_SIZE * crate::lisp::alloc::SYMBOL_CELL_BYTES) as u32;
+    assert_eq!(copies.len(), 1, "one copy relocation: {copies:?}");
+    let (entry, offset, length) = copies[0];
+    assert_eq!(
+        (entry, length),
+        (0, cells),
+        "the copy is of every cell of lispsym"
+    );
+    assert!(
+        header.discardable_start <= offset && offset + length <= header.cold_start,
+        "the cells are in the discardable section"
+    );
+}
+
+#[test]
+fn an_image_names_a_lispsym_symbol_by_its_offset_from_lispsym() {
+    // pdumper.c's dump_object_self_representing_p (736-739) takes a
+    // fixnum and a builtin symbol (dump_builtin_symbol_p, 726-729:
+    // c_symbol_p), whose word dump_field_lv copies as it is (1789-1796):
+    // the entry's offset from lispsym (lisp.h's LISPSYM_INITIALLY), 48
+    // for Qt.  So a root whose value is t is an immediate relocation of
+    // the word 48, and an image naming a word that is no fixnum and no
+    // lispsym cell's offset is refused, not read as a symbol.  Round
+    // 484's base (a88e6fd7) fails at the first assertion: it wrote t as
+    // 16, one of three words of its own (nil 0, Qunbound 8).
+    let mut interp = Interpreter::new();
+    let bytes = dump(&mut interp, vec![(RootSlot::LocalTimeZoneRule, Value::T)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let time_zone = (RootSlot::LocalTimeZoneRule as u32).to_le_bytes();
+    let at = (0..header.emacs_relocs.nr_entries)
+        .map(|index| (header.emacs_relocs.offset + index * EMACS_RELOC_LEN as u32) as usize)
+        .find(|at| bytes[at + 4..at + 8] == time_zone)
+        .expect("the time zone root's relocation");
+    let payload = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().expect("a word"));
+    assert_eq!(payload, 48, "t is named by lispsym's second cell's offset");
+    assert_eq!(payload, Value::T.word() as u64);
+    for (word, what) in [(16_u64, "inside nil's cell"), (144, "past lispsym")] {
+        let mut renamed = bytes.clone();
+        renamed[at + 8..at + 16].copy_from_slice(&word.to_le_bytes());
+        match load_image(&renamed, &mut Interpreter::for_image()) {
+            Err(LoadError::Error(message)) => {
+                assert!(message.starts_with("unknown immediate word"), "{message}");
+            }
+            Err(other) => panic!("{what}: refused for another reason: {other:?}"),
+            Ok(image) => panic!("{what}: the word {word} was read: {:?}", image.roots),
+        }
+    }
+    let image =
+        load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
+    assert_eq!(image.roots, vec![(RootSlot::LocalTimeZoneRule, Value::T)]);
+}
+
+#[test]
+fn a_load_files_lispsym_s_interned_cells_in_the_initial_obarray() {
+    // GNU's initial obarray is dumped with its buckets (dump_obarray,
+    // 2775), so Qnil and Qt are in it after a load because the dumping
+    // process had them there.  Until an image carries those buckets the
+    // loader files the image's symbols, lispsym's cells among them, and a
+    // process made for an image has neither name before its load: an
+    // image of explicit roots, which lists no obarray, loaded into one
+    // leaves nil and t found by their names, and no other symbol of those
+    // names made.  Round 484's base (a88e6fd7) answers the same: a guard.
+    let mut interp = Interpreter::new();
+    let bytes = dump(&mut interp, vec![(RootSlot::LocalTimeZoneRule, Value::T)]);
+    let mut target = Interpreter::for_image();
+    target.select_symbol_owner();
+    assert!(
+        SymbolName::find("nil").is_none() && SymbolName::find("t").is_none(),
+        "a process made for an image has no nil or t in its obarray before the load"
+    );
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    assert!(image.obarray.is_empty(), "explicit roots dump no obarray");
+    target.select_symbol_owner();
+    assert_eq!(SymbolName::find("nil"), Some(SymbolName::nil()));
+    assert_eq!(SymbolName::find("t"), Some(SymbolName::t()));
+    // Fintern of either name finds the cell and makes no symbol.
+    let names = target.standard_obarray_count();
+    assert_eq!(SymbolName::intern_str("nil"), SymbolName::nil());
+    assert_eq!(SymbolName::intern_str("t"), SymbolName::t());
+    assert_eq!(target.standard_obarray_count(), names);
+}

@@ -24104,6 +24104,44 @@ fn lispsym_s_nil_and_t_are_named_and_interned_after_a_load() {
 }
 
 #[test]
+fn lispsym_s_nil_and_t_keep_their_plists_and_function_through_a_dump() {
+    // pdumper.c dumps each lispsym entry whole, by dump_symbol
+    // (dump_drain_copied_objects, 3392-3432), and the load copies it back
+    // into lispsym (RELOC_EMACS_COPY_FROM_DUMP, 5544-5549): what a session
+    // put in nil's and t's plists and in t's function cell is there after
+    // its dump and load, with their names.  GNU answers
+    // (1 2 car "nil" "t"), and (nil nil nil "nil" "t") in its `-Q' image.
+    // Round 484's base (a88e6fd7) answers both too: a guard.
+    const PROBE: &str = r#"(prin1 (list (get nil 'p) (get t 'q) (symbol-function t) (symbol-name nil) (symbol-name t)))
+(terpri)
+"#;
+    let corpus = Corpus::new();
+    let plain = corpus.write("lispsym-cells.el", PROBE);
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &plain]);
+    assert_eq!(
+        actual, expected,
+        "Emaxx (left) and GNU (right) differ for nil's and t's cells"
+    );
+    assert_eq!(expected.0, "(nil nil nil \"nil\" \"t\")\n");
+    let run = |binary: &Path, name: &str| {
+        dump_and_probe(
+            &corpus,
+            binary,
+            name,
+            "(put nil 'p 1)\n(put t 'q 2)\n(fset t 'car)",
+            PROBE,
+        )
+    };
+    let expected = run(&oracle(), "gnu-cells");
+    assert_eq!(
+        run(emaxx(), "emaxx-cells"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for nil's and t's cells after a dump"
+    );
+    assert_eq!(expected.0, "(1 2 car \"nil\" \"t\")\n");
+}
+
+#[test]
 fn grow_obarray_files_nil_and_t_like_any_symbol() {
     // lread.c's grow_obarray (5300) files every symbol of the old buckets
     // again, in bucket and chain order, each first in its new bucket
