@@ -510,3 +510,98 @@ fn a_bare_scope_inside_an_editor_leaves_the_editor_s_nil_and_t_in_the_cells() {
         assert_eq!(printed(&mut editor, answer), r#"((1 2) cdr t "nil")"#);
     });
 }
+
+/// The names of the symbols SYMBOL's chain holds after it, by its `next'.
+fn chain_after(symbol: SymbolName) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut next = symbol.cell().next.get();
+    while let Some(symbol) = next {
+        names.push(symbol.name_text());
+        next = symbol.cell().next.get();
+    }
+    names
+}
+
+/// The buckets that hold nil or t, with the obarray's size.
+const NIL_AND_T_BUCKETS: &str = "(let ((buckets (internal--obarray-buckets obarray)) rows)
+  (while buckets
+    (if (or (memq nil (car buckets)) (memq t (car buckets)))
+        (setq rows (cons (car buckets) rows)))
+    (setq buckets (cdr buckets)))
+  (list (length (internal--obarray-buckets obarray)) (nreverse rows)))";
+
+const MAPATOMS_COUNT: &str = "(let ((n 0)) (mapatoms (function (lambda (s) (setq n (1+ n))))) n)";
+
+#[test]
+fn an_inactive_editor_s_chain_past_nil_and_t_outlives_another_editor_s_collections() {
+    // lread.c's intern_sym and grow_obarray: a symbol's `next' is the
+    // rest of its bucket's chain, and once an obarray has grown past
+    // 32,768 names nil and t stand before other symbols in theirs (the
+    // two names below have nil's and t's buckets of 65,536, as
+    // cli_parity's grow_obarray_files_nil_and_t_like_any_symbol shows
+    // against GNU).  Those symbols are reached through the cell's `next'
+    // alone, which is the editor's content: saved with the cell while
+    // another editor has the cells, and marked from the saved cell by
+    // that editor's collections.  With `next' left out of the saved
+    // contents the first editor finds neither symbol again; with its
+    // mark left out the process dies reading one.
+    with_runtime(|| {
+        let mut first = crate::lisp::eval::Interpreter::new();
+        eval_in(
+            &mut first,
+            "(progn
+               (put (intern \"r483-0-12810\") 'k (list 1 (make-string 3 ?a)))
+               (put (intern \"r483-1-27397\") 'k (vector 2.5))
+               (let ((i 0)) (while (< i 40000) (intern (format \"r483-fill-%d\" i)) (setq i (1+ i))))
+               7)",
+        );
+        let rows = eval_in(&mut first, NIL_AND_T_BUCKETS);
+        let rows_before = printed(&mut first, rows);
+        let count = eval_in(&mut first, MAPATOMS_COUNT);
+        let count_before = printed(&mut first, count);
+        let after_nil = chain_after(SymbolName::nil());
+        let after_t = chain_after(SymbolName::t());
+        assert!(
+            after_nil.iter().any(|name| name == "r483-0-12810"),
+            "the case: a symbol after nil in its chain, {after_nil:?}"
+        );
+        assert!(
+            after_t.iter().any(|name| name == "r483-1-27397"),
+            "the case: a symbol after t in its chain, {after_t:?}"
+        );
+        let mut second = crate::lisp::eval::Interpreter::new();
+        let done = eval_in(
+            &mut second,
+            "(progn (garbage-collect)
+               (let ((i 0)) (while (< i 60000) (make-symbol \"zz\") (make-string 8 ?z) (cons i i) (setq i (1+ i))))
+               (garbage-collect)
+               (let ((i 0)) (while (< i 60000) (intern (format \"r483-second-%d\" i)) (setq i (1+ i))))
+               (garbage-collect)
+               (list (intern-soft \"r483-0-12810\") (symbol-name nil)))",
+        );
+        assert_eq!(printed(&mut second, done), "(nil \"nil\")");
+        assert!(
+            chain_after(SymbolName::nil())
+                .iter()
+                .all(|name| name != "r483-0-12810"),
+            "the second editor's chain is its own"
+        );
+        let answer = eval_in(
+            &mut first,
+            "(progn (garbage-collect)
+               (list (get (intern-soft \"r483-0-12810\") 'k) (get (intern-soft \"r483-1-27397\") 'k)
+                     (symbol-name nil) (eq (intern \"nil\") nil) (intern-soft \"r483-second-5\")))",
+        );
+        assert_eq!(
+            printed(&mut first, answer),
+            r#"((1 "aaa") [2.5] "nil" t nil)"#,
+            "the first editor's symbols after nil and t, and their plists"
+        );
+        assert_eq!(chain_after(SymbolName::nil()), after_nil);
+        assert_eq!(chain_after(SymbolName::t()), after_t);
+        let rows = eval_in(&mut first, NIL_AND_T_BUCKETS);
+        assert_eq!(printed(&mut first, rows), rows_before);
+        let count = eval_in(&mut first, MAPATOMS_COUNT);
+        assert_eq!(printed(&mut first, count), count_before);
+    });
+}
