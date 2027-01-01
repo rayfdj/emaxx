@@ -5736,6 +5736,14 @@ fn lispsym_s_names_after_a_load_are_strings_of_the_image() {
             "the name of `{name}' is a string of the image"
         );
         assert_eq!(cell.interned(), interned, "the `interned' of `{name}'");
+        // Bit 0 of a cell's bits is its gcmarkbit and bit 7 says a cell
+        // of the image's mapped blocks (alloc/symbols.rs): a cell of
+        // lispsym is neither marked outside a collection nor mapped.
+        assert_eq!(
+            cell.bits.get() & 0x81,
+            0,
+            "`{name}' is copied in unmarked and as no mapped cell"
+        );
     }
     assert!(
         SymbolName::find("nil").is_some_and(|symbol| symbol == SymbolName::nil())
@@ -5856,4 +5864,61 @@ fn a_load_files_lispsym_s_interned_cells_in_the_initial_obarray() {
     assert_eq!(SymbolName::intern_str("nil"), SymbolName::nil());
     assert_eq!(SymbolName::intern_str("t"), SymbolName::t());
     assert_eq!(target.standard_obarray_count(), names);
+}
+
+#[test]
+fn a_copy_relocation_that_is_not_of_whole_cells_of_lispsym_is_refused() {
+    // pdumper.c's dump_do_emacs_relocation copies reloc.length bytes of
+    // the dump to emacs_ptr_at (reloc.emacs_offset) (5544-5549); GNU
+    // trusts its dump.  This loader reads an image's tables as data and
+    // refuses a copy the dumper does not write: one that is not of whole
+    // cells, that is of no bytes, that leaves lispsym, that is not
+    // word-aligned, or whose bytes are outside the discardable section.
+    // The image as written loads.  (The copy's length is round 484's:
+    // its base, a88e6fd7, read none.)
+    let mut interp = Interpreter::new();
+    let bytes = dump(&mut interp, vec![(RootSlot::LocalTimeZoneRule, Value::T)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    // The copies are the table's first entries.
+    let at = header.emacs_relocs.offset as usize;
+    let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+    assert_eq!(kind, EmacsRelocKind::CopyFromDump.to_u32());
+    let payload = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().expect("a word"));
+    let (offset, length) = (payload & 0xFFFF_FFFF, payload >> 32);
+    let cell = crate::lisp::alloc::SYMBOL_CELL_BYTES as u64;
+    assert_eq!(length, cell * crate::lisp::alloc::LISPSYM_SIZE as u64);
+    for (entry, offset, length, what) in [
+        (0, offset, length - 8, "not whole cells"),
+        (0, offset, 0, "no bytes"),
+        (cell, offset, length, "past lispsym's end"),
+        (8, offset, length - cell, "not at a cell of lispsym"),
+        (0, offset + 4, length, "not word-aligned"),
+        (
+            0,
+            u64::from(header.discardable_start) - cell,
+            length,
+            "in the hot section",
+        ),
+        (
+            0,
+            u64::from(header.cold_start) - cell,
+            length,
+            "into the cold section",
+        ),
+    ] {
+        let mut changed = bytes.clone();
+        changed[at + 4..at + 8].copy_from_slice(&(entry as u32).to_le_bytes());
+        changed[at + 8..at + 16].copy_from_slice(&(offset | length << 32).to_le_bytes());
+        match load_image(&changed, &mut Interpreter::for_image()) {
+            Err(LoadError::Error(message)) => {
+                assert!(
+                    message.starts_with("the copy relocation"),
+                    "{what}: {message}"
+                );
+            }
+            Err(other) => panic!("{what}: refused for another reason: {other:?}"),
+            Ok(_) => panic!("{what}: the image was loaded"),
+        }
+    }
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
