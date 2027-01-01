@@ -14,7 +14,7 @@ use super::*;
 /// keyboard.c:echo_keystrokes_p: `echo-keystrokes' a positive number.
 pub(crate) fn echo_keystrokes_p(interp: &Interpreter) -> bool {
     match interp
-        .symbol_value_key(cached_symbol!("echo-keystrokes"))
+        .symbol_value_key(symbol_key!("echo-keystrokes"))
         .map(|value| value.kind())
     {
         Some(Kind::Float(seconds)) => seconds.get() > 0.0,
@@ -101,7 +101,7 @@ fn echo_add_key(interp: &mut Interpreter, c: Value, env: &mut Env) -> Result<(),
     if (echo.is_nil() || schars(&echo) == 0) && help_char_p(interp, c) {
         let help = Value::string(" (Type ? for further options, C-q for quick help)");
         let props = Value::list([
-            Value::Symbol(cached_symbol!("face").symbol()),
+            Value::Symbol(symbol_key!("face").symbol()),
             Value::symbol("help-key-binding"),
         ]);
         call(
@@ -204,8 +204,8 @@ pub(super) fn mouse_movement_p(interp: &Interpreter, c: &Value) -> bool {
         return false;
     };
     interp
-        .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
-        .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-movement")))
+        .get_property_of_symbol_value(head, symbol_key!("event-kind"))
+        .is_some_and(|kind| kind.is_key(symbol_key!("mouse-movement")))
 }
 
 /// keyboard.c:echo_now: echoing at once from now (echo_update and
@@ -331,7 +331,7 @@ pub(crate) fn echo_timer(
         return Ok(None);
     }
     let seconds = match interp
-        .symbol_value_key(cached_symbol!("echo-keystrokes"))
+        .symbol_value_key(symbol_key!("echo-keystrokes"))
         .map(|value| value.kind())
     {
         Some(Kind::Float(seconds)) => seconds.get(),

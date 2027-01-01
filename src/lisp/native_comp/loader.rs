@@ -109,7 +109,7 @@ fn native_arity(
                 .map_err(|_| super::lisp::native_ice("negative native maximum arity"))?;
             native_function_signature(dynamic, maximum)
         }
-        Kind::Symbol(name) if name.is(cached_symbol!("many")) => (
+        Kind::Symbol(name) if name.is(symbol_key!("many")) => (
             if dynamic {
                 NativeCallingConvention::Fixed
             } else {
@@ -493,7 +493,7 @@ fn comp_unit_relocations_match(
         let Ok(actual) = runtime.decode_relocation(word) else {
             return false;
         };
-        if actual.is_key(cached_symbol!("lambda-fixup")) {
+        if actual.is_key(symbol_key!("lambda-fixup")) {
             return false;
         }
         let native_function = matches!(actual.kind(), Kind::NativeFunction(_));
@@ -1440,13 +1440,13 @@ unsafe fn invoke_dynamic_function(
             };
             // funcall_lambda's EQ (next, Qand_rest) and EQ (next,
             // Qand_optional).
-            if symbol.is(cached_symbol!("&rest")) {
+            if symbol.is(symbol_key!("&rest")) {
                 if rest || previous_rest {
                     return Err(invalid_function(Value::NativeFunction(native)));
                 }
                 rest = true;
                 previous_rest = true;
-            } else if symbol.is(cached_symbol!("&optional")) {
+            } else if symbol.is(symbol_key!("&optional")) {
                 if optional || rest || previous_rest {
                     return Err(invalid_function(Value::NativeFunction(native)));
                 }
@@ -1859,7 +1859,7 @@ pub(super) fn resolve_dumped_function(
         }
         let current = runtime
             .decode_relocation(unsafe { std::ptr::read(unit.impure_relocations().add(index)) })?;
-        if !current.is_key(cached_symbol!("lambda-fixup")) {
+        if !current.is_key(symbol_key!("lambda-fixup")) {
             return Err(super::lisp::native_ice(
                 "dumped lambda relocation is not a lambda-fixup placeholder",
             ));

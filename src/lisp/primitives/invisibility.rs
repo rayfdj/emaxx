@@ -22,11 +22,8 @@ pub(crate) fn resolve_buffer_invisibility(
     buffer: &Buffer,
     buffer_id: u64,
 ) -> InvisibilitySpec {
-    let invisible = crate::lisp::types::PropertyName::key(cached_symbol!("invisible"));
-    let strings = [
-        cached_symbol!("before-string"),
-        cached_symbol!("after-string"),
-    ];
+    let invisible = crate::lisp::types::PropertyName::key(symbol_key!("invisible"));
+    let strings = [symbol_key!("before-string"), symbol_key!("after-string")];
     let has_source = buffer.has_text_property(invisible)
         || buffer.overlays.iter().any(|overlay| {
             if overlay.is_dead() {
@@ -51,7 +48,7 @@ pub(crate) fn resolve_buffer_invisibility(
                     return false;
                 };
                 (0..text.chars().count()).any(|position| {
-                    super::string_property_at(&value, position, cached_symbol!("invisible"))
+                    super::string_property_at(&value, position, symbol_key!("invisible"))
                         .is_some_and(|property| !property.is_nil())
                 })
             })
@@ -77,7 +74,7 @@ pub(crate) fn resolve_buffer_invisibility_in(
     from: usize,
     to: usize,
 ) -> InvisibilitySpec {
-    let invisible = crate::lisp::types::PropertyName::key(cached_symbol!("invisible"));
+    let invisible = crate::lisp::types::PropertyName::key(symbol_key!("invisible"));
     // The overlays meeting the range, widened by a position each way.
     let has_source = buffer.has_text_property_in(invisible, from, to)
         || buffer
@@ -262,7 +259,7 @@ pub(crate) fn invisible_class_at(buffer: &Buffer, spec: &InvisibilitySpec, pos: 
         return class;
     }
     buffer
-        .text_property_at(pos, cached_symbol!("invisible"))
+        .text_property_at(pos, symbol_key!("invisible"))
         .map(|value| invisible_value_class(spec, &value))
         .unwrap_or(0)
 }

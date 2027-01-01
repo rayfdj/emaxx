@@ -272,13 +272,13 @@ fn print_flag(interp: &Interpreter, flag: u16) -> bool {
             .symbol_value_key(cached_symbol!("print-integers-as-characters"))
             .is_some_and(|value| value.is_truthy()),
         SYMBOLS_BARE => interp
-            .symbol_value_key(cached_symbol!("print-symbols-bare"))
+            .symbol_value_key(symbol_key!("print-symbols-bare"))
             .is_some_and(|value| value.is_truthy()),
         QUOTED => interp
             .symbol_value_key(cached_symbol!("print-quoted"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_MULTIBYTE => interp
-            .symbol_value_key(cached_symbol!("print-escape-multibyte"))
+            .symbol_value_key(symbol_key!("print-escape-multibyte"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_NEWLINES => interp
             .symbol_value_key(cached_symbol!("print-escape-newlines"))
@@ -287,7 +287,7 @@ fn print_flag(interp: &Interpreter, flag: u16) -> bool {
             .symbol_value_key(cached_symbol!("print-escape-control-characters"))
             .is_some_and(|value| value.is_truthy()),
         ESCAPE_NONASCII => interp
-            .symbol_value_key(cached_symbol!("print-escape-nonascii"))
+            .symbol_value_key(symbol_key!("print-escape-nonascii"))
             .is_some_and(|value| value.is_truthy()),
         _ => false,
     }
@@ -426,7 +426,7 @@ fn print_prune_string_charset(
     codes: &[u32],
     intervals: &crate::intervals::Intervals,
 ) -> Result<(Option<crate::intervals::Intervals>, bool), LispError> {
-    let charset_symbol = Value::Symbol(cached_symbol!("charset").symbol());
+    let charset_symbol = Value::Symbol(symbol_key!("charset").symbol());
     let (mut non_charset, mut unsafe_charset) = (false, false);
     for (start, end, plist) in intervals.iter() {
         if plist.is_nil() || (non_charset && unsafe_charset) {
@@ -561,9 +561,9 @@ pub(crate) fn with_printer_buffer_escape<T>(
     // `! print_escape_nonascii': the C variable, by the symbol interned
     // once, not its name.
     let key = if multibyte {
-        cached_symbol!("print-escape-nonascii")
+        symbol_key!("print-escape-nonascii")
     } else {
-        cached_symbol!("print-escape-multibyte")
+        symbol_key!("print-escape-multibyte")
     };
     if interp
         .symbol_value_key(key)
@@ -964,7 +964,7 @@ pub(crate) fn is_end_of_file_error(error: &LispError) -> bool {
     match error.kind() {
         LispErrorKind::EndOfInput => true,
         LispErrorKind::SignalValue(data) => {
-            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is(cached_symbol!("end-of-file")))
+            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is(symbol_key!("end-of-file")))
         }
         _ => false,
     }
@@ -972,7 +972,7 @@ pub(crate) fn is_end_of_file_error(error: &LispError) -> bool {
 
 fn end_of_file_error(interp: &Interpreter) -> LispError {
     match interp
-        .symbol_value_key(cached_symbol!("load-true-file-name"))
+        .symbol_value_key(symbol_key!("load-true-file-name"))
         .map(|v| v.kind())
     {
         Some(file @ Kind::StringObject(_)) => LispError::SignalValue(Value::list([
@@ -1410,7 +1410,7 @@ impl crate::lisp::reader::ReaderStream for CallableReader<'_> {
         };
         let obarray = self
             .interp
-            .forwarded_c_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(symbol_key!("obarray"))
             .unwrap_or(Value::Nil);
         intern_in_obarray(self.interp, &obarray, &name)
     }
@@ -1667,7 +1667,7 @@ pub(crate) fn md5_source_bytes(
         {
             Ok(coding)
         } else if noerror {
-            Ok(Value::Symbol(cached_symbol!("raw-text").symbol()))
+            Ok(Value::Symbol(symbol_key!("raw-text").symbol()))
         } else {
             Err(LispError::SignalValue(Value::list([
                 Value::symbol("coding-system-error"),
@@ -1708,11 +1708,11 @@ pub(crate) fn md5_source_bytes(
             let e = Value::Integer(e as i64);
             if coding.is_nil() {
                 coding = interp
-                    .symbol_value_key(cached_symbol!("coding-system-for-write"))
+                    .symbol_value_key(symbol_key!("coding-system-for-write"))
                     .unwrap_or(Value::Nil);
                 if coding.is_nil() {
                     let default = interp
-                        .symbol_value_key(cached_symbol!("buffer-file-coding-system"))
+                        .symbol_value_key(symbol_key!("buffer-file-coding-system"))
                         .unwrap_or(Value::Nil);
                     coding = default;
                     let local = call(
@@ -1763,7 +1763,7 @@ pub(crate) fn md5_source_bytes(
                         )?;
                     }
                     if force_raw {
-                        coding = Value::Symbol(cached_symbol!("raw-text").symbol());
+                        coding = Value::Symbol(symbol_key!("raw-text").symbol());
                     }
                 }
                 coding = validate(interp, coding)?;
@@ -1783,12 +1783,12 @@ pub(crate) fn md5_source_bytes(
                     .map(|name| Value::Symbol(*name))
                     .unwrap_or(Value::Nil)
             } else {
-                Value::Symbol(cached_symbol!("raw-text").symbol())
+                Value::Symbol(symbol_key!("raw-text").symbol())
             };
         }
         coding = validate(interp, coding)?;
         *source
-    } else if source.is_key(cached_symbol!("iv-auto")) {
+    } else if source.is_key(symbol_key!("iv-auto")) {
         let Kind::Integer(length @ 0..) = start.kind() else {
             return Err(crate::lisp::primitives::values::doprnt_error(
                 interp,

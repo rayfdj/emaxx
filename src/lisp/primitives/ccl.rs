@@ -377,9 +377,9 @@ fn resolve_symbol_ccl_program(interp: &Interpreter, ccl: &Value) -> Resolved {
         }
         if item.is_symbol() {
             let found = [
-                cached_symbol!("translation-table-id"),
-                cached_symbol!("code-conversion-map-id"),
-                cached_symbol!("ccl-program-idx"),
+                symbol_key!("translation-table-id"),
+                symbol_key!("code-conversion-map-id"),
+                symbol_key!("ccl-program-idx"),
             ]
             .into_iter()
             .map(|property| fget(interp, item, property))
@@ -430,8 +430,7 @@ fn ccl_get_compiled_code(interp: &Interpreter, ccl_prog: &Value) -> Option<(Valu
     }
     ccl_prog.is_symbol().then_some(())?;
     let table = interp.ccl_program_table;
-    let idx = match fget(interp, ccl_prog, cached_symbol!("ccl-program-idx")).map(|val| val.kind())
-    {
+    let idx = match fget(interp, ccl_prog, symbol_key!("ccl-program-idx")).map(|val| val.kind()) {
         Some(Kind::Integer(idx)) if idx >= 0 && (idx as usize) < vector_size(&table)? => idx,
         _ => return None,
     };
@@ -495,7 +494,7 @@ pub(crate) fn ccl_program_p(interp: &Interpreter, object: &Value) -> bool {
     if !object.is_symbol() {
         return false;
     }
-    match fget(interp, object, cached_symbol!("ccl-program-idx")).map(|val| val.kind()) {
+    match fget(interp, object, symbol_key!("ccl-program-idx")).map(|val| val.kind()) {
         Some(Kind::Integer(idx)) => {
             idx >= 0
                 && vector_size(&interp.ccl_program_table).is_some_and(|size| (idx as usize) < size)
@@ -571,7 +570,7 @@ fn register_ccl_program(
     )?;
     interp.put_symbol_property_on(
         &symbol,
-        cached_symbol!("ccl-program-idx").symbol(),
+        symbol_key!("ccl-program-idx").symbol(),
         Value::Integer(idx as i64),
     );
     Ok(Value::Integer(idx as i64))
@@ -604,14 +603,10 @@ fn register_code_conversion_map(
         if crate::lisp::primitives::lisp_eq(interp, symbol, &cell.car.get()) {
             let idx = Value::Integer(i as i64);
             cell.cdr.set(*map);
+            interp.put_symbol_property_on(&name, symbol_key!("code-conversion-map").symbol(), *map);
             interp.put_symbol_property_on(
                 &name,
-                cached_symbol!("code-conversion-map").symbol(),
-                *map,
-            );
-            interp.put_symbol_property_on(
-                &name,
-                cached_symbol!("code-conversion-map-id").symbol(),
+                symbol_key!("code-conversion-map-id").symbol(),
                 idx,
             );
             return Ok(idx);
@@ -623,12 +618,8 @@ fn register_code_conversion_map(
         interp.set_c_variable("code-conversion-map-vector", vector);
     }
     let idx = Value::Integer(i as i64);
-    interp.put_symbol_property_on(&name, cached_symbol!("code-conversion-map").symbol(), *map);
-    interp.put_symbol_property_on(
-        &name,
-        cached_symbol!("code-conversion-map-id").symbol(),
-        idx,
-    );
+    interp.put_symbol_property_on(&name, symbol_key!("code-conversion-map").symbol(), *map);
+    interp.put_symbol_property_on(&name, symbol_key!("code-conversion-map-id").symbol(), idx);
     aset_vector_value(&vector, i, Value::cons(*symbol, *map))?;
     Ok(idx)
 }
@@ -948,15 +939,15 @@ fn char_charset(
             && c <= super::coding::MAX_UNICODE_CHAR as i32
             && list.get(index + 1).copied() == non_preferred_head
         {
-            return Some((cached_symbol!("unicode").symbol(), None));
+            return Some((symbol_key!("unicode").symbol(), None));
         }
     }
     if maybe_null {
         None
     } else if c <= 0x3F_FF7F {
-        Some((cached_symbol!("emacs").symbol(), None))
+        Some((symbol_key!("emacs").symbol(), None))
     } else {
-        Some((cached_symbol!("eight-bit").symbol(), None))
+        Some((symbol_key!("eight-bit").symbol(), None))
     }
 }
 
@@ -1484,7 +1475,7 @@ impl Driver<'_> {
     }
 
     fn is_lambda(value: &Value) -> bool {
-        value.is_key(cached_symbol!("lambda"))
+        value.is_key(symbol_key!("lambda"))
     }
 
     fn code_conversion_maps(interp: &Interpreter) -> Value {

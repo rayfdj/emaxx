@@ -1597,7 +1597,7 @@ pub(crate) fn fexpand_file_name(
     let mut default_directory = default_directory;
     if default_directory.is_nil() {
         let dir = interp
-            .symbol_value_key(cached_symbol!("default-directory"))
+            .symbol_value_key(symbol_key!("default-directory"))
             .unwrap_or(Value::Nil);
         if let Some((dir_bytes, _)) = lisp_string_bytes(&dir) {
             if dir_bytes.first() == Some(&b'/') {
@@ -1740,7 +1740,7 @@ pub(crate) fn expand_file_name_runtime(
         Some(base) => Some(base),
         None => {
             current_directory = interp
-                .symbol_value_key(cached_symbol!("default-directory"))
+                .symbol_value_key(symbol_key!("default-directory"))
                 .and_then(|value| string_like(&value).map(|string| string.text));
             current_directory.as_deref()
         }
@@ -1751,7 +1751,7 @@ pub(crate) fn expand_file_name_runtime(
     let mut resolved_base = base.map(str::to_string);
     if let Some(relative_base) = base.filter(|base| !file_name_absolute_p(base))
         && let Some(default_directory) = interp
-            .symbol_value_key(cached_symbol!("default-directory"))
+            .symbol_value_key(symbol_key!("default-directory"))
             .and_then(|value| string_like(&value).map(|string| string.text))
         && default_directory != relative_base
     {
@@ -2171,8 +2171,7 @@ pub(crate) fn encode_file_name(interp: &Interpreter, name: &str) -> Result<Vec<u
         match file_name_coding(interp)? {
             None => internal_multibyte_name_bytes(name),
             Some(coding)
-                if coding.is(cached_symbol!("utf-8"))
-                    || coding.is(cached_symbol!("utf-8-unix")) =>
+                if coding.is(symbol_key!("utf-8")) || coding.is(symbol_key!("utf-8-unix")) =>
             {
                 super::encode_internal_multibyte_bytes(name)?
             }
@@ -2239,8 +2238,8 @@ pub(crate) fn decode_file_name(interp: &Interpreter, bytes: &[u8]) -> Result<Val
     {
         return Ok(super::bytes_to_unibyte_value(bytes));
     }
-    if coding.is(cached_symbol!("utf-8-unix"))
-        || (coding.is(cached_symbol!("utf-8")) && !bytes.contains(&b'\r'))
+    if coding.is(symbol_key!("utf-8-unix"))
+        || (coding.is(symbol_key!("utf-8")) && !bytes.contains(&b'\r'))
     {
         return Ok(make_shared_string_value_with_multibyte(
             super::decode_utf8_bytes(bytes),
@@ -2384,7 +2383,7 @@ pub(crate) fn encoded_host_path(name: &Value) -> PathBuf {
 
 /// Qexpand_file_name.
 fn expand_file_name_operation() -> Value {
-    cached_symbol!("expand-file-name").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("expand-file-name").with(|symbol| Value::Symbol(*symbol))
 }
 
 pub(crate) fn find_file_name_handler(
@@ -2400,7 +2399,7 @@ pub(crate) fn find_file_name_handler(
     // OPERATION; a handler `inhibit-file-name-handlers' names is passed
     // over while OPERATION is `inhibit-file-name-operation'.
     let inhibited_operation = interp
-        .symbol_value_key(cached_symbol!("inhibit-file-name-operation"))
+        .symbol_value_key(symbol_key!("inhibit-file-name-operation"))
         .unwrap_or(Value::Nil);
     let inhibited = if values_eq_in_env(interp, &inhibited_operation, &operation, env) {
         interp
@@ -2410,9 +2409,9 @@ pub(crate) fn find_file_name_handler(
         Value::Nil
     };
     let mut chain = interp
-        .symbol_value_key(cached_symbol!("file-name-handler-alist"))
+        .symbol_value_key(symbol_key!("file-name-handler-alist"))
         .unwrap_or(Value::Nil);
-    let operations_property = cached_symbol!("operations").with(|symbol| Value::Symbol(*symbol));
+    let operations_property = symbol_key!("operations").with(|symbol| Value::Symbol(*symbol));
     let mut pos = None;
     let mut result = Value::Nil;
     while let Kind::Cons(cell) = chain.kind() {
@@ -3041,7 +3040,7 @@ fn file_primitive_preamble(
                 super::file_io::file_modtime_from_value(interp, timestamp)?;
             }
             let directory = interp
-                .symbol_value_key(cached_symbol!("default-directory"))
+                .symbol_value_key(symbol_key!("default-directory"))
                 .unwrap_or(Value::Nil);
             args[0] = fexpand_file_name(interp, env, args[0], directory)?;
             FilePreamble::new(operation, args, &[args[0]])
@@ -3109,7 +3108,7 @@ fn file_primitive_preamble(
             args[2] = expand_file_name_nil(interp, env, args[2])?;
             let mut native_args = args;
             let mustbenew = args[6];
-            if mustbenew.is_truthy() && !mustbenew.is_key(cached_symbol!("excl")) {
+            if mustbenew.is_truthy() && !mustbenew.is_key(symbol_key!("excl")) {
                 let filename = string_text(&args[2])?;
                 super::file_io::barf_or_query_if_file_exists(
                     interp,
@@ -3167,7 +3166,7 @@ fn file_primitive_preamble(
                 FilePreamble::new(operation, args, &[])
             } else {
                 let file = interp
-                    .symbol_value_key(cached_symbol!("buffer-file-name"))
+                    .symbol_value_key(symbol_key!("buffer-file-name"))
                     .unwrap_or(Value::Nil);
                 let filename = expand_file_name_nil(interp, env, file)?;
                 FilePreamble {
@@ -3357,7 +3356,7 @@ fn file_name_handler_candidates(
         DefaultDirectorySource::Always => true,
     };
     if uses_implicit_default_directory
-        && let Some(directory) = interp.symbol_value_key(cached_symbol!("default-directory"))
+        && let Some(directory) = interp.symbol_value_key(symbol_key!("default-directory"))
         && string_like(&directory).is_some()
     {
         candidates.push(directory);
@@ -3558,17 +3557,17 @@ pub(crate) fn default_charset_plist(
     interp: &Interpreter,
 ) -> Option<Value> {
     let canonical = interp.charset_canonical_name(name)?;
-    if canonical.is(cached_symbol!("ascii")) {
+    if canonical.is(symbol_key!("ascii")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String(SharedText::from_host_str("ASCII")),
         ]))
-    } else if canonical.is(cached_symbol!("unicode")) {
+    } else if canonical.is(symbol_key!("unicode")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String(SharedText::from_host_str("Unicode")),
         ]))
-    } else if canonical.is(cached_symbol!("eight-bit")) {
+    } else if canonical.is(symbol_key!("eight-bit")) {
         Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String(SharedText::from_host_str("Eight-bit")),
@@ -3601,14 +3600,14 @@ pub(crate) fn find_charsets_in_text(
     };
     let all_ascii = codes.iter().all(|&c| c < 0x80);
     if multibyte && all_ascii {
-        note(cached_symbol!("ascii").symbol());
+        note(symbol_key!("ascii").symbol());
     } else if !multibyte {
         for &c in codes {
             let c = translate_char(interp, table, c);
             note(if c < 0x80 {
-                cached_symbol!("ascii").symbol()
+                symbol_key!("ascii").symbol()
             } else {
-                cached_symbol!("eight-bit").symbol()
+                symbol_key!("eight-bit").symbol()
             });
         }
     } else {

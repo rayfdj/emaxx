@@ -43,7 +43,7 @@ pub(crate) fn load_file(
         interp,
         env,
         &original,
-        cached_symbol!("load").with(|symbol| Value::Symbol(*symbol)),
+        symbol_key!("load").with(|symbol| Value::Symbol(*symbol)),
     )? {
         let result = interp.call_function_value(
             handler,
@@ -172,7 +172,7 @@ pub(crate) fn load_file(
     let (result, found, after_load) = result?;
     if let Some(completion) = after_load {
         if let Ok(function) =
-            interp.lookup_function_key(cached_symbol!("do-after-load-evaluation"), env)
+            interp.lookup_function_key(symbol_key!("do-after-load-evaluation"), env)
         {
             interp.call_function_value(
                 function,
@@ -197,7 +197,7 @@ fn load_with_context(
     mut found: search::SearchMatch,
     env: &mut Env,
 ) -> Result<(Value, Value, Option<LoadCompletion>), LispError> {
-    let lexical = interp.bind_special_key(cached_symbol!("lexical-binding"), Value::Nil, env)?;
+    let lexical = interp.bind_special_key(symbol_key!("lexical-binding"), Value::Nil, env)?;
     let result = (|| {
         let path = PathBuf::from(string_text(&found.name)?);
         let native = path.extension().is_some_and(|extension| extension == "eln");
@@ -228,7 +228,7 @@ fn load_with_context(
             effective
         };
         let warning = interp.bind_special_key(
-            cached_symbol!("lread--unescaped-character-literals"),
+            symbol_key!("lread--unescaped-character-literals"),
             Value::Nil,
             env,
         )?;

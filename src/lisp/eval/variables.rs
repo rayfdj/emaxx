@@ -10,48 +10,90 @@ use std::sync::atomic::Ordering;
 
 /// The C variables the evaluator reads, each in `c_variables' (or the
 /// symbol table's or the fault handler's), which its symbol forwards to
-/// (`connect_forwarded_eval_cells').
-const FORWARDED_EVAL_CELLS: [crate::lisp::types::symbols::SymbolKey; 13] = [
+/// (`connect_forwarded_eval_cells'): the six whose symbols GNU has
+/// DEFSYMs for.  `FORWARDED_EVAL_SLOTS' has the other seven; a
+/// variable's index (`forwarded_eval_cell_fwd') is its place in the two
+/// lists taken as one, this one first.
+const FORWARDED_EVAL_DEFSYMS: [crate::lisp::types::symbols::SymbolKey; 6] = [
+    symbol_key!("inhibit-quit"),
+    symbol_key!("overriding-plist-environment"),
+    symbol_key!("debug-on-next-call"),
+    symbol_key!("symbols-with-pos-enabled"),
+    symbol_key!("case-fold-search"),
+    symbol_key!("inhibit-changing-match-data"),
+];
+
+/// The C variables the evaluator reads that C names as variables alone
+/// (Vquit_flag, max_lisp_eval_depth): the rest of
+/// `FORWARDED_EVAL_DEFSYMS'' list.
+const FORWARDED_EVAL_SLOTS: [crate::lisp::types::symbols::SlotKey; 7] = [
     cached_symbol!("quit-flag"),
-    cached_symbol!("inhibit-quit"),
     cached_symbol!("throw-on-input"),
-    cached_symbol!("overriding-plist-environment"),
     cached_symbol!("load-path"),
     cached_symbol!("max-lisp-eval-depth"),
-    cached_symbol!("debug-on-next-call"),
-    cached_symbol!("symbols-with-pos-enabled"),
     cached_symbol!("undo-inhibit-record-point"),
     cached_symbol!("attempt-orderly-shutdown-on-fatal-signal"),
-    cached_symbol!("case-fold-search"),
     cached_symbol!("parse-sexp-lookup-properties"),
-    cached_symbol!("inhibit-changing-match-data"),
 ];
+
+/// The names of the thirteen variables, by index.
+fn forwarded_eval_names() -> impl Iterator<Item = &'static str> {
+    FORWARDED_EVAL_DEFSYMS
+        .into_iter()
+        .map(crate::lisp::types::symbols::SymbolKey::name)
+        .chain(
+            FORWARDED_EVAL_SLOTS
+                .into_iter()
+                .map(crate::lisp::types::symbols::SlotKey::name),
+        )
+}
+
+/// The selected editor's symbols of the thirteen variables, by index,
+/// each key read as the walk reaches it.
+fn forwarded_eval_symbols() -> impl Iterator<Item = SymbolName> {
+    FORWARDED_EVAL_DEFSYMS
+        .into_iter()
+        .map(crate::lisp::types::symbols::SymbolKey::symbol)
+        .chain(
+            FORWARDED_EVAL_SLOTS
+                .into_iter()
+                .map(crate::lisp::types::symbols::SlotKey::symbol),
+        )
+}
 
 /// Whether SYMBOL is one of the variables whose C variables the evaluator
 /// reads, which hold the current buffer's binding.
 pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
     // The names first, by the length and bytes of SYMBOL_NAME: a symbol
     // named like none of them is none of them, and the editor's key table
-    // is read only for one that is.
-    symbol.with_name_bytes(|name| {
-        matches!(
-            name,
-            b"quit-flag"
-                | b"inhibit-quit"
-                | b"throw-on-input"
-                | b"overriding-plist-environment"
-                | b"load-path"
-                | b"max-lisp-eval-depth"
-                | b"debug-on-next-call"
-                | b"symbols-with-pos-enabled"
-                | b"undo-inhibit-record-point"
-                | b"attempt-orderly-shutdown-on-fatal-signal"
-                | b"case-fold-search"
-                | b"parse-sexp-lookup-properties"
-                | b"inhibit-changing-match-data"
-        )
-    }) && crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_CELLS, symbol)
-        .is_some()
+    // is read only for one that is, in the list its name is of.
+    let defsym = symbol.with_name_bytes(|name| match name {
+        b"inhibit-quit"
+        | b"overriding-plist-environment"
+        | b"debug-on-next-call"
+        | b"symbols-with-pos-enabled"
+        | b"case-fold-search"
+        | b"inhibit-changing-match-data" => Some(true),
+        b"quit-flag"
+        | b"throw-on-input"
+        | b"load-path"
+        | b"max-lisp-eval-depth"
+        | b"undo-inhibit-record-point"
+        | b"attempt-orderly-shutdown-on-fatal-signal"
+        | b"parse-sexp-lookup-properties" => Some(false),
+        _ => None,
+    });
+    match defsym {
+        Some(true) => {
+            crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_DEFSYMS, symbol)
+                .is_some()
+        }
+        Some(false) => {
+            crate::lisp::types::symbols::SlotKey::position_in(&FORWARDED_EVAL_SLOTS, symbol)
+                .is_some()
+        }
+        None => false,
+    }
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -62,7 +104,7 @@ pub(super) fn loadable(symbol: &SymbolName) -> bool {
     symbol.cell().has_local_value_cells()
         && !is_forwarded_eval_cell(symbol)
         && !symbol.is(cached_symbol!("text-conversion-style"))
-        && !symbol.is(cached_symbol!("buffer-undo-list"))
+        && !symbol.is(symbol_key!("buffer-undo-list"))
 }
 
 impl BacktraceFrame {
@@ -159,8 +201,8 @@ impl InterpreterState {
     /// (`SymbolCell::unforward'), for a state going away: its symbols can
     /// outlive it, held by the table selected last.
     pub(super) fn disconnect_forwarded_eval_cells(&self) {
-        for key in FORWARDED_EVAL_CELLS {
-            let Some(symbol) = self.globals.find_initial_name(key.name()) else {
+        for name in forwarded_eval_names() {
+            let Some(symbol) = self.globals.find_initial_name(name) else {
                 continue;
             };
             let address = match symbol.cell().forward() {
@@ -308,23 +350,22 @@ impl Interpreter {
     /// on the buffer record are reset with it.
     pub(crate) fn reset_always_local_slots(&mut self, buffer_id: u64, directory: Value) {
         // In FIXED_SLOT_NAMES' order.
-        const SLOTS: [crate::lisp::types::symbols::SymbolKey; super::local_cells::FIXED_SLOTS] = [
-            cached_symbol!("default-directory"),
-            cached_symbol!("buffer-backed-up"),
-            cached_symbol!("buffer-saved-size"),
-            cached_symbol!("buffer-auto-save-file-name"),
-            cached_symbol!("buffer-read-only"),
-            cached_symbol!("major-mode"),
-            cached_symbol!("local-minor-modes"),
-            cached_symbol!("mode-name"),
-            cached_symbol!("buffer-file-format"),
-            cached_symbol!("buffer-auto-save-file-format"),
-            cached_symbol!("point-before-scroll"),
-            cached_symbol!("buffer-invisibility-spec"),
-            cached_symbol!("buffer-display-count"),
-            cached_symbol!("buffer-display-time"),
+        let symbols: [SymbolName; super::local_cells::FIXED_SLOTS] = [
+            symbol_key!("default-directory").symbol(),
+            cached_symbol!("buffer-backed-up").symbol(),
+            cached_symbol!("buffer-saved-size").symbol(),
+            cached_symbol!("buffer-auto-save-file-name").symbol(),
+            symbol_key!("buffer-read-only").symbol(),
+            cached_symbol!("major-mode").symbol(),
+            cached_symbol!("local-minor-modes").symbol(),
+            cached_symbol!("mode-name").symbol(),
+            cached_symbol!("buffer-file-format").symbol(),
+            cached_symbol!("buffer-auto-save-file-format").symbol(),
+            cached_symbol!("point-before-scroll").symbol(),
+            cached_symbol!("buffer-invisibility-spec").symbol(),
+            cached_symbol!("buffer-display-count").symbol(),
+            cached_symbol!("buffer-display-time").symbol(),
         ];
-        let symbols = SLOTS.map(|key| key.with(Clone::clone));
         debug_assert!(
             symbols
                 .iter()
@@ -337,7 +378,7 @@ impl Interpreter {
             Value::Integer(0),
             Value::Nil,
             Value::Nil,
-            Value::Symbol(cached_symbol!("fundamental-mode").with(Clone::clone)),
+            Value::Symbol(symbol_key!("fundamental-mode").with(Clone::clone)),
             Value::Nil,
             self.fundamental_mode_name,
             Value::Nil,
@@ -370,7 +411,7 @@ impl Interpreter {
         for (key, value) in [
             (
                 cached_symbol!("major-mode"),
-                Value::Symbol(cached_symbol!("fundamental-mode").with(Clone::clone)),
+                Value::Symbol(symbol_key!("fundamental-mode").with(Clone::clone)),
             ),
             (cached_symbol!("mode-name"), self.fundamental_mode_name),
             (cached_symbol!("buffer-invisibility-spec"), Value::T),
@@ -394,7 +435,7 @@ impl Interpreter {
     pub(crate) fn buffer_local_value_key(
         &self,
         buffer_id: u64,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| self.buffer_local_value_symbol(buffer_id, symbol))
     }
@@ -497,7 +538,7 @@ impl Interpreter {
     pub(crate) fn set_buffer_local_value_key(
         &mut self,
         buffer_id: u64,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         value: Value,
     ) {
         self.set_buffer_local_value_symbol(buffer_id, &key.symbol(), value);
@@ -725,7 +766,7 @@ impl Interpreter {
         self.set_current_buffer_id(new_buffer_id)?;
         let result = crate::lisp::primitives::run_hook(
             self,
-            &cached_symbol!("clone-indirect-buffer-hook").symbol(),
+            &symbol_key!("clone-indirect-buffer-hook").symbol(),
             env,
         );
         let restore = self.set_current_buffer_id(saved_buffer_id);
@@ -1245,7 +1286,7 @@ impl Interpreter {
     /// The `watchers' property in which data.c keeps a variable's watch
     /// functions, newest first.
     fn watchers_property(&self, symbol: &SymbolName) -> Value {
-        cached_symbol!("watchers")
+        symbol_key!("watchers")
             .with(|property| self.get_symbol_property_of(symbol, property))
             .unwrap_or(Value::Nil)
     }
@@ -1278,7 +1319,7 @@ impl Interpreter {
         if member.is_nil() {
             self.put_symbol_property_on(
                 &symbol,
-                cached_symbol!("watchers").symbol(),
+                symbol_key!("watchers").symbol(),
                 Value::cons(watcher, watchers),
             );
         }
@@ -1301,7 +1342,7 @@ impl Interpreter {
             set_symbol_trapped_write(&symbol)?;
             symbol.cell().set_trapped_write(false);
         }
-        self.put_symbol_property_on(&symbol, cached_symbol!("watchers").symbol(), watchers);
+        self.put_symbol_property_on(&symbol, symbol_key!("watchers").symbol(), watchers);
         Ok(())
     }
 
@@ -1565,7 +1606,7 @@ impl Interpreter {
     /// `default_value' of the cached key's symbol.
     pub(crate) fn default_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| self.default_value_symbol(symbol).ok().flatten())
     }
@@ -1610,18 +1651,19 @@ impl Interpreter {
     /// data.c:store_symval_forwarding's conversion of VALUE for SYMBOL's
     /// slot kind, for the forwarded slots the evaluator holds.
     fn normalize_forwarded_eval_cell(&self, symbol: &SymbolName, value: Value) -> Value {
-        let is = |key: crate::lisp::types::symbols::SymbolKey| key.with(|key| key == symbol);
         // lread.c:defvar_bool exposes only t or nil from the forwarded
         // C bool even when Lisp stores an arbitrary non-nil object.
-        if (is(cached_symbol!("debug-on-next-call"))
-            || is(cached_symbol!("symbols-with-pos-enabled")))
+        if (symbol.is(symbol_key!("debug-on-next-call"))
+            || symbol.is(symbol_key!("symbols-with-pos-enabled")))
             && !self.forwarded_variable_detached(symbol)
         {
             return if value.is_nil() { Value::Nil } else { Value::T };
         }
         // data.c:store_symval_forwarding stores an intmax_t and
         // do_symval_forwarding recreates the corresponding Lisp integer.
-        if is(cached_symbol!("max-lisp-eval-depth")) && !self.forwarded_variable_detached(symbol) {
+        if symbol.is(cached_symbol!("max-lisp-eval-depth"))
+            && !self.forwarded_variable_detached(symbol)
+        {
             return value
                 .as_integer()
                 .map(crate::lisp::primitives::normalize_integer_value)
@@ -1630,41 +1672,40 @@ impl Interpreter {
         value
     }
 
-    /// The forward of the INDEXth variable of `FORWARDED_EVAL_CELLS':
-    /// lisp.h's Lisp_Objfwd, Lisp_Intfwd or Lisp_Boolfwd of its C
-    /// variable.
+    /// The forward of the INDEXth variable of `FORWARDED_EVAL_DEFSYMS'
+    /// and `FORWARDED_EVAL_SLOTS': lisp.h's Lisp_Objfwd, Lisp_Intfwd or
+    /// Lisp_Boolfwd of its C variable.
     fn forwarded_eval_cell_fwd(&self, index: usize) -> crate::lisp::alloc::LispFwd {
         use crate::lisp::alloc::LispFwd;
         use std::ptr::NonNull;
         let c = &self.c_variables;
-        // In FORWARDED_EVAL_CELLS' order.
+        // In FORWARDED_EVAL_DEFSYMS' order, then FORWARDED_EVAL_SLOTS'.
         match index {
-            0 => LispFwd::Obj(NonNull::from(&c.quit_flag)),
-            1 => LispFwd::Obj(NonNull::from(&c.inhibit_quit)),
-            2 => LispFwd::Obj(NonNull::from(&c.throw_on_input)),
-            3 => LispFwd::Obj(NonNull::from(&c.overriding_plist_environment)),
-            4 => LispFwd::Obj(NonNull::from(&c.load_path)),
-            5 => LispFwd::Int(NonNull::from(&c.max_lisp_eval_depth)),
-            6 => LispFwd::Bool(NonNull::from(&c.debug_on_next_call)),
-            7 => LispFwd::Bool(NonNull::from(self.globals.symbols_with_pos_enabled())),
-            8 => LispFwd::Bool(NonNull::from(&c.undo_inhibit_record_point)),
-            9 => LispFwd::StaticBool(crate::lisp::primitives::attempt_orderly_shutdown_variable()),
-            10 => LispFwd::Obj(NonNull::from(&c.case_fold_search)),
-            11 => LispFwd::Bool(NonNull::from(&c.parse_sexp_lookup_properties)),
-            12 => LispFwd::Obj(NonNull::from(&c.inhibit_changing_match_data)),
-            _ => unreachable!("FORWARDED_EVAL_CELLS has thirteen entries"),
+            0 => LispFwd::Obj(NonNull::from(&c.inhibit_quit)),
+            1 => LispFwd::Obj(NonNull::from(&c.overriding_plist_environment)),
+            2 => LispFwd::Bool(NonNull::from(&c.debug_on_next_call)),
+            3 => LispFwd::Bool(NonNull::from(self.globals.symbols_with_pos_enabled())),
+            4 => LispFwd::Obj(NonNull::from(&c.case_fold_search)),
+            5 => LispFwd::Obj(NonNull::from(&c.inhibit_changing_match_data)),
+            6 => LispFwd::Obj(NonNull::from(&c.quit_flag)),
+            7 => LispFwd::Obj(NonNull::from(&c.throw_on_input)),
+            8 => LispFwd::Obj(NonNull::from(&c.load_path)),
+            9 => LispFwd::Int(NonNull::from(&c.max_lisp_eval_depth)),
+            10 => LispFwd::Bool(NonNull::from(&c.undo_inhibit_record_point)),
+            11 => LispFwd::StaticBool(crate::lisp::primitives::attempt_orderly_shutdown_variable()),
+            12 => LispFwd::Bool(NonNull::from(&c.parse_sexp_lookup_properties)),
+            _ => unreachable!("the two lists have thirteen entries"),
         }
     }
 
     /// lread.c's defvar_lisp, defvar_int and defvar_bool of the variables
-    /// of `FORWARDED_EVAL_CELLS': each symbol forwards to its C variable,
+    /// of `forwarded_eval_symbols': each symbol forwards to its C variable,
     /// which takes the value the symbol holds.  A symbol made local in a
     /// buffer keeps its default in its cell (data.c's make_blv), and one
     /// `makunbound' detached stays plain; the C variables of those hold
     /// the binding the current buffer sees (`refresh_forwarded_eval_cells').
     pub(crate) fn connect_forwarded_eval_cells(&mut self) {
-        for (index, key) in FORWARDED_EVAL_CELLS.iter().enumerate() {
-            let symbol = key.symbol();
+        for (index, symbol) in forwarded_eval_symbols().enumerate() {
             let cell = symbol.cell();
             if cell.forward().is_some()
                 || cell.alias().is_some()
@@ -1688,44 +1729,42 @@ impl Interpreter {
     /// undo-inhibit-record-point.  A symbol forwarded to its C variable has
     /// stored it already; a localized one keeps the binding in its cell or
     /// the buffer's too (`SymbolCell::localize_forward').  The variables of
-    /// `FORWARDED_EVAL_CELLS'.
+    /// `forwarded_eval_symbols'.
     pub(super) fn update_forwarded_eval_cell(&mut self, symbol: &SymbolName, value: &Value) {
         // data.c:set_internal turns a voided forwarded symbol into a plain
         // symbol. Later stores cannot reconnect it to the C variable.
         if self.forwarded_variable_detached(symbol) {
             return;
         }
-        let Some(index) = FORWARDED_EVAL_CELLS
-            .iter()
-            .position(|key| key.with(|key| key == symbol))
-        else {
+        let Some(index) = forwarded_eval_symbols().position(|key| key == *symbol) else {
             return;
         };
         let truth = value.is_truthy();
         let c = &self.c_variables;
-        // In FORWARDED_EVAL_CELLS' order.
+        // In FORWARDED_EVAL_DEFSYMS' order, then FORWARDED_EVAL_SLOTS'.
         match index {
-            0 => c.quit_flag.set(*value),
-            1 => c.inhibit_quit.set(*value),
-            2 => c.throw_on_input.set(*value),
-            3 => c.overriding_plist_environment.set(*value),
-            4 => c.load_path.set(*value),
-            5 => {
+            0 => c.inhibit_quit.set(*value),
+            1 => c.overriding_plist_environment.set(*value),
+            2 => c.debug_on_next_call.set(truth),
+            3 => self.globals.symbols_with_pos_enabled().set(truth),
+            4 => c.case_fold_search.set(*value),
+            5 => c.inhibit_changing_match_data.set(*value),
+            6 => c.quit_flag.set(*value),
+            7 => c.throw_on_input.set(*value),
+            8 => c.load_path.set(*value),
+            9 => {
                 if let Ok(depth) = value.as_integer() {
                     c.max_lisp_eval_depth.set(depth);
                 }
             }
-            6 => c.debug_on_next_call.set(truth),
-            7 => self.globals.symbols_with_pos_enabled().set(truth),
-            8 => self.set_undo_inhibit_record_point(truth),
-            9 => crate::lisp::primitives::attempt_orderly_shutdown_variable()
+            10 => self.set_undo_inhibit_record_point(truth),
+            11 => crate::lisp::primitives::attempt_orderly_shutdown_variable()
                 .store(truth, Ordering::Relaxed),
-            10 => c.case_fold_search.set(*value),
-            11 => c.parse_sexp_lookup_properties.set(truth),
-            12 => c.inhibit_changing_match_data.set(*value),
-            _ => unreachable!("FORWARDED_EVAL_CELLS has thirteen entries"),
+            12 => c.parse_sexp_lookup_properties.set(truth),
+            _ => unreachable!("the two lists have thirteen entries"),
         }
-        if matches!(index, 0 | 5 | 6) {
+        // debug-on-next-call, quit-flag and max-lisp-eval-depth.
+        if matches!(index, 2 | 6 | 9) {
             self.refresh_call_depth_gate();
         }
     }
@@ -1756,14 +1795,22 @@ impl Interpreter {
     }
 
     pub(super) fn refresh_forwarded_eval_cells(&mut self) {
-        for key in FORWARDED_EVAL_CELLS {
-            let symbol = key.symbol();
-            if let Some(value) = self
-                .buffer_local_value_symbol(self.current_buffer_id(), &symbol)
-                .or_else(|| self.global_binding_value_symbol(&symbol))
-            {
-                self.update_forwarded_eval_cell(&symbol, &value);
-            }
+        for key in FORWARDED_EVAL_DEFSYMS {
+            self.refresh_forwarded_eval_cell(key.symbol());
+        }
+        for key in FORWARDED_EVAL_SLOTS {
+            self.refresh_forwarded_eval_cell(key.symbol());
+        }
+    }
+
+    /// `refresh_forwarded_eval_cells' for one of the thirteen.
+    #[inline(always)]
+    fn refresh_forwarded_eval_cell(&mut self, symbol: SymbolName) {
+        if let Some(value) = self
+            .buffer_local_value_symbol(self.current_buffer_id(), &symbol)
+            .or_else(|| self.global_binding_value_symbol(&symbol))
+        {
+            self.update_forwarded_eval_cell(&symbol, &value);
         }
     }
 
@@ -1792,22 +1839,30 @@ impl Interpreter {
     /// `refresh_forwarded_eval_cells_after_switch''s walk.
     #[inline(never)]
     fn load_forwarded_bindings(&mut self, previous: u64, current: u64) {
+        for key in FORWARDED_EVAL_DEFSYMS {
+            self.load_forwarded_binding(previous, current, key.symbol());
+        }
+        for key in FORWARDED_EVAL_SLOTS {
+            self.load_forwarded_binding(previous, current, key.symbol());
+        }
+    }
+
+    /// `load_forwarded_bindings' for one of the thirteen.
+    #[inline(always)]
+    fn load_forwarded_binding(&mut self, previous: u64, current: u64, symbol: SymbolName) {
         let bound = |locals: Option<&super::LocalCells>, symbol: &SymbolName| {
             locals.is_some_and(|locals| locals.binding_cell(symbol).is_some())
         };
-        for key in FORWARDED_EVAL_CELLS {
-            let symbol = key.symbol();
-            if !bound(self.buffer_locals.get(&current), &symbol)
-                && !bound(self.buffer_locals.get(&previous), &symbol)
-            {
-                continue;
-            }
-            if let Some(value) = self
-                .buffer_local_value_symbol(current, &symbol)
-                .or_else(|| self.global_binding_value_symbol(&symbol))
-            {
-                self.update_forwarded_eval_cell(&symbol, &value);
-            }
+        if !bound(self.buffer_locals.get(&current), &symbol)
+            && !bound(self.buffer_locals.get(&previous), &symbol)
+        {
+            return;
+        }
+        if let Some(value) = self
+            .buffer_local_value_symbol(current, &symbol)
+            .or_else(|| self.global_binding_value_symbol(&symbol))
+        {
+            self.update_forwarded_eval_cell(&symbol, &value);
         }
     }
 
@@ -1880,7 +1935,7 @@ impl Interpreter {
         if !self.debug_on_next_call() {
             return;
         }
-        if self.forwarded_variable_detached(&cached_symbol!("debug-on-next-call").symbol()) {
+        if self.forwarded_variable_detached(&symbol_key!("debug-on-next-call").symbol()) {
             self.c_variables.debug_on_next_call.set(false);
             self.refresh_call_depth_gate();
         } else {
@@ -1915,7 +1970,7 @@ impl Interpreter {
     /// resolved as there.
     pub(crate) fn set_global_binding_key(
         &mut self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         value: Value,
     ) {
         let symbol = key.symbol();
@@ -2247,7 +2302,7 @@ impl Interpreter {
         // from its plist as the C function reads it.
         let predicate_symbol = predicate.with(Clone::clone);
         let predicate = Value::Symbol(predicate_symbol);
-        let choice = cached_symbol!("choice")
+        let choice = symbol_key!("choice")
             .with(|property| self.get_symbol_property_of(&predicate_symbol, property))
             .unwrap_or(Value::Nil);
         if !choice.is_nil() {
@@ -2257,7 +2312,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        let range = cached_symbol!("range")
+        let range = symbol_key!("range")
             .with(|property| self.get_symbol_property_of(&predicate_symbol, property))
             .unwrap_or(Value::Nil);
         if let Some((min, max)) = range.cons_values() {
@@ -2330,7 +2385,7 @@ impl Interpreter {
     /// Qname from C).
     pub(crate) fn bind_special_key(
         &mut self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         value: Value,
         env: &mut Env,
     ) -> Result<SpecpdlRef, LispError> {
@@ -2710,7 +2765,7 @@ impl Interpreter {
         let buffer_id = self.current_buffer_id();
         let frame_depth = self.backtrace_frames.len();
         let undo_list =
-            resolved.cell().has_c_slot() && resolved.is(cached_symbol!("buffer-undo-list"));
+            resolved.cell().has_c_slot() && resolved.is(symbol_key!("buffer-undo-list"));
         // eval.c:specbind: a binding cell in this buffer, bound or void,
         // makes the let SPECPDL_LET_LOCAL; else a localized symbol or a
         // buffer's slot makes it SPECPDL_LET_DEFAULT, and any other
@@ -3107,7 +3162,7 @@ impl Interpreter {
     /// depth that pops it.
     pub(crate) fn push_automatic_gc_frame(&mut self) -> usize {
         let depth = self.backtrace_frames.len();
-        let function = Value::Symbol(cached_symbol!("Automatic GC").symbol());
+        let function = Value::Symbol(symbol_key!("Automatic GC").symbol());
         self.push_backtrace_frame_borrowed(function, &[]);
         depth
     }
@@ -3852,7 +3907,7 @@ impl Interpreter {
     /// CONDITION's `error-conditions' (Fget of the property's Qsymbol).
     pub(crate) fn error_condition_names_of(&mut self, condition: &SymbolName) -> ConditionNames {
         let mut names = ConditionNames::new();
-        let Some(value) = cached_symbol!("error-conditions")
+        let Some(value) = symbol_key!("error-conditions")
             .with(|property| self.get_symbol_property_of(condition, property))
         else {
             return names;
@@ -4107,8 +4162,7 @@ impl Interpreter {
         } else {
             let mut frames = self.backtrace_frames.iter().rev().skip(1);
             let mut frame = frames.next();
-            if frame.is_some_and(|frame| frame.function_snapshot().is_key(cached_symbol!("error")))
-            {
+            if frame.is_some_and(|frame| frame.function_snapshot().is_key(symbol_key!("error"))) {
                 frame = frames.next();
             }
             frame.map_or(Value::Nil, |frame| frame.function_snapshot())
@@ -4199,7 +4253,7 @@ impl Interpreter {
             let debug = head.to_vec().is_ok_and(|items| {
                 items.iter().any(|item| {
                     item.symbol_cell()
-                        .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
+                        .is_some_and(|symbol| symbol.is(symbol_key!("debug")))
                 })
             });
             if debug {
@@ -4248,7 +4302,7 @@ impl Interpreter {
     /// entered since the last input event.  Whether it was entered.
     fn maybe_call_debugger(&mut self, error: &LispError, env: &mut Env) -> Result<bool, LispError> {
         if self
-            .symbol_value_key(cached_symbol!("inhibit-debugger"))
+            .symbol_value_key(symbol_key!("inhibit-debugger"))
             .is_some_and(|value| value.is_truthy())
         {
             return Ok(false);
@@ -4256,10 +4310,8 @@ impl Interpreter {
         let object = super::error_condition_value(error);
         let error_symbol = error.condition_symbol();
         let conditions = self.error_condition_names_of(&error_symbol);
-        let quit = error_symbol.is(cached_symbol!("quit"))
-            || conditions
-                .iter()
-                .any(|name| name.is(cached_symbol!("quit")));
+        let quit = error_symbol.is(symbol_key!("quit"))
+            || conditions.iter().any(|name| name.is(symbol_key!("quit")));
         let wanted = if quit {
             self.symbol_value_key(cached_symbol!("debug-on-quit"))
                 .is_some_and(|value| value.is_truthy())
@@ -4275,7 +4327,7 @@ impl Interpreter {
         // signal_or_quit's CONDITIONS, the list itself: skip_debugger
         // walks it after Ferror_message_string's Lisp, a stack word that
         // keeps it and its symbols.
-        let conditions = cached_symbol!("error-conditions")
+        let conditions = symbol_key!("error-conditions")
             .with(|property| self.get_symbol_property_of(&error_symbol, property))
             .unwrap_or(Value::Nil);
         if self.skip_debugger(conditions, object, env)? {
@@ -4734,27 +4786,19 @@ fn buffer_field_of(buffer: &crate::buffer::Buffer, slot: BufferFieldSlot) -> Val
 
 /// The buffer-record field SYMBOL's slot is held in, by its symbol.
 fn buffer_field_slot(symbol: &SymbolName) -> Option<BufferFieldSlot> {
-    [
-        (
-            cached_symbol!("buffer-file-name"),
-            BufferFieldSlot::FileName,
-        ),
-        (
-            cached_symbol!("buffer-file-truename"),
-            BufferFieldSlot::FileTruename,
-        ),
-        (cached_symbol!("mark-active"), BufferFieldSlot::MarkActive),
-        (
-            cached_symbol!("enable-multibyte-characters"),
-            BufferFieldSlot::Multibyte,
-        ),
-        (
-            cached_symbol!("buffer-undo-list"),
-            BufferFieldSlot::UndoList,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(key, slot)| key.with(|key| key == symbol).then_some(slot))
+    if symbol.is(symbol_key!("buffer-file-name")) {
+        Some(BufferFieldSlot::FileName)
+    } else if symbol.is(cached_symbol!("buffer-file-truename")) {
+        Some(BufferFieldSlot::FileTruename)
+    } else if symbol.is(cached_symbol!("mark-active")) {
+        Some(BufferFieldSlot::MarkActive)
+    } else if symbol.is(cached_symbol!("enable-multibyte-characters")) {
+        Some(BufferFieldSlot::Multibyte)
+    } else if symbol.is(symbol_key!("buffer-undo-list")) {
+        Some(BufferFieldSlot::UndoList)
+    } else {
+        None
+    }
 }
 
 /// What the handler search stops at for a signal (`catching_clause').
@@ -4794,7 +4838,7 @@ fn wants_debugger(list: Value, conditions: &[SymbolName]) -> bool {
 /// buffer.c's DEFVAR_PER_BUFFER predicates other than nil, by variable.
 fn per_buffer_predicate(name: &str) -> Option<crate::lisp::types::symbols::SymbolKey> {
     Some(match name {
-        "major-mode" => cached_symbol!("symbolp"),
+        "major-mode" => symbol_key!("symbolp"),
         "fill-column"
         | "left-margin"
         | "tab-width"
@@ -4805,15 +4849,15 @@ fn per_buffer_predicate(name: &str) -> Option<crate::lisp::types::symbols::Symbo
         | "right-fringe-width"
         | "scroll-bar-width"
         | "scroll-bar-height"
-        | "buffer-display-count" => cached_symbol!("integerp"),
+        | "buffer-display-count" => symbol_key!("integerp"),
         "default-directory"
         | "buffer-file-name"
         | "buffer-file-truename"
-        | "buffer-auto-save-file-name" => cached_symbol!("stringp"),
-        "overwrite-mode" => cached_symbol!("overwrite-mode"),
-        "vertical-scroll-bar" => cached_symbol!("vertical-scroll-bar"),
-        "scroll-up-aggressively" | "scroll-down-aggressively" => cached_symbol!("fraction"),
-        "line-spacing" => cached_symbol!("numberp"),
+        | "buffer-auto-save-file-name" => symbol_key!("stringp"),
+        "overwrite-mode" => symbol_key!("overwrite-mode"),
+        "vertical-scroll-bar" => symbol_key!("vertical-scroll-bar"),
+        "scroll-up-aggressively" | "scroll-down-aggressively" => symbol_key!("fraction"),
+        "line-spacing" => symbol_key!("numberp"),
         _ => return None,
     })
 }
@@ -4864,11 +4908,11 @@ fn set_symbol_trapped_write(symbol: &SymbolName) -> Result<(), LispError> {
 /// Qset, Qmakunbound or Qdefvaralias, without interning its name.
 fn watcher_operation(action: &str) -> Value {
     let key = match action {
-        "set" => cached_symbol!("set"),
-        "let" => cached_symbol!("let"),
-        "unlet" => cached_symbol!("unlet"),
-        "makunbound" => cached_symbol!("makunbound"),
-        "defvaralias" => cached_symbol!("defvaralias"),
+        "set" => symbol_key!("set"),
+        "let" => symbol_key!("let"),
+        "unlet" => symbol_key!("unlet"),
+        "makunbound" => symbol_key!("makunbound"),
+        "defvaralias" => symbol_key!("defvaralias"),
         other => return Value::symbol(other),
     };
     Value::Symbol(key.with(Clone::clone))
@@ -5000,7 +5044,7 @@ impl HandlerWalk {
 
 #[cfg(test)]
 mod forwarded_eval_cell_tests {
-    use super::{FORWARDED_EVAL_CELLS, is_forwarded_eval_cell};
+    use super::{forwarded_eval_names, forwarded_eval_symbols, is_forwarded_eval_cell};
     use crate::lisp::alloc::LispFwd;
     use crate::lisp::eval::Interpreter;
     use crate::lisp::primitives;
@@ -5026,14 +5070,13 @@ mod forwarded_eval_cell_tests {
         // cell and its C variable holds the current buffer's binding.
         let mut interp = Interpreter::new();
         let mut env = Env::new();
-        for key in FORWARDED_EVAL_CELLS {
-            let symbol = key.symbol();
+        for (name, symbol) in forwarded_eval_names().zip(forwarded_eval_symbols()) {
             let localized = interp
                 .globals
                 .has_flag(&symbol, crate::lisp::eval::symbol_cell_flags::LOCALIZED);
             match symbol.cell().forward() {
                 Some(fwd) => {
-                    assert!(!localized, "{}", key.name());
+                    assert!(!localized, "{name}");
                     let address = address(fwd);
                     assert!(
                         interp.c_variables.holds(address)
@@ -5044,15 +5087,14 @@ mod forwarded_eval_cell_tests {
                                 == std::ptr::from_ref(
                                     primitives::attempt_orderly_shutdown_variable(),
                                 ) as usize,
-                        "{} forwards to its editor's C variable",
-                        key.name()
+                        "{name} forwards to its editor's C variable"
                     );
                 }
-                None => assert!(localized, "{} forwards to its C variable", key.name()),
+                None => assert!(localized, "{name} forwards to its C variable"),
             }
         }
         assert!(
-            cached_symbol!("case-fold-search")
+            symbol_key!("case-fold-search")
                 .symbol()
                 .cell()
                 .forward()
@@ -5439,8 +5481,8 @@ mod forwarded_eval_cell_tests {
 
     #[test]
     fn every_forwarded_eval_cell_is_recognized_by_name_and_object() {
-        for key in FORWARDED_EVAL_CELLS {
-            assert!(key.with(is_forwarded_eval_cell), "{}", key.name());
+        for (name, symbol) in forwarded_eval_names().zip(forwarded_eval_symbols()) {
+            assert!(is_forwarded_eval_cell(&symbol), "{name}");
         }
         let twin = SymbolName::make_symbol(crate::lisp::types::Value::string("quit-flag"));
         assert!(!is_forwarded_eval_cell(&twin));

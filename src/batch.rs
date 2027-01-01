@@ -1,4 +1,4 @@
-use crate::lisp::cached_symbol;
+use crate::lisp::{cached_symbol, symbol_key};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -687,14 +687,13 @@ fn initialize_interpreter(
     // GNU starts batch evaluation in *scratch*, whose buffer-local
     // `lexical-binding' is t while the default remains nil.  File cookies
     // override and restore this state around loads.
-    interpreter.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
+    interpreter.set_symbol_value_key(symbol_key!("lexical-binding"), Value::T);
     interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::T);
     // Loading the dumped Lisp owners below corresponds to GNU's pre-dump
     // phase, where delayed Custom initializers accumulate until startup;
     // an image carries the accumulated list.
     if !initialized {
-        interpreter
-            .set_symbol_value_key(cached_symbol!("custom-delayed-init-variables"), Value::Nil);
+        interpreter.set_symbol_value_key(symbol_key!("custom-delayed-init-variables"), Value::Nil);
     }
     configure_batch_source_provenance(&mut interpreter)?;
     // font.c:init_font runs after syms_of_font and before loadup.el.  Merely
@@ -766,7 +765,7 @@ fn initialize_interpreter(
     // process (`--temacs') keeps 0.1 while loadup runs, as cus-start's
     // `standard-value' records it.
     interpreter.set_symbol_value_key(
-        cached_symbol!("gc-cons-percentage"),
+        symbol_key!("gc-cons-percentage"),
         Value::float(if noninteractive && !temacs { 1.0 } else { 0.1 }),
     );
     // sysdep.c:init_system_name, from init_editfns in every process: this
@@ -819,7 +818,7 @@ fn initialize_interpreter(
     if noninteractive {
         match safe_run_hooks(
             &mut interpreter,
-            &crate::lisp::types::symbols::SymbolKey::new("after-pdump-load-hook").symbol(),
+            &crate::lisp::symbol_key!("after-pdump-load-hook").symbol(),
         )
         .map_err(LispError::into_kind)
         {
@@ -971,7 +970,7 @@ pub(crate) fn initialize_initial_frame_faces(interpreter: &mut Interpreter) -> R
     // face objects in the Rust host.
     if interpreter
         .lookup_function_key(
-            cached_symbol!("tty-set-up-initial-frame-faces"),
+            symbol_key!("tty-set-up-initial-frame-faces"),
             &crate::lisp::types::Env::new(),
         )
         .is_err()
@@ -1169,7 +1168,7 @@ fn prepare_temacs_top_level(interpreter: &mut Interpreter, options: &BatchRunOpt
     if !options.no_loadup {
         top_level = Value::list([Value::symbol("load"), Value::string("loadup.el")]);
     }
-    interpreter.set_global_binding_key(cached_symbol!("top-level"), top_level);
+    interpreter.set_global_binding_key(symbol_key!("top-level"), top_level);
 }
 
 fn preload_batch_compat_libraries(interpreter: &mut Interpreter) -> Result<(), String> {
@@ -1443,7 +1442,7 @@ mod tests {
         assert!(matches!(result.as_ref().map_err(LispError::kind),
             Err(LispErrorKind::Throw(tag, value)) if *value == Value::Integer(7) && tag.as_symbol_object().is_ok_and(|name| name.name_bytes_eq(b"stop"))));
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("inhibit-quit")),
+            interpreter.symbol_value_key(symbol_key!("inhibit-quit")),
             Some(Value::Nil)
         );
         crate::test_support::eval_lisp(
@@ -1457,7 +1456,7 @@ mod tests {
             Err(LispErrorKind::Terminate(termination)) if termination.exit_code == 7)
         );
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("inhibit-quit")),
+            interpreter.symbol_value_key(symbol_key!("inhibit-quit")),
             Some(Value::Nil)
         );
     }
@@ -1547,7 +1546,7 @@ mod tests {
     fn batch_top_level_uses_the_form_installed_by_gnu_startup() {
         let mut interpreter = Interpreter::new();
         interpreter.set_global_binding_key(
-            cached_symbol!("top-level"),
+            symbol_key!("top-level"),
             Value::list([Value::symbol("kill-emacs"), Value::Integer(42)]),
         );
         assert_eq!(
@@ -2095,7 +2094,7 @@ mod tests {
             .expect("a shadowing -L must not break the image");
         assert!(
             interpreter
-                .lookup_function_key(cached_symbol!("when"), &crate::lisp::types::Env::new())
+                .lookup_function_key(symbol_key!("when"), &crate::lisp::types::Env::new())
                 .is_ok(),
             "the reconstructed image must be complete despite the shadowing -L"
         );
@@ -2241,7 +2240,7 @@ mod tests {
             interpreter.set_load_path(vec![root.clone()]);
             let mut env = crate::lisp::types::Env::new();
             interpreter.set_symbol_value_key(
-                cached_symbol!("default-directory"),
+                symbol_key!("default-directory"),
                 Value::String(SharedText::new(format!("{}/", root.display()))),
             );
             let original = interpreter

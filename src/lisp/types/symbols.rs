@@ -13,6 +13,23 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+// globals.h's defsym_name[], which lread.c compiles in (DEFINE_SYMBOLS)
+// for init_obarray_once: one generated table per supported target,
+// selected as the native subrs' tables are (`native_comp').  Each is the
+// pinned GNU build's own list for that target, so an index is that
+// build's iQfoo.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "generated_lispsym_names_aarch64_apple_darwin.rs"]
+mod generated_lispsym_names;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "generated_lispsym_names_x86_64_unknown_linux_gnu.rs"]
+mod generated_lispsym_names;
+pub(crate) use generated_lispsym_names::LISPSYM_NAMES;
+
+#[path = "defsym_key_names.rs"]
+mod defsym_key_names;
+use defsym_key_names::DEFSYM_KEY_NAMES;
+
 /// A Rust text's address with its length in the high bits a user-space
 /// address leaves clear (`SymbolName::find_interned'), each in the slot
 /// one multiply picks: the symbol last found for a text there.  A slot
@@ -176,8 +193,14 @@ impl std::hash::Hasher for ObarrayHasher {
 
 pub(crate) type ObarrayBuildHasher = std::hash::BuildHasherDefault<ObarrayHasher>;
 
-const KEY_NAMES: &[&str] = &[
-    "keymap",
+/// The slot keys' names: names GNU has no DEFSYM for that Rust code reads
+/// through a key (`cached_symbol!'), in the order their slots have had:
+/// C variables (DEFVAR_LISP and its like, which C reads as Vfoo, BVAR or
+/// KVAR), a few DEFUNs' names, keymap.c's `mouse-1' to `mouse-5' and
+/// names only GNU's Lisp uses.  None is an entry of the lispsym table
+/// compiled in (the check is below `SlotKey').  The DEFSYM keys' names
+/// are `DEFSYM_KEY_NAMES' (defsym_key_names.rs).
+const SLOT_KEY_NAMES: &[&str] = &[
     "inhibit-eol-conversion",
     "enable-character-translation",
     "standard-translation-table-for-encode",
@@ -185,90 +208,35 @@ const KEY_NAMES: &[&str] = &[
     "last-coding-system-used",
     "disable-ascii-optimization",
     "parse-sexp-lookup-properties",
-    "syntax-table",
     "syntax-propertize--done",
     "parse-sexp-ignore-comments",
-    "comment-end-can-be-escaped",
     "multibyte-syntax-as-symbol",
     "open-paren-in-column-0-is-defun-start",
     "comment-use-syntax-ppss",
     "words-include-escapes",
     "describe-bindings-check-shadowing-in-ranges",
-    "autoload",
-    "lambda",
-    "macro",
-    "&rest",
-    "&optional",
-    "invisible",
-    "menu-item",
-    ":filter",
     "meta-prefix-char",
     "cache-long-scans",
     "char-property-alias-alist",
     "default-text-properties",
     "text-property-default-nonsticky",
     "inhibit-field-text-motion",
-    "buffer-access-fontify-functions",
     "buffer-access-fontified-property",
     "buffer-saved-size",
-    "buffer-undo-list",
     "search-spaces-regexp",
     "unicode-category-table",
-    "char-script-table",
     "word-separating-categories",
     "word-combining-categories",
-    "inhibit-changing-match-data",
-    "symbol",
-    "integer",
-    "string",
-    "cons",
-    "float",
-    "operations",
-    "lexical-binding",
-    "print-escape-nonascii",
-    "print-escape-multibyte",
     "print-number-table",
     "print-charset-text-property",
     "print-escape-newlines",
     "print-escape-control-characters",
-    "print-unreadable-function",
     "internal-make-interpreted-closure-function",
-    "macroexp--dynvars",
-    "inhibit-modification-hooks",
     "undo-inhibit-record-point",
     "attempt-orderly-shutdown-on-fatal-signal",
-    "buffer-file-name",
     "buffer-file-truename",
     "combine-after-change-calls",
-    "before-change-functions",
-    "after-change-functions",
-    "inhibit-read-only",
-    "buffer-read-only",
-    "read-only",
-    "front-sticky",
-    "rear-nonsticky",
-    "category",
-    "text-read-only",
-    "deactivate-mark",
-    "modification-hooks",
-    "insert-behind-hooks",
-    "insert-in-front-hooks",
     "char-code-property-alist",
-    "char-code-property-table",
-    "titlecase",
-    "special-uppercase",
-    "special-lowercase",
-    "special-titlecase",
-    "lowercase",
-    "uppercase",
-    "category-table",
-    "case-fold-search",
-    "undo-auto--undoable-change",
-    "undo-auto-amalgamate",
-    "kill-forward-chars",
-    "frame-set-background-mode",
-    "field",
-    "overriding-terminal-local-map",
     "last-command",
     "real-last-command",
     "keyboard-translate-table",
@@ -283,49 +251,26 @@ const KEY_NAMES: &[&str] = &[
     "input-decode-map",
     "local-function-key-map",
     "quit-flag",
-    "inhibit-quit",
     "throw-on-input",
-    "overriding-plist-environment",
     "load-path",
     "max-lisp-eval-depth",
-    "debug-on-next-call",
-    "symbols-with-pos-enabled",
-    "error-conditions",
-    "error",
-    "wrong-type-argument",
-    "void-variable",
-    "void-function",
-    "wrong-number-of-arguments",
-    "no-catch",
-    "end-of-file",
-    "invalid-read-syntax",
     "messages-buffer-name",
     "message-log-max",
-    "default-directory",
     "text-conversion-style",
     "print-circle",
     "print-continuous-numbering",
     "print-gensym",
     "print-integers-as-characters",
-    "print-symbols-bare",
     "print-length",
     "print-level",
     "print-quoted",
-    "float-output-format",
     "noninteractive",
     "clear-message-function",
-    "set-message-function",
     "inhibit-message",
     "find-word-boundary-function-table",
-    "apply",
-    "set-buffer-multibyte",
-    "explicit",
-    "features",
-    "current-load-list",
     "internal--text-quoting-flag",
     "internal--top-level-message",
     "standard-display-table",
-    // buffer.c reset_buffer's always-local slots.
     "buffer-backed-up",
     "buffer-auto-save-file-name",
     "major-mode",
@@ -337,162 +282,36 @@ const KEY_NAMES: &[&str] = &[
     "buffer-invisibility-spec",
     "buffer-display-count",
     "buffer-display-time",
-    "fundamental-mode",
-    "quote",
-    "function",
-    "`",
-    ",",
-    ",@",
-    "inhibit-file-name-operation",
     "inhibit-file-name-handlers",
-    "file-name-handler-alist",
-    "load",
-    "file-exists-p",
-    "expand-file-name",
-    "require",
-    "defun",
-    "face-alias",
-    "circular-list",
-    "obarray",
     "read-symbol-shorthands",
-    "lread--unescaped-character-literals",
-    "let",
-    "unlet",
-    "set",
-    "makunbound",
-    "defvaralias",
     "memory-full",
-    "gc-cons-threshold",
-    "gc-cons-percentage",
-    "choice",
-    "range",
-    "symbolp",
-    "integerp",
-    "stringp",
-    "numberp",
-    "fraction",
-    "vertical-scroll-bar",
-    "overwrite-mode",
-    "identity",
-    "case-symbols-as-words",
     "face--new-frame-defaults",
-    "event-symbol-element-mask",
-    "event-symbol-elements",
-    "modifier-cache",
-    "event-kind",
-    "watchers",
     "tab-width",
     "ctl-arrow",
     "selective-display",
     "buffer-display-table",
-    "permanent-local",
-    "permanent-local-hook",
-    "treesit-pattern-expand",
-    "frame-windows-min-size",
-    "mode-line-format",
-    "header-line-format",
-    "tab-line-format",
-    "undo-auto--last-boundary-cause",
     "text-quoting-style",
-    "coding-system-for-write",
     "locale-coding-system",
     "signal-hook-function",
     "debug-on-signal",
-    ":success",
-    "replace-buffer-in-windows",
     "mark-active",
     "integer-width",
     "overlay-arrow-variable-list",
-    "last-arrow-position",
-    "last-arrow-string",
-    "composition",
-    "face",
-    "evaporate",
-    "auto-composed",
-    "inhibit-point-motion-hooks",
     "minor-mode-overriding-map-alist",
     "minor-mode-map-alist",
     "emulation-mode-map-alists",
-    "overriding-local-map",
-    "interactive",
-    "interactive-form",
-    "translation-table",
-    "command-modes",
-    "gnutls-code",
-    "function-documentation",
-    "suppress-keymap",
-    "defalias-fset-function",
-    "function-history",
-    "byte-optimizer",
-    "first-change-hook",
-    "kbd-macro-termination-hook",
-    "post-command-hook",
-    "pre-command-hook",
-    "suspend-hook",
-    "suspend-resume-hook",
-    "change-major-mode-hook",
-    "buffer-list-update-hook",
-    "window-scroll-functions",
-    "kill-buffer-query-functions",
-    "kill-buffer-hook",
-    "minibuffer-setup-hook",
-    "minibuffer-exit-hook",
-    "kill-emacs-hook",
-    "post-gc-hook",
-    "post-self-insert-hook",
-    "clone-indirect-buffer-hook",
-    "delayed-warnings-hook",
-    "after-pdump-load-hook",
-    "window-state-change-hook",
-    "auto-save-hook",
-    "buffer-file-coding-system",
     "truncate-lines",
     "enable-multibyte-characters",
     "user-init-file",
-    "name",
-    "vertical-scroll-bars",
-    "horizontal-scroll-bars",
-    "line-spacing",
-    "foreground-color",
-    "background-color",
-    "display-type",
-    "background-mode",
-    "font",
-    "height",
-    "width",
-    "modeline",
-    "unsplittable",
-    "buffer-list",
-    "buried-buffer-list",
-    "menu-bar-lines",
-    "tab-bar-lines",
-    "buffer-predicate",
-    "no-other-frame",
-    "display",
-    "min-width",
-    "min-height",
-    "minibuffer",
-    "parent-frame",
-    "delete-before",
-    "scroll-bar-width",
-    "scroll-bar-height",
-    "tty-color-mode",
-    "autosaved",
-    "noelisp",
-    "terminal",
-    "tty",
-    "tty-type",
     "after-init-time",
     "after-insert-file-functions",
     "after-load-alist",
     "auto-composition-function",
     "auto-composition-mode",
-    "auto-fill-chars",
     "auto-save-include-big-deletions",
     "auto-save-list-file-name",
     "auto-save-list-file-prefix",
     "auto-save-visited-file-name",
-    "backtrace-on-error-noninteractive",
     "bidi-display-reordering",
     "bidi-paragraph-direction",
     "build-files",
@@ -511,29 +330,21 @@ const KEY_NAMES: &[&str] = &[
     "large-hscroll-threshold",
     "long-line-optimizations-region-size",
     "long-line-optimizations-bol-search-limit",
-    "long-line-optimizations-in-command-hooks",
-    "long-line-optimizations-in-fontification-functions",
     "comp-eln-to-el-h",
     "comp-file-preloaded-p",
     "comp-installed-trampolines-h",
-    "comp-libgccjit-reproducer",
     "comp-loaded-comp-units-h",
     "comp-native-version-dir",
     "comp-sanitizer-active",
-    "completing-read-function",
-    "completion-ignore-case",
     "completion-ignored-extensions",
     "completion-regexp-list",
     "create-lockfiles",
     "current-prefix-arg",
     "current-time-list",
-    "cursor-in-echo-area",
-    "custom-delayed-init-variables",
     "data-directory",
     "debug-ignored-errors",
     "debug-on-error",
     "debug-on-quit",
-    "debugger",
     "default-file-name-coding-system",
     "default-frame-alist",
     "default-process-coding-system",
@@ -541,30 +352,25 @@ const KEY_NAMES: &[&str] = &[
     "delete-auto-save-files",
     "delete-exited-processes",
     "display-hourglass",
-    "display-line-numbers",
-    "display-line-numbers-width",
     "doc-directory",
     "dump-mode",
     "dynamic-library-suffixes",
-    "echo-keystrokes",
     "echo-keystrokes-help",
     "emacs-mule-charset-table",
-    "enable-recursive-minibuffers",
     "eol-mnemonic-dos",
     "eol-mnemonic-mac",
-    "eval-buffer-list",
     "exec-path",
     "exec-suffixes",
     "executing-kbd-macro",
     "executing-kbd-macro-index",
     "face-filters-always-match",
-    "face-remapping-alist",
     "file-name-coding-system",
     "font-lock-defaults",
     "font-log",
     "fast-but-imprecise-scrolling",
-    "fontification-functions",
     "frame-internal-parameters",
+    // A DEFSYM too where nsfns.m is compiled.
+    #[cfg(target_os = "linux")]
     "frame-title-format",
     "fringe-bitmaps",
     "function-key-map",
@@ -572,19 +378,17 @@ const KEY_NAMES: &[&str] = &[
     "gcs-done",
     "global-map",
     "history-add-new-input",
-    "history-length",
     "hscroll-margin",
     "hscroll-step",
+    // A DEFSYM too where nsfns.m is compiled.
+    #[cfg(target_os = "linux")]
     "icon-title-format",
     "indent-tabs-mode",
     "inherit-process-coding-system",
-    "inhibit-debugger",
     "inhibit-interaction",
     "inhibit-load-charset-map",
     "inhibit-mouse-event-check",
-    "inhibit-redisplay",
     "initial-environment",
-    "initial-major-mode",
     "internal-doc-file-name",
     "invocation-directory",
     "invocation-name",
@@ -592,16 +396,10 @@ const KEY_NAMES: &[&str] = &[
     "kill-buffer-delete-auto-save-files",
     "last-command-event",
     "last-input-event",
-    "last-nonmenu-event",
     "latin-extra-code-table",
-    "lisp-directory",
-    "load-file-name",
-    "load-force-doc-strings",
     "load-history",
-    "load-in-progress",
     "load-no-native",
     "load-read-function",
-    "load-true-file-name",
     "mark-even-if-inactive",
     "max-image-size",
     "max-mini-window-height",
@@ -611,15 +409,10 @@ const KEY_NAMES: &[&str] = &[
     "menu-bar-final-items",
     "menu-bar-mode",
     "minibuffer-auto-raise",
-    "minibuffer-completion-predicate",
-    "minibuffer-completion-table",
-    "minibuffer-history",
     "minibuffer-local-map",
     "minibuffer-prompt-properties",
     "minibuffer-scroll-window",
     "mode-line-in-non-selected-windows",
-    "native-comp-compiler-options",
-    "native-comp-driver-options",
     "native-comp-eln-load-path",
     "native-comp-enable-subr-trampolines",
     "next-screen-context-lines",
@@ -628,7 +421,6 @@ const KEY_NAMES: &[&str] = &[
     "other-window-scroll-buffer",
     "other-window-scroll-default",
     "overlay-arrow-position",
-    "overlay-arrow-string",
     "pre-redisplay-function",
     "process-connection-type",
     "process-environment",
@@ -638,7 +430,6 @@ const KEY_NAMES: &[&str] = &[
     "read-circle",
     "read-hide-char",
     "read-minibuffer-restore-windows",
-    "real-this-command",
     "recenter-redisplay",
     "region-extract-function",
     "ring-bell-function",
@@ -648,15 +439,13 @@ const KEY_NAMES: &[&str] = &[
     "set-auto-coding-function",
     "source-directory",
     "special-event-map",
-    "standard-input",
-    "standard-output",
     "tab-bar-mode",
     "temp-buffer-show-function",
     "temporary-file-directory",
     "terminal-frame",
     "this-command",
-    "this-command-keys-vector",
-    "timer-idle-list",
+    // A DEFSYM too where xsettings.c is compiled.
+    #[cfg(target_os = "macos")]
     "tool-bar-style",
     "transient-mark-mode",
     "translate-upper-case-key-bindings",
@@ -665,15 +454,12 @@ const KEY_NAMES: &[&str] = &[
     "treesit-load-name-override-list",
     "treesit-thing-settings",
     "truncate-partial-width-windows",
-    "tty-defined-color-alist",
-    "tty-menu-navigation-map",
     "undo-outer-limit",
     "undo-outer-limit-function",
     "unread-command-events",
     "use-dialog-box",
     "use-file-dialog",
     "use-short-answers",
-    "user-emacs-directory",
     "user-full-name",
     "user-login-name",
     "user-real-login-name",
@@ -682,28 +468,7 @@ const KEY_NAMES: &[&str] = &[
     "window-combination-limit",
     "window-combination-resize",
     "x-resource-class",
-    "x-resource-name",
     "yes-or-no-prompt",
-    "auto-save-coding",
-    "dedicated",
-    "delete",
-    "disable-eval",
-    "down",
-    "excl",
-    "if-regular",
-    "image",
-    "lambda-fixup",
-    "many",
-    "margin",
-    "menu-bar",
-    "not",
-    "or",
-    "overwrite-mode-binary",
-    "read-char",
-    "space",
-    "syntax-ppss-flush-cache",
-    "tab-bar",
-    "tool-bar",
     "eol-mnemonic-undecided",
     "eol-mnemonic-unix",
     "global-mode-string",
@@ -716,65 +481,41 @@ const KEY_NAMES: &[&str] = &[
     "unread-input-method-events",
     "input-method-function",
     "input-method-previous-message",
-    "activate-input-method",
-    "current-input-method",
-    "echo-area-clear-hook",
     "while-no-input-ignore-events",
-    "activate-menubar-hook",
-    "menu-bar-update-hook",
     "line-number-display-limit",
     "line-number-display-limit-width",
     "mode-line-compact",
-    "unix",
-    "dos",
-    "mac",
-    "raw-text",
     "coding-category-list",
     "file-coding-system-alist",
     "force-load-messages",
-    "inhibit-eval-during-redisplay",
-    "internal-when-entered-debugger",
     "last-event-frame",
     "load-file-rep-suffixes",
     "load-prefer-newer",
     "load-source-file-function",
     "load-suffixes",
-    "minibuffer--require-match",
-    "minibuffer-default",
-    "minibuffer-completing-file-name",
     "minibuffer-allow-text-properties",
     "minibuffer-history-position",
     "minibuffer-history-variable",
     "second",
     "this-command-keys-shift-translated",
     "this-original-command",
-    "undo-auto--this-command-amalgamating",
-    "window-configuration-change-hook",
-    "window-point-insertion-type",
     "abbrev-mode",
     "auto-fill-function",
     "composition-function-table",
     "display-line-numbers-current-absolute",
     "display-line-numbers-major-tick",
     "display-line-numbers-minor-tick",
-    "display-line-numbers-offset",
-    "display-line-numbers-widen",
     "inhibit-iso-escape-detection",
     "inhibit-null-byte-detection",
     "undo-limit",
     "undo-strong-limit",
-    "minibuffer-local-must-match-map",
-    "minibuffer-local-completion-map",
     "network-coding-system-alist",
     "process-coding-system-alist",
     "charset-list",
     "cl-old-struct-compat-mode",
-    "command-debug-status",
     "command-line-args",
-    "current-minibuffer-command",
     "exec-directory",
     "fontset-alias-alist",
-    "glyphless-char-display",
     "installation-directory",
     "libgnutls-version",
     "load--bin-dest-dir",
@@ -782,581 +523,52 @@ const KEY_NAMES: &[&str] = &[
     "most-negative-fixnum",
     "most-positive-fixnum",
     "system-name",
-    "top-level",
     "track-mouse",
     "translation-hash-table-vector",
-    "add-to-history",
-    "after-insert-file-set-coding",
-    "byte-run--unescaped-character-literals-warning",
-    "command-execute",
-    "comp-subr-trampoline-install",
-    "completing-read-default",
-    "completion-try-completion",
-    "do-after-load-evaluation",
-    "exit-minibuffer",
-    "format-decode",
-    "format-message",
-    "get-scratch-buffer-create",
-    "help--append-keystrokes-help",
-    "internal-macroexpand-for-load",
-    "internal-timer-start-idle",
-    "key-valid-p",
-    "minibuffer-inactive-mode",
     "normal-top-level-add-to-load-path",
-    "prefix-command-update",
-    "push-window-buffer-onto-prev",
     "read-key",
-    "record-window-buffer",
     "set-buffer-redisplay",
-    "timer-event-handler",
-    "tty-color-desc",
-    "tty-color-standard-values",
     "help-form",
     "minibuffer-help-form",
     "help-char",
     "help-event-list",
-    "internal-echo-keystrokes-prefix",
     "prefix-help-command",
     "minibuffer-message-timeout",
     "disable-point-adjustment",
     "global-disable-point-adjustment",
-    "run-hooks",
-    "activate-mark-hook",
     "saved-region-selection",
-    "tty-color-alist",
     "inverse-video",
-    "tty-set-up-initial-frame-faces",
-    "undo-auto--add-boundary",
-    "uniquify--rename-buffer-advice",
-    "when",
-    "ascii",
-    "unicode",
-    "emacs",
-    "eight-bit",
-    "iso-8859-1",
-    "iso-2022",
-    "emacs-mule",
-    "fringe",
-    "top",
-    "bottom",
-    "center",
-    "latin",
-    // window.c's window_wants_mode_line and its relatives.
-    "none",
-    "stdin",
-    "stdout",
-    "stderr",
-    // window.c's configurations.
     "window-persistent-parameters",
-    "window-restore-killed-buffer-windows",
-    "configuration",
-    // data.c:Ftype_of's and Fcl_type_of's answers.
-    "symbol-with-pos",
-    "vector",
-    "subr",
-    "byte-code-function",
-    "interpreted-function",
-    "buffer",
-    "marker",
-    "overlay",
-    "char-table",
-    "hash-table",
-    "sub-char-table",
-    "frame",
-    "bool-vector",
-    "native-comp-unit",
-    "finalizer",
-    "process",
-    "window",
-    "window-configuration",
-    "thread",
-    "mutex",
-    "condition-variable",
-    "module-function",
-    "user-ptr",
-    "treesit-parser",
-    "treesit-node",
-    "treesit-compiled-query",
-    "sqlite",
-    "font-entity",
-    "font-object",
-    "font-spec",
-    "record",
-    "null",
-    "boolean",
-    "fixnum",
-    "bignum",
-    "special-form",
-    "primitive-function",
-    "native-comp-function",
-    // keyboard.c menu items and menu.c.
-    "help-echo-inhibit-substitution",
-    "substitute-command-keys",
-    "menu-enable",
-    ":enable",
-    ":visible",
-    ":help",
-    ":key-sequence",
-    ":keys",
-    ":button",
-    ":toggle",
-    ":radio",
-    "keymap-canonicalize",
     "overriding-local-map-menu-flag",
-    "undefined",
-    "eval",
-    "mouse-fixup-help-message",
     "show-help-function",
     "enable-disabled-menus-and-buttons",
     "menu-updating-frame",
-    "x-pre-popup-menu-hook",
     "menu-prompt-more-char",
     "menu-prompting",
-    "disabled",
-    "no-record",
-    "redisplay-dont-pause",
-    "mark-for-redisplay",
     "redisplay--all-windows-cause",
     "redisplay--mode-lines-cause",
-    "inhibit-free-realized-faces",
     "auto-save-interval",
     "auto-save-timeout",
     "auto-save-no-message",
-    "tty-menu-mouse-movement",
-    "tty-menu-exit",
-    "tty-menu-next-menu",
-    "tty-menu-prev-menu",
-    "tty-menu-next-item",
-    "tty-menu-prev-item",
-    "tty-menu-select",
-    "tty-menu-ignore",
-    "inhibit-menubar-update",
     "tty-menu-calls-mouse-position-function",
     "mouse-position-function",
-    "hide",
-    "visible",
-    // The evaluator's: eval.c's and emacs.c's.
-    "kill-emacs",
-    ":documentation",
-    // data.c's, which the byte-code tests read fixtures by.
     "defalias",
-    // doc.c's text quoting styles, and keyboard.c's and data.c's names
-    // of events and conditions the command loop compares.
-    "grave",
-    "straight",
-    "curve",
-    "help-echo",
-    "switch-frame",
-    "select-window",
-    "quit",
-    "minibuffer-quit",
-    // Text and overlay properties the editor reads by their DEFSYMs:
-    // xdisp.c's, buffer.c's and editfns.c's.
-    "cursor",
-    "fontified",
-    "before-string",
-    "after-string",
-    "priority",
-    "line-prefix",
-    "wrap-prefix",
-    "boundary",
-    // Symbol plist properties: those of fns.c, chartab.c, coding.c,
-    // ccl.c, keyboard.c, keymap.c, xfaces.c, eval.c and data.c, and the
-    // keywords sound.c and the sqlite and text properties read.
-    "face-no-inherit",
-    "char-table-extra-slots",
-    "coding-system-define-form",
-    "target-idx",
-    "charset",
-    "coding-system",
-    "hash-table-test",
-    "subfeatures",
-    "ascii-character",
-    ":advertised-binding",
-    "non-key-event",
-    "interactive-args",
-    "translation-table-id",
-    "code-conversion-map",
-    "code-conversion-map-id",
-    "ccl-program-idx",
-    "variable-documentation",
-    "risky-local-variable",
-    "font-lock-face",
-    ":file",
-    ":data",
-    ":device",
-    ":volume",
-    // eval.c's and profiler.c's, which the evaluator compares.
-    "debug",
-    "Automatic GC",
-    // fns.c's hash table keywords, tests and weaknesses, and the names
-    // keyboard.c, keymap.c, chartab.c, doc.c, print.c, xfaces.c and
-    // fontset.c compare objects with.
-    ":test",
-    ":size",
-    ":weakness",
-    ":purecopy",
-    ":rehash-size",
-    ":rehash-threshold",
-    "eq",
-    "eql",
-    "equal",
-    "key",
-    "value",
-    "key-or-value",
-    "key-and-value",
-    "ignore-self-insert",
-    "self-insert-command",
-    "mode-line",
-    "header-line",
-    "non-ascii",
-    "remap",
-    "mouse-click",
-    "touchscreen",
-    "user-error",
-    "default",
-    "append",
-    "display-table",
-    "case-table",
-    // xdisp.c's display specs, widths, glyphless methods and options,
-    // which the terminal display compares with.
-    "current-line",
-    ":align-to",
-    ":width",
-    "left-margin",
-    "right-margin",
-    "left-fringe",
-    "right-fringe",
-    ":relative-width",
-    "text",
-    "left",
-    "scroll-bar",
-    "right",
-    "-",
-    "+",
-    "zero-width",
-    "thin-space",
-    "empty-box",
-    "hex-code",
-    "relative",
-    "visual",
-    "grow-only",
-    // The display primitives' and the mode line's: xdisp.c, indent.c,
-    // window.c, keyboard.c, xsettings.c and image.c.
-    "tab-line",
-    ":color",
-    ":style",
-    "line",
-    "double-line",
-    "wave",
-    "dots",
-    "dashes",
-    ":inherit",
-    ":foreground",
-    ":background",
-    ":weight",
-    ":slant",
-    ":underline",
-    ":inverse-video",
-    ":strike-through",
-    ":extend",
-    "above",
-    "box",
-    "hollow",
-    "bar",
-    "hbar",
-    "floor",
-    "ceiling",
-    "right-to-left",
-    "both",
-    "both-horiz",
-    "text-image-horiz",
-    "encoded",
-    "slice",
-    "space-width",
-    "raise",
-    ":eval",
-    ":propertize",
-    "long",
-    "svg",
-    "png",
-    "gif",
-    "tiff",
-    "jpeg",
-    "xpm",
-    "webp",
-    "xbm",
-    "pbm",
-    ":type",
-    // xfaces.c's face attribute keywords, values and faces.
-    ":family",
-    ":foundry",
-    ":height",
-    ":overline",
-    ":box",
-    ":reverse-video",
-    ":distant-foreground",
-    ":stipple",
-    ":font",
-    ":fontset",
-    ":bold",
-    ":italic",
-    ":ignore-defface",
-    "reset",
-    ":window",
-    ":filtered",
-    "normal",
-    "bold",
-    "italic",
-    ":position",
-    ":line-width",
-    "pressed-button",
-    "released-button",
-    "flat-button",
-    "border",
-    "mouse",
-    // coding.c's coding types, endians and operations; charset.c's
-    // charsets; the keywords Fcoding_system_put compares.
-    "utf-8",
-    "utf-16",
-    "undecided",
-    "ccl",
-    "shift-jis",
-    "big5",
-    "big",
-    "little",
-    "utf-8-unix",
-    "insert-file-contents",
-    "open-network-stream",
-    "write-region",
-    ":mnemonic",
-    ":default-char",
-    ":decode-translation-table",
-    ":encode-translation-table",
-    ":post-read-conversion",
-    ":pre-write-conversion",
-    ":ascii-compatible-p",
-    // process.c's and gnutls.c's keywords, connection types, families, streams,
-    // states and options; gnutls.c's credential types, key flags and warnings.
-    ":buffer",
-    ":bytesize",
-    ":cipher-id",
-    ":coding",
-    ":command",
-    ":complete-negotiation",
-    ":connection-type",
-    ":crlfiles",
-    ":digest-algorithm-id",
-    ":expired",
-    ":file-handler",
-    ":flags",
-    ":flowcontrol",
-    ":host",
-    ":hostname",
-    ":insecure",
-    ":invalid",
-    ":invalid-ocsp-status",
-    ":keylist",
-    ":local",
-    ":log",
-    ":loglevel",
-    ":mac-algorithm-id",
-    ":min-prime-bits",
-    ":missing-ocsp-status",
-    ":name",
-    ":no-host-match",
-    ":noquery",
-    ":not-activated",
-    ":not-ca",
-    ":nowait",
-    ":parity",
-    ":pass",
-    ":plist",
-    ":port",
-    ":priority",
-    ":process",
-    ":purpose-mismatch",
-    ":remote",
-    ":revocation-data-issued-in-future",
-    ":revocation-data-superseded",
-    ":revoked",
-    ":self-signed",
-    ":sentinel",
-    ":server",
-    ":service",
-    ":signature-failure",
-    ":signer-constraints-failure",
-    ":speed",
-    ":stderr",
-    ":stop",
-    ":stopbits",
-    ":summary",
-    ":tls-parameters",
-    ":trustfiles",
-    ":unknown-ca",
-    ":verify-error",
-    ":verify-flags",
-    "GNUTLS_PKCS_NULL_PASSWORD",
-    "GNUTLS_PKCS_PBES1_DES_MD5",
-    "GNUTLS_PKCS_PBES2_3DES",
-    "GNUTLS_PKCS_PBES2_AES_128",
-    "GNUTLS_PKCS_PBES2_AES_192",
-    "GNUTLS_PKCS_PBES2_AES_256",
-    "GNUTLS_PKCS_PBES2_DES",
-    "GNUTLS_PKCS_PBES2_GOST_CPA",
-    "GNUTLS_PKCS_PBES2_GOST_CPB",
-    "GNUTLS_PKCS_PBES2_GOST_CPC",
-    "GNUTLS_PKCS_PBES2_GOST_CPD",
-    "GNUTLS_PKCS_PBES2_GOST_TC26Z",
-    "GNUTLS_PKCS_PKCS12_3DES",
-    "GNUTLS_PKCS_PKCS12_ARCFOUR",
-    "GNUTLS_PKCS_PKCS12_RC2_40",
-    "GNUTLS_PKCS_PLAIN",
-    "datagram",
-    "even",
-    "gnutls-anon",
-    "gnutls-e-again",
-    "gnutls-x509pki",
-    "hw",
-    "internal-default-process-filter",
-    "ipv4",
-    "ipv6",
-    "local",
-    "message",
-    "numeric",
-    "odd",
-    "open",
-    "pipe",
-    "pty",
-    "run",
-    "sw",
-    // lread.c's and eval.c's heads, inotify.c's aspects, the condition
-    // filelock.c handles.
-    "access",
-    "all-events",
-    "attrib",
-    "close",
-    "close-nowrite",
-    "close-write",
-    "create",
-    "delete-self",
-    "dont-follow",
-    "file-error",
-    "ignored",
-    "modify",
-    "move",
-    "move-self",
-    "moved-from",
-    "moved-to",
-    "onlydir",
-    "progn",
-    "read",
-    "unmount",
-    // keyboard.c's, keymap.c's, minibuf.c's, indent.c's, fns.c's, json.c's,
-    // sqlite.c's and timefns.c's keywords and values.
-    ":array-type",
-    ":false",
-    ":false-object",
-    ":in-place",
-    ":key",
-    ":lessp",
-    ":null",
-    ":null-object",
-    ":object-type",
-    ":reverse",
-    "alist",
-    "array",
-    "binary",
-    "columns",
-    "false",
-    "full",
-    "list",
-    "md5",
-    "metadata",
-    "plist",
-    "sha1",
-    "sha224",
-    "sha256",
-    "sha384",
-    "sha512",
-    "vertical-line",
-    "wall",
-    // Stage S5e: textprop.c's, xfaces.c's, keyboard.c's, sort.c's and
-    // fns.c's symbols, and the text properties the layout count passes
-    // over.
-    "codeset",
-    "days",
     "font-lock-multiline",
-    "iv-auto",
     "jit-lock-defer-multiline",
-    "local-map",
-    "months",
-    "mouse-face",
-    "mouse-movement",
-    "only",
-    "paper",
-    "point-entered",
-    "point-left",
-    "pointer",
     "syntax-multiline",
-    "unspecified",
-    "value<",
-    // treesit.c's pattern keywords and node properties.
-    ":*",
-    ":+",
-    ":?",
-    ":anchor",
-    ":equal",
-    ":match",
-    ":pred",
-    "extra",
-    "has-error",
-    "live",
-    "missing",
-    "named",
-    "outdated",
-    // keymap.c's Vmouse_events.
     "mouse-1",
     "mouse-2",
     "mouse-3",
     "mouse-4",
     "mouse-5",
-    // xfaces.c's basic faces that were not keys yet.
-    "child-frame-border",
-    "internal-border",
-    "menu",
-    "mode-line-active",
-    "mode-line-inactive",
-    "vertical-border",
-    "window-divider",
-    "window-divider-first-pixel",
-    "window-divider-last-pixel",
-    // xdisp.c's hot spot shapes.
-    "circle",
-    "poly",
-    "rect",
-    // The names compared through the host text until it was deleted,
-    // each interned by GNU at startup: process.c's connection types and
-    // default sentinel, coding.c's no-conversion,
-    // keyboard.c's focus-in, frame.c's initial-window-system, search.c's
-    // and fileio.c's error symbols, comp.c's mvar and scratch slot.
-    "network",
-    "serial",
-    "internal-default-process-sentinel",
-    "no-conversion",
-    "focus-in",
     "initial-window-system",
-    "search-failed",
-    "file-missing",
-    "comp-mvar",
-    "scratch",
 ];
 
 struct Symbols {
     /// Vobarray: the initial obarray's buckets.
     names: RefCell<StandardBuckets>,
     by_address: RefCell<AddressNames>,
-    keys: [Cell<Option<SymbolName>>; KEY_NAMES.len()],
+    keys: KeySlots,
     hash_tests: RefCell<DescriptorPool>,
     /// data.c's C variable symbols_with_pos_enabled, the editor's as its
     /// obarray is: lisp.h's EQ reads it wherever it runs, and native code
@@ -1378,7 +590,10 @@ impl Default for Symbols {
         Self {
             names: RefCell::new(names),
             by_address: RefCell::new(AddressNames::default()),
-            keys: std::array::from_fn(|_| Cell::new(None)),
+            keys: KeySlots {
+                defsyms: std::array::from_fn(|_| Cell::new(None)),
+                slots: std::array::from_fn(|_| Cell::new(None)),
+            },
             hash_tests: RefCell::new(DescriptorPool::default()),
             symbols_with_pos_enabled: Cell::new(false),
             lispsym: RefCell::new(None),
@@ -1453,7 +668,13 @@ fn host_symbols() -> Rc<Symbols> {
     crate::lisp::runtime::with_host_symbols(|host| Rc::clone(&host.0))
 }
 
-type KeySlots = [Cell<Option<SymbolName>>; KEY_NAMES.len()];
+/// An editor's key slots: one for each DEFSYM key and one for each slot
+/// key, each holding its key's symbol once the key was read
+/// (`Key::with').
+pub(crate) struct KeySlots {
+    defsyms: [Cell<Option<SymbolName>>; DEFSYM_KEY_NAMES.len()],
+    slots: [Cell<Option<SymbolName>>; SLOT_KEY_NAMES.len()],
+}
 
 thread_local! {
     static ACTIVE: RefCell<Option<Rc<Symbols>>> = const { RefCell::new(None) };
@@ -1843,10 +1064,19 @@ pub(crate) fn with_hash_tests<R>(body: impl FnOnce(&mut DescriptorPool) -> R) ->
     with_current(|symbols| body(&mut symbols.hash_tests.borrow_mut()))
 }
 
-/// A Qsymbol-style reference in the current editor, with a fixed slot. The
-/// slot contains the actual canonical symbol, never a second Lisp payload.
+/// GNU's Qfoo, the symbol of a DEFSYM, by its place in
+/// `DEFSYM_KEY_NAMES' (`symbol_key!').  Until lispsym holds every
+/// DEFSYM's cell the key is a slot of the current editor; the slot
+/// contains the actual canonical symbol, never a second Lisp payload.
 #[derive(Clone, Copy)]
 pub(crate) struct SymbolKey(usize);
+
+/// The symbol of a name GNU has no DEFSYM for, by its place in
+/// `SLOT_KEY_NAMES' (`cached_symbol!'): a slot of the current editor, which
+/// contains the actual canonical symbol, the one the obarray held under
+/// the name when the slot was filled.
+#[derive(Clone, Copy)]
+pub(crate) struct SlotKey(usize);
 
 /// Whether two names are the same bytes, at compile time.
 const fn same_name(left: &str, right: &str) -> bool {
@@ -1874,77 +1104,127 @@ const fn name_hash(name: &str) -> usize {
     hash as usize
 }
 
-// Each name has one slot: a second would be interned for nothing and
-// never be the slot a key finds.  The names go into an open-addressed
-// table, each compared with the ones already in its probe sequence.
-const _: () = {
-    const BUCKETS: usize = 4096;
+/// The buckets of the open-addressed tables the checks below put a list
+/// of names in.
+const NAME_BUCKETS: usize = 4096;
+
+/// NAMES' indices in an open-addressed table, at compile time: each name
+/// is compared with the ones already in its probe sequence, and the
+/// build stops where a name is listed twice.
+const fn hashed_names(names: &[&str]) -> [usize; NAME_BUCKETS] {
     assert!(
-        KEY_NAMES.len() * 2 <= BUCKETS,
-        "the key table needs more buckets"
+        names.len() * 2 <= NAME_BUCKETS,
+        "the table of names needs more buckets"
     );
-    let mut slots = [usize::MAX; BUCKETS];
+    let mut slots = [usize::MAX; NAME_BUCKETS];
     let mut index = 0;
-    while index < KEY_NAMES.len() {
-        let mut slot = name_hash(KEY_NAMES[index]) & (BUCKETS - 1);
+    while index < names.len() {
+        let mut slot = name_hash(names[index]) & (NAME_BUCKETS - 1);
         while slots[slot] != usize::MAX {
             assert!(
-                !same_name(KEY_NAMES[slots[slot]], KEY_NAMES[index]),
-                "a cached symbol key's name is listed twice"
+                !same_name(names[slots[slot]], names[index]),
+                "a name is listed twice"
             );
-            slot = (slot + 1) & (BUCKETS - 1);
+            slot = (slot + 1) & (NAME_BUCKETS - 1);
         }
         slots[slot] = index;
         index += 1;
     }
+    slots
+}
+
+/// Whether NAME is one of NAMES, whose table SLOTS is (`hashed_names').
+const fn is_hashed(slots: &[usize; NAME_BUCKETS], names: &[&str], name: &str) -> bool {
+    let mut slot = name_hash(name) & (NAME_BUCKETS - 1);
+    while slots[slot] != usize::MAX {
+        if same_name(names[slots[slot]], name) {
+            return true;
+        }
+        slot = (slot + 1) & (NAME_BUCKETS - 1);
+    }
+    false
+}
+
+/// Stop the build, naming the DEFSYM key that is no entry of the lispsym
+/// compiled in: on this target the name is a slot key (`cached_symbol!').
+const fn defsym_key_is_no_lispsym_entry(name: &str) -> ! {
+    panic!("{}", name)
+}
+
+/// Stop the build, naming the slot key that is an entry of the lispsym
+/// compiled in: on this target the name is a DEFSYM key
+/// (`symbol_key!').
+const fn slot_key_is_a_lispsym_entry(name: &str) -> ! {
+    panic!("{}", name)
+}
+
+// Each name has one slot: a second would be interned for nothing and
+// never be the slot a key finds.  And a name's kind is its target's:
+// every DEFSYM key is an entry of the lispsym table compiled in and no
+// slot key is one, so the macro at a site says what its name is in the
+// GNU build of the target the site is compiled for.
+const _: () = {
+    hashed_names(DEFSYM_KEY_NAMES);
+    hashed_names(SLOT_KEY_NAMES);
+    let lispsym = hashed_names(&LISPSYM_NAMES);
+    let mut index = 0;
+    while index < DEFSYM_KEY_NAMES.len() {
+        if !is_hashed(&lispsym, &LISPSYM_NAMES, DEFSYM_KEY_NAMES[index]) {
+            defsym_key_is_no_lispsym_entry(DEFSYM_KEY_NAMES[index]);
+        }
+        index += 1;
+    }
+    let mut index = 0;
+    while index < SLOT_KEY_NAMES.len() {
+        if is_hashed(&lispsym, &LISPSYM_NAMES, SLOT_KEY_NAMES[index]) {
+            slot_key_is_a_lispsym_entry(SLOT_KEY_NAMES[index]);
+        }
+        index += 1;
+    }
 };
 
-impl SymbolKey {
-    pub(crate) const fn new(name: &str) -> Self {
-        let mut index = 0;
-        while index < KEY_NAMES.len() {
-            if same_name(KEY_NAMES[index], name) {
-                return Self(index);
-            }
-            index += 1;
+/// Where NAME is in NAMES, at compile time where NAME is a literal.
+const fn index_of(names: &[&str], name: &str) -> Option<usize> {
+    let mut index = 0;
+    while index < names.len() {
+        if same_name(names[index], name) {
+            return Some(index);
         }
-        panic!("undeclared editor symbol key");
+        index += 1;
     }
+    None
+}
 
-    fn get(self, symbols: &Symbols) -> SymbolName {
-        symbols.keys[self.0].get().unwrap_or_else(|| {
-            let symbol = SymbolName::intern_str(KEY_NAMES[self.0]);
-            symbols.keys[self.0].set(Some(symbol));
-            symbol
-        })
-    }
+/// A key of either kind: the selected editor's slot for a name.  The
+/// functions that take a key of either kind are generic over this
+/// (`Interpreter::symbol_value_key', `SymbolName::is'); a site that
+/// holds a key of one kind calls that kind's own methods, which are
+/// these.
+pub(crate) trait Key: Copy {
+    /// The key's slot among an editor's.
+    fn slot(self, slots: &KeySlots) -> &Cell<Option<SymbolName>>;
+
+    /// The name the key's symbol has.
+    fn name(self) -> &'static str;
 
     #[inline]
-    pub(crate) fn with<R>(self, body: impl FnOnce(&SymbolName) -> R) -> R {
+    fn with<R>(self, body: impl FnOnce(&SymbolName) -> R) -> R {
         let keys = ACTIVE_KEYS.get();
         // SAFETY: a non-null pointer names the selected table's key slots,
         // which live as long as that table (its Drop clears the pointer).
-        if let Some(symbol) = unsafe { keys.as_ref() }.and_then(|keys| keys[self.0].get()) {
+        if let Some(symbol) = unsafe { keys.as_ref() }.and_then(|keys| self.slot(keys).get()) {
             return body(&symbol);
         }
-        body(&self.intern())
+        body(&intern_key(self))
     }
 
     /// The key's symbol where the selected table's slot holds it, as
     /// `with' reads it first; None where the slot is empty or no table's
     /// slots are held, where `with' interns it.
-    pub(crate) fn held(self) -> Option<SymbolName> {
+    fn held(self) -> Option<SymbolName> {
         let keys = ACTIVE_KEYS.get();
         // SAFETY: as in `with'.
-        unsafe { keys.as_ref() }.and_then(|keys| keys[self.0].get())
-    }
-
-    /// The key's symbol where its slot is empty or no table's slots are
-    /// held: found or interned in the current table.
-    #[cold]
-    #[inline(never)]
-    fn intern(self) -> SymbolName {
-        with_current(|symbols| self.get(symbols))
+        unsafe { keys.as_ref() }.and_then(|keys| self.slot(keys).get())
     }
 
     /// Where SYMBOL is in KEYS, as a chain of `EQ (symbol, Qfoo)' finds
@@ -1953,56 +1233,219 @@ impl SymbolKey {
     /// word; only when none is SYMBOL and a slot is still empty are the
     /// keys compared again as `with' gives them.
     #[inline(always)]
-    pub(crate) fn position_in<const N: usize>(
-        keys: &[SymbolKey; N],
-        symbol: &SymbolName,
-    ) -> Option<usize> {
+    fn position_in<const N: usize>(keys: &[Self; N], symbol: &SymbolName) -> Option<usize> {
         let slots = ACTIVE_KEYS.get();
         // SAFETY: as in `with'.
         if let Some(slots) = unsafe { slots.as_ref() } {
             if let Some(index) = keys
                 .iter()
-                .position(|key| slots[key.0].get() == Some(*symbol))
+                .position(|key| key.slot(slots).get() == Some(*symbol))
             {
                 return Some(index);
             }
-            if Self::all_held(keys, slots) {
+            if all_held(keys, slots) {
                 return None;
             }
         }
-        Self::position_in_cold(keys, symbol)
-    }
-
-    /// Whether SLOTS hold the symbol of each of KEYS.
-    #[inline(never)]
-    fn all_held<const N: usize>(keys: &[SymbolKey; N], slots: &KeySlots) -> bool {
-        keys.iter().all(|key| slots[key.0].get().is_some())
-    }
-
-    /// `position_in' when a slot is empty or no table's slots are held.
-    #[cold]
-    #[inline(never)]
-    fn position_in_cold(keys: &[SymbolKey], symbol: &SymbolName) -> Option<usize> {
-        keys.iter().position(|key| key.with(|key| key == symbol))
+        position_in_cold(keys, symbol)
     }
 
     /// The key's symbol itself (Qsymbol).
     #[inline]
-    pub(crate) fn symbol(self) -> SymbolName {
+    fn symbol(self) -> SymbolName {
         self.with(|symbol| *symbol)
+    }
+}
+
+/// KEY's symbol from SYMBOLS' slot, which is filled first where it is
+/// empty: found or interned under the key's name in the current table.
+fn filled_key<K: Key>(key: K, symbols: &Symbols) -> SymbolName {
+    let slot = key.slot(&symbols.keys);
+    slot.get().unwrap_or_else(|| {
+        let symbol = SymbolName::intern_str(key.name());
+        slot.set(Some(symbol));
+        symbol
+    })
+}
+
+/// The key's symbol where its slot is empty or no table's slots are
+/// held: found or interned in the current table.
+#[cold]
+#[inline(never)]
+fn intern_key<K: Key>(key: K) -> SymbolName {
+    with_current(|symbols| filled_key(key, symbols))
+}
+
+/// Whether SLOTS hold the symbol of each of KEYS.
+#[inline(never)]
+fn all_held<K: Key, const N: usize>(keys: &[K; N], slots: &KeySlots) -> bool {
+    keys.iter().all(|key| key.slot(slots).get().is_some())
+}
+
+/// `Key::position_in' when a slot is empty or no table's slots are held.
+#[cold]
+#[inline(never)]
+fn position_in_cold<K: Key>(keys: &[K], symbol: &SymbolName) -> Option<usize> {
+    keys.iter().position(|key| key.with(|key| key == symbol))
+}
+
+/// Whether SYMBOL is the symbol of one of a list of keys of both kinds,
+/// written BEFORE, SLOTS, AFTER in the list's order (the DEFSYM keys on
+/// either side of the slot keys): `Key::position_in' over the three
+/// arrays as over one.  The table's slots are read once for all, and
+/// where none is SYMBOL they are asked once whether each is held.
+#[inline(always)]
+pub(crate) fn is_among<const A: usize, const M: usize, const B: usize>(
+    before: &[SymbolKey; A],
+    slots: &[SlotKey; M],
+    after: &[SymbolKey; B],
+    symbol: &SymbolName,
+) -> bool {
+    let held = ACTIVE_KEYS.get();
+    // SAFETY: as in `Key::with'.
+    if let Some(held) = unsafe { held.as_ref() } {
+        let is = |cell: &Cell<Option<SymbolName>>| cell.get() == Some(*symbol);
+        if before.iter().any(|key| is(key.slot(held)))
+            || slots.iter().any(|key| is(key.slot(held)))
+            || after.iter().any(|key| is(key.slot(held)))
+        {
+            return true;
+        }
+        if each_held(before, slots, after, held) {
+            return false;
+        }
+    }
+    position_in_cold(before, symbol).is_some()
+        || position_in_cold(slots, symbol).is_some()
+        || position_in_cold(after, symbol).is_some()
+}
+
+/// Whether HELD holds the symbol of each key of the three arrays.
+#[inline(never)]
+fn each_held<const A: usize, const M: usize, const B: usize>(
+    before: &[SymbolKey; A],
+    slots: &[SlotKey; M],
+    after: &[SymbolKey; B],
+    held: &KeySlots,
+) -> bool {
+    before.iter().all(|key| key.slot(held).get().is_some())
+        && slots.iter().all(|key| key.slot(held).get().is_some())
+        && after.iter().all(|key| key.slot(held).get().is_some())
+}
+
+impl Key for SymbolKey {
+    #[inline]
+    fn slot(self, slots: &KeySlots) -> &Cell<Option<SymbolName>> {
+        &slots.defsyms[self.0]
+    }
+
+    fn name(self) -> &'static str {
+        DEFSYM_KEY_NAMES[self.0]
+    }
+}
+
+impl Key for SlotKey {
+    #[inline]
+    fn slot(self, slots: &KeySlots) -> &Cell<Option<SymbolName>> {
+        &slots.slots[self.0]
+    }
+
+    fn name(self) -> &'static str {
+        SLOT_KEY_NAMES[self.0]
+    }
+}
+
+impl SymbolKey {
+    /// The key of NAME, which is one of `DEFSYM_KEY_NAMES': at compile
+    /// time where NAME is a literal (`symbol_key!'), where any other
+    /// name stops the build.
+    pub(crate) const fn new(name: &str) -> Self {
+        match index_of(DEFSYM_KEY_NAMES, name) {
+            Some(index) => Self(index),
+            None => {
+                panic!("undeclared DEFSYM key (a name GNU has no DEFSYM for is a `cached_symbol!')")
+            }
+        }
+    }
+
+    /// `Key::with'.
+    #[inline]
+    pub(crate) fn with<R>(self, body: impl FnOnce(&SymbolName) -> R) -> R {
+        Key::with(self, body)
+    }
+
+    /// `Key::position_in'.
+    #[inline(always)]
+    pub(crate) fn position_in<const N: usize>(
+        keys: &[Self; N],
+        symbol: &SymbolName,
+    ) -> Option<usize> {
+        <Self as Key>::position_in(keys, symbol)
+    }
+
+    /// `Key::symbol'.
+    #[inline]
+    pub(crate) fn symbol(self) -> SymbolName {
+        Key::symbol(self)
     }
 
     /// The name the key's symbol has.
     pub(crate) const fn name(self) -> &'static str {
-        KEY_NAMES[self.0]
+        DEFSYM_KEY_NAMES[self.0]
     }
 }
 
-/// Intern every cached key's symbol now, where `SymbolKey::with' would
-/// on its first use.
+impl SlotKey {
+    /// The key of NAME, which is one of `SLOT_KEY_NAMES': at compile time
+    /// where NAME is a literal (`cached_symbol!'), where any other name stops
+    /// the build.
+    pub(crate) const fn new(name: &str) -> Self {
+        match index_of(SLOT_KEY_NAMES, name) {
+            Some(index) => Self(index),
+            None => panic!("undeclared slot key (a DEFSYM's name is a `symbol_key!')"),
+        }
+    }
+
+    /// `Key::with'.
+    #[inline]
+    pub(crate) fn with<R>(self, body: impl FnOnce(&SymbolName) -> R) -> R {
+        Key::with(self, body)
+    }
+
+    /// `Key::held'.
+    pub(crate) fn held(self) -> Option<SymbolName> {
+        Key::held(self)
+    }
+
+    /// `Key::position_in'.
+    #[inline(always)]
+    pub(crate) fn position_in<const N: usize>(
+        keys: &[Self; N],
+        symbol: &SymbolName,
+    ) -> Option<usize> {
+        <Self as Key>::position_in(keys, symbol)
+    }
+
+    /// `Key::symbol'.
+    #[inline]
+    pub(crate) fn symbol(self) -> SymbolName {
+        Key::symbol(self)
+    }
+
+    /// The name the key's symbol has.
+    pub(crate) const fn name(self) -> &'static str {
+        SLOT_KEY_NAMES[self.0]
+    }
+}
+
+/// Intern every key's symbol now, where `Key::with' would on its first
+/// use.
 pub(crate) fn intern_all_keys() {
-    for index in 0..KEY_NAMES.len() {
+    for index in 0..DEFSYM_KEY_NAMES.len() {
         SymbolKey(index).with(|_| ());
+    }
+    for index in 0..SLOT_KEY_NAMES.len() {
+        SlotKey(index).with(|_| ());
     }
 }
 
@@ -2011,16 +1454,22 @@ pub(crate) fn intern_all_keys() {
 /// evaluator knows one by its forward (`SymbolCell::is_kboard_forwarded').
 #[cfg(test)]
 pub(crate) fn is_keyboard_variable(symbol: &SymbolName) -> bool {
-    const KEYS: [SymbolKey; KEYBOARD_VARIABLES.len()] = {
-        let mut keys = [SymbolKey(0); KEYBOARD_VARIABLES.len()];
+    // `overriding-terminal-local-map' has a DEFSYM; the others are C
+    // variables alone.
+    const FIRST: SymbolKey = SymbolKey::new(KEYBOARD_VARIABLES[0]);
+    const REST: [SlotKey; KEYBOARD_VARIABLES.len() - 1] = {
+        let mut keys = [SlotKey(0); KEYBOARD_VARIABLES.len() - 1];
         let mut index = 0;
         while index < keys.len() {
-            keys[index] = SymbolKey::new(KEYBOARD_VARIABLES[index]);
+            keys[index] = SlotKey::new(KEYBOARD_VARIABLES[index + 1]);
             index += 1;
         }
         keys
     };
-    with_current(|symbols| KEYS.iter().any(|key| key.get(symbols) == *symbol))
+    with_current(|symbols| {
+        filled_key(FIRST, symbols) == *symbol
+            || REST.iter().any(|key| filled_key(*key, symbols) == *symbol)
+    })
 }
 
 /// The variables keyboard.h keeps in each terminal's KBOARD, in the order
@@ -2057,7 +1506,9 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
     // would do nothing.
     for name in symbols
         .keys
+        .defsyms
         .iter()
+        .chain(&symbols.keys.slots)
         .filter_map(Cell::get)
         .filter(|name| !name.is_marked())
     {

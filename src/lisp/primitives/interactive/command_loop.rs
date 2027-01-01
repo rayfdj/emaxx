@@ -144,7 +144,7 @@ fn init_eval_after_overflow(interp: &mut Interpreter) {
     interp.clear_quit_flag_in_place();
     interp.clear_debug_on_next_call();
     interp.set_symbol_value_key(
-        cached_symbol!("internal-when-entered-debugger"),
+        symbol_key!("internal-when-entered-debugger"),
         Value::Integer(-1),
     );
 }
@@ -297,7 +297,7 @@ pub(crate) fn command_loop_2(
                 CommandLoopHandlers::MinibufferQuit => error_data_has_condition(
                     interp,
                     &crate::lisp::eval::error_condition_value(&error),
-                    cached_symbol!("minibuffer-quit"),
+                    symbol_key!("minibuffer-quit"),
                 ),
             },
         };
@@ -390,11 +390,11 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
         let cmd = roots[0];
         record_command_lossage(interp, cmd);
         interp.set_symbol_value_key(cached_symbol!("this-command"), cmd);
-        interp.set_symbol_value_key(cached_symbol!("real-this-command"), cmd);
+        interp.set_symbol_value_key(symbol_key!("real-this-command"), cmd);
         drop(roots);
         crate::lisp::primitives::safe_run_hooks_maybe_narrowed(
             interp,
-            &cached_symbol!("pre-command-hook").symbol(),
+            &symbol_key!("pre-command-hook").symbol(),
             env,
         )?;
         let this_command = interp
@@ -421,7 +421,7 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
         interp.set_symbol_value_key(cached_symbol!("last-prefix-arg"), current_prefix_arg);
         crate::lisp::primitives::safe_run_hooks_maybe_narrowed(
             interp,
-            &cached_symbol!("post-command-hook").symbol(),
+            &symbol_key!("post-command-hook").symbol(),
             env,
         )?;
         // If displaying a message, resize the echo area window to fit
@@ -436,7 +436,7 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
         {
             crate::lisp::primitives::safe_run_hooks(
                 interp,
-                &cached_symbol!("delayed-warnings-hook").symbol(),
+                &symbol_key!("delayed-warnings-hook").symbol(),
                 env,
             )?;
         }
@@ -444,7 +444,7 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
             .symbol_value_key(cached_symbol!("this-command"))
             .unwrap_or(Value::Nil);
         let real_this_command = interp
-            .symbol_value_key(cached_symbol!("real-this-command"))
+            .symbol_value_key(symbol_key!("real-this-command"))
             .unwrap_or(Value::Nil);
         interp.set_symbol_value_key(cached_symbol!("last-command"), this_command);
         interp.set_symbol_value_key(cached_symbol!("real-last-command"), real_this_command);
@@ -514,16 +514,16 @@ fn update_mark_after_command(
     let transient = interp
         .symbol_value_key(cached_symbol!("transient-mark-mode"))
         .unwrap_or(Value::Nil);
-    if transient.is_key(cached_symbol!("identity")) {
+    if transient.is_key(symbol_key!("identity")) {
         interp.set_symbol_value_key(cached_symbol!("transient-mark-mode"), Value::Nil);
-    } else if transient.is_key(cached_symbol!("only")) {
+    } else if transient.is_key(symbol_key!("only")) {
         interp.set_symbol_value_key(
             cached_symbol!("transient-mark-mode"),
-            Value::Symbol(cached_symbol!("identity").symbol()),
+            Value::Symbol(symbol_key!("identity").symbol()),
         );
     }
     let deactivate = interp
-        .symbol_value_key(cached_symbol!("deactivate-mark"))
+        .symbol_value_key(symbol_key!("deactivate-mark"))
         .is_some_and(|value| value.is_truthy());
     if deactivate {
         // With `select-active-regions', `deactivate-mark' also sets the
@@ -541,7 +541,7 @@ fn update_mark_after_command(
         {
             crate::lisp::primitives::run_hook(
                 interp,
-                &cached_symbol!("activate-mark-hook").symbol(),
+                &symbol_key!("activate-mark-hook").symbol(),
                 env,
             )?;
         }
@@ -587,10 +587,10 @@ fn set_primary_from_region(interp: &mut Interpreter, env: &mut Env) -> Result<()
     let transient = interp
         .symbol_value_key(cached_symbol!("transient-mark-mode"))
         .unwrap_or(Value::Nil);
-    let wanted = if select.is_key(cached_symbol!("only")) {
+    let wanted = if select.is_key(symbol_key!("only")) {
         transient
             .cons_values()
-            .is_some_and(|(head, _)| head.is_key(cached_symbol!("only")))
+            .is_some_and(|(head, _)| head.is_key(symbol_key!("only")))
     } else {
         select.is_truthy() && transient.is_truthy()
     };

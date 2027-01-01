@@ -876,7 +876,7 @@ fn emacs_mule_char<S: Units + ?Sized>(
     let mut p = src_base;
     let mut lead = one_more!(src, p, return Err(false));
     if lead < 0 {
-        return Ok((-lead, Some(cached_symbol!("ascii").symbol()), p));
+        return Ok((-lead, Some(symbol_key!("ascii").symbol()), p));
     }
     let charset_of = |c: i32| -> Option<&SymbolName> {
         usize::try_from(c)
@@ -949,9 +949,9 @@ fn emacs_mule_char<S: Units + ?Sized>(
         }
         _ => {
             let charset = if lead < 0x80 {
-                cached_symbol!("ascii")
+                symbol_key!("ascii")
             } else {
-                cached_symbol!("eight-bit")
+                symbol_key!("eight-bit")
             };
             (charset.symbol(), lead as u32)
         }
@@ -1109,7 +1109,7 @@ pub(super) fn emacs_mule_call<S: Units + ?Sized>(
             match cmp.state {
                 COMPOSING_NO => {
                     match charset {
-                        Some(charset) if !charset.is(cached_symbol!("ascii")) => {
+                        Some(charset) if !charset.is(symbol_key!("ascii")) => {
                             if !runs.is(charset) {
                                 used += runs.open(charset, out);
                             }
@@ -1616,19 +1616,19 @@ impl<'a> Decoder<'a> {
         else {
             return Decoder::RawText;
         };
-        if coding_type.is(cached_symbol!("iso-2022")) {
+        if coding_type.is(symbol_key!("iso-2022")) {
             Decoder::Iso2022
-        } else if coding_type.is(cached_symbol!("charset")) {
+        } else if coding_type.is(symbol_key!("charset")) {
             // decode_coding_charset covers every charset-type coding
             // system, the single-byte ones (koi8-r, windows-125x) included:
             // their `charset' property is the coding's charset, as the
             // oracle reports for `(decode-coding-string "a\301" 'koi8-r)'.
             Decoder::Charset(Box::new(CharsetDecode::new(interp, canonical)))
-        } else if coding_type.is(cached_symbol!("utf-8")) {
+        } else if coding_type.is(symbol_key!("utf-8")) {
             Decoder::Utf8 {
                 bom: coding_system_consumes_bom(interp, canonical),
             }
-        } else if coding_type.is(cached_symbol!("utf-16")) {
+        } else if coding_type.is(symbol_key!("utf-16")) {
             // An auto-BOM coding reaching the decoder is one detect_coding
             // could not settle (utf_detect_bom): it decodes without a BOM in
             // its own byte order.
@@ -1637,13 +1637,13 @@ impl<'a> Decoder<'a> {
                 big_endian,
                 check_bom: with_bom && !detect_bom,
             }
-        } else if coding_type.is(cached_symbol!("ccl")) {
+        } else if coding_type.is(symbol_key!("ccl")) {
             Decoder::Ccl(Box::new(CclDecode::new(interp, canonical)))
-        } else if coding_type.is(cached_symbol!("emacs-mule")) {
+        } else if coding_type.is(symbol_key!("emacs-mule")) {
             Decoder::EmacsMule(Box::new(emacs_mule_layout(interp)))
-        } else if coding_type.is(cached_symbol!("shift-jis")) {
+        } else if coding_type.is(symbol_key!("shift-jis")) {
             SjisCharsets::new(interp, canonical).map_or(Decoder::RawText, Decoder::Sjis)
-        } else if coding_type.is(cached_symbol!("big5")) {
+        } else if coding_type.is(symbol_key!("big5")) {
             let names = coding_system_charset_names(interp, canonical);
             let roman = match names.first() {
                 Some(name) => charset_info(interp, name),

@@ -269,7 +269,7 @@ define_dispatch!(
                         if !inhibit_hooks {
                             run_hook(
                                 interp,
-                                &cached_symbol!("buffer-list-update-hook").symbol(),
+                                &symbol_key!("buffer-list-update-hook").symbol(),
                                 env,
                             )?;
                         }
@@ -479,7 +479,7 @@ define_dispatch!(
                 if !inhibit_hooks {
                     run_hook(
                         interp,
-                        &cached_symbol!("buffer-list-update-hook").symbol(),
+                        &symbol_key!("buffer-list-update-hook").symbol(),
                         env,
                     )?;
                 }
@@ -538,7 +538,7 @@ define_dispatch!(
                 }
                 // A buffer visiting no file renames its auto-save file.
                 let visits_file = interp
-                    .symbol_value_key(cached_symbol!("buffer-file-name"))
+                    .symbol_value_key(symbol_key!("buffer-file-name"))
                     .is_some_and(|value| value.is_truthy());
                 let auto_saves = interp
                     .symbol_value_key(cached_symbol!("buffer-auto-save-file-name"))
@@ -556,7 +556,7 @@ define_dispatch!(
                 if !interp.buffer_hooks_inhibited(current) {
                     run_hook(
                         interp,
-                        &cached_symbol!("buffer-list-update-hook").symbol(),
+                        &symbol_key!("buffer-list-update-hook").symbol(),
                         env,
                     )?;
                 }
@@ -565,10 +565,8 @@ define_dispatch!(
                 // that boundary to replace a generated `<N>' suffix with
                 // directory-derived policy; keep that policy in uniquify.el.
                 if interp.is_fbound("uniquify--rename-buffer-advice") {
-                    let callback = interp.lookup_function_key(
-                        cached_symbol!("uniquify--rename-buffer-advice"),
-                        env,
-                    )?;
+                    let callback = interp
+                        .lookup_function_key(symbol_key!("uniquify--rename-buffer-advice"), env)?;
                     interp.call_function_value(
                         callback,
                         Some("uniquify--rename-buffer-advice"),
@@ -692,7 +690,7 @@ define_dispatch!(
                 let Kind::Buffer(buffer) = args[1].kind() else {
                     return Err(LispError::WrongTypeArgument("bufferp".into(), args[1]));
                 };
-                let undo_list = cached_symbol!("buffer-undo-list").with(|undo| symbol == *undo);
+                let undo_list = symbol_key!("buffer-undo-list").with(|undo| symbol == *undo);
                 if interp.live_buffer_id(buffer).is_none() {
                     // Only the symbol buffer.c's DEFVAR_PER_BUFFER forwarded
                     // reaches a slot of the killed buffer.
@@ -715,7 +713,7 @@ define_dispatch!(
                     };
                     return value.ok_or_else(|| {
                         LispError::SignalValue(Value::list([
-                            Value::Symbol(cached_symbol!("void-variable").symbol()),
+                            Value::Symbol(symbol_key!("void-variable").symbol()),
                             args[0],
                         ]))
                     });
@@ -742,7 +740,7 @@ define_dispatch!(
                 };
                 value.ok_or_else(|| {
                     LispError::SignalValue(Value::list([
-                        Value::Symbol(cached_symbol!("void-variable").symbol()),
+                        Value::Symbol(symbol_key!("void-variable").symbol()),
                         args[0],
                     ]))
                 })
@@ -953,7 +951,7 @@ define_dispatch!(
                 while let Kind::Symbol(symbol) = function.kind() {
                     if let Some(modes) = interp.get_symbol_property_of(
                         &symbol,
-                        &cached_symbol!("command-modes").with(Clone::clone),
+                        &symbol_key!("command-modes").with(Clone::clone),
                     ) && !modes.is_nil()
                     {
                         return Ok(modes);
@@ -1609,9 +1607,9 @@ define_dispatch!(
                 };
                 Ok(match eol_type.kind() {
                     Kind::Vector(subsidiaries) => Value::vector(subsidiaries.slots()),
-                    _ => Value::Integer(if eol_type.is_key(cached_symbol!("unix")) {
+                    _ => Value::Integer(if eol_type.is_key(symbol_key!("unix")) {
                         0
-                    } else if eol_type.is_key(cached_symbol!("dos")) {
+                    } else if eol_type.is_key(symbol_key!("dos")) {
                         1
                     } else {
                         2
@@ -1777,7 +1775,7 @@ define_dispatch!(
                 };
                 Ok(coding
                     .filter(|coding| {
-                        name != "terminal-coding-system" || !coding.is(cached_symbol!("undecided"))
+                        name != "terminal-coding-system" || !coding.is(symbol_key!("undecided"))
                     })
                     .map(Value::Symbol)
                     .unwrap_or(Value::Nil))
@@ -1797,8 +1795,8 @@ define_dispatch!(
                     // encodes at all, else ASCII alone (nil sets up
                     // `undecided', which converts nothing).
                     let encodes = coding.is_some_and(|coding| {
-                        !(interp.coding_system_type_is(&coding, cached_symbol!("raw-text"))
-                            || interp.coding_system_type_is(&coding, cached_symbol!("undecided")))
+                        !(interp.coding_system_type_is(&coding, symbol_key!("raw-text"))
+                            || interp.coding_system_type_is(&coding, symbol_key!("undecided")))
                     });
                     let mut terminal = terminal.borrow_mut();
                     terminal.charset_list_coding = Some(match coding {
@@ -1863,7 +1861,7 @@ pub(crate) fn other_buffer(
 ) -> Result<Value, LispError> {
     let predicate = super::frames::frame_buffer_predicate(frame);
     // Qvisible, for each candidate's Fget_buffer_window.
-    let visible = Value::Symbol(cached_symbol!("visible").symbol());
+    let visible = Value::Symbol(symbol_key!("visible").symbol());
     let excluded = match buffer.kind() {
         Kind::Buffer(buffer) => Some(buffer.id),
         _ => None,
@@ -1901,7 +1899,7 @@ pub(crate) fn other_buffer(
     }
     // safe_calln (Qget_scratch_buffer_create): what the function returns,
     // nil when it signals.
-    let create = Value::Symbol(cached_symbol!("get-scratch-buffer-create").symbol());
+    let create = Value::Symbol(symbol_key!("get-scratch-buffer-create").symbol());
     interp.safe_funcall(create, &[], env)
 }
 

@@ -1289,7 +1289,7 @@ pub(crate) mod tests {
             let [Kind::Symbol(quote), Kind::Symbol(name)] = name_kinds.as_slice() else {
                 continue;
             };
-            if !quote.is(cached_symbol!("quote")) {
+            if !quote.is(symbol_key!("quote")) {
                 continue;
             }
             let mut slot_lists = Vec::new();

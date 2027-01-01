@@ -134,7 +134,7 @@ impl Interpreter {
             }
         }
         let mut last_boundary = if next.is_cons() { prev } else { Value::Nil };
-        let limit_of = |interp: &Self, name: crate::lisp::types::symbols::SymbolKey| {
+        let limit_of = |interp: &Self, name: crate::lisp::types::symbols::SlotKey| {
             interp
                 .symbol_value_key(name)
                 .and_then(|value| value.integer_value())
@@ -176,8 +176,8 @@ impl Interpreter {
             return Err(LispError::WrongTypeArgument("listp".into(), list));
         }
         // Fset (Qundo_auto__last_boundary_cause, Qexplicit).
-        let cause = cached_symbol!("undo-auto--last-boundary-cause").with(Clone::clone);
-        let explicit = Value::Symbol(cached_symbol!("explicit").with(Clone::clone));
+        let cause = symbol_key!("undo-auto--last-boundary-cause").with(Clone::clone);
+        let explicit = Value::Symbol(symbol_key!("explicit").with(Clone::clone));
         crate::lisp::primitives::set_internal_symbol(self, &cause, explicit, env)?;
         self.note_point_before_last_command_or_undo();
         Ok(Value::Nil)

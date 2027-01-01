@@ -547,7 +547,7 @@ pub(crate) fn process_interrupt_signal(interp: &mut Interpreter, env: &mut Env) 
         if !dev_tty_terminal() {
             interp.set_c_variable(
                 "quit-flag",
-                Value::Symbol(cached_symbol!("kill-emacs").symbol()),
+                Value::Symbol(symbol_key!("kill-emacs").symbol()),
             );
             continue;
         }
@@ -1060,11 +1060,7 @@ fn quit_throw_to_read_char(
     env: &mut Env,
     from_signal: bool,
 ) -> Result<(), LispError> {
-    if !from_signal
-        && interp
-            .quit_flag_value()
-            .is_key(cached_symbol!("kill-emacs"))
-    {
+    if !from_signal && interp.quit_flag_value().is_key(symbol_key!("kill-emacs")) {
         call(interp, "kill-emacs", &[Value::Nil, Value::Nil], env)?;
     }
     WAITING_FOR_INPUT.set(false);
@@ -1127,7 +1123,7 @@ pub(crate) fn read_char_redisplay(
         swallow_events(interp, env, false)?;
     }
     let dont_pause = interp
-        .symbol_value_key(cached_symbol!("redisplay-dont-pause"))
+        .symbol_value_key(symbol_key!("redisplay-dont-pause"))
         .is_some_and(|value| value.is_truthy());
     let mut input_pending = detect_input_pending(interp, env)?;
     // Redisplay if no pending input.

@@ -1324,7 +1324,7 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
             Value::string("restored-process-test")
         );
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("default-directory")),
+            interpreter.symbol_value_key(symbol_key!("default-directory")),
             Some(Value::string(&crate::lisp::primitives::default_directory()))
         );
         let environment = interpreter

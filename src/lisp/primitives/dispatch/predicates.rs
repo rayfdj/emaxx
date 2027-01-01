@@ -427,7 +427,7 @@ define_dispatch!(
                     let subfeatures = interp
                         .get_property_of_symbol_value(
                             Value::Symbol(symbol),
-                            cached_symbol!("subfeatures"),
+                            symbol_key!("subfeatures"),
                         )
                         .unwrap_or(Value::Nil);
                     let mut found = false;
@@ -1017,13 +1017,13 @@ pub(crate) fn command_p(
                         )
                         && symbols_with_pos_enabled(interp, env))
             };
-            if is_head(cached_symbol!("autoload")) {
+            if is_head(symbol_key!("autoload")) {
                 // Fcar (Fcdr (Fcdr (XCDR (fun)))).
                 if cell.cdr.get().cdr()?.cdr()?.car()?.is_truthy() {
                     return Ok(Value::T);
                 }
             } else {
-                if !is_head(cached_symbol!("lambda")) {
+                if !is_head(symbol_key!("lambda")) {
                     return Ok(Value::Nil);
                 }
                 let body = cell
@@ -1031,7 +1031,7 @@ pub(crate) fn command_p(
                     .get()
                     .cons_ref()
                     .map_or(Value::Nil, |rest| rest.cdr.get());
-                let interactive = Value::Symbol(cached_symbol!("interactive").with(Clone::clone));
+                let interactive = Value::Symbol(symbol_key!("interactive").with(Clone::clone));
                 return Ok(
                     if super::lists::direct_assq(interp, &[interactive, body], env)?.is_nil() {
                         Value::Nil
@@ -1047,7 +1047,7 @@ pub(crate) fn command_p(
     // error, as the function-documentation property analogue.
     let mut link = function;
     while let Some(symbol) = chain_symbol(link) {
-        if cached_symbol!("interactive-form")
+        if symbol_key!("interactive-form")
             .with(|property| interp.get_symbol_property_of(&symbol, property))
             .is_some_and(|form| !form.is_nil())
         {
@@ -1065,7 +1065,7 @@ pub(crate) fn command_p(
         return Ok(Value::Nil);
     }
     let iform = interp.call_function_value(
-        Value::Symbol(cached_symbol!("interactive-form").with(Clone::clone)),
+        Value::Symbol(symbol_key!("interactive-form").with(Clone::clone)),
         Some("interactive-form"),
         std::slice::from_ref(&fun),
         env,

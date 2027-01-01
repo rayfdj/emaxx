@@ -58,7 +58,7 @@ fn glyph_code_char(entry: &Value) -> i64 {
 fn display_table_of(value: Value) -> Option<CharTableRef> {
     match value.kind() {
         Kind::CharTable(table)
-            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
+            if table.has_purpose(symbol_key!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }
@@ -140,7 +140,7 @@ fn text_prop_window(interp: &Interpreter, win: MotionWindow) -> Option<WindowRef
 
 /// TEXT_PROP_MEANS_INVISIBLE of the `invisible' property at POS.
 fn invisible_at(interp: &Interpreter, pos: usize, window: Option<WindowRef>) -> u8 {
-    let prop = char_property(interp, pos, cached_symbol!("invisible"), window);
+    let prop = char_property(interp, pos, symbol_key!("invisible"), window);
     super::invisibility_level(interp, &prop)
 }
 
@@ -173,7 +173,7 @@ fn skip_invisible(
             interp,
             &[
                 position,
-                Value::Symbol(cached_symbol!("invisible").symbol()),
+                Value::Symbol(symbol_key!("invisible").symbol()),
                 Value::Nil,
                 Value::Integer(limit as i64),
             ],
@@ -215,21 +215,21 @@ fn overlay_strings_width(interp: &Interpreter, pos: usize, win: MotionWindow) ->
                     .flatten()
                     .unwrap_or(Value::Nil)
             };
-            let window = get(cached_symbol!("window"));
+            let window = get(symbol_key!("window"));
             if WindowRef::from_value(&window).is_some_and(|window| window != win.window) {
                 continue;
             }
-            let before = get(cached_symbol!("before-string"));
+            let before = get(symbol_key!("before-string"));
             if start == pos && before.is_string() {
                 strings.push(before);
                 if start == end {
-                    let after = get(cached_symbol!("after-string"));
+                    let after = get(symbol_key!("after-string"));
                     if after.is_string() {
                         strings.push(after);
                     }
                 }
             } else if end == pos {
-                let after = get(cached_symbol!("after-string"));
+                let after = get(symbol_key!("after-string"));
                 if after.is_string() {
                     strings.push(after);
                 }

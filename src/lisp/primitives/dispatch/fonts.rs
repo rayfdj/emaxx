@@ -118,9 +118,9 @@ define_dispatch!(
                 // Ffontp's EQ (extra_type, Qfont_spec) and the others.
                 let extra_type = |symbol: &crate::lisp::types::SymbolName| {
                     [
-                        cached_symbol!("font-spec"),
-                        cached_symbol!("font-entity"),
-                        cached_symbol!("font-object"),
+                        symbol_key!("font-spec"),
+                        symbol_key!("font-entity"),
+                        symbol_key!("font-object"),
                     ]
                     .into_iter()
                     .find(|key| symbol.is(*key))

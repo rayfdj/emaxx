@@ -423,7 +423,7 @@ impl SymbolName {
     /// EQ (symbol, Qkey) of a bare symbol: whether this is the key's own
     /// object, which `unintern' leaves the key's.
     #[inline]
-    pub(crate) fn is(&self, key: symbols::SymbolKey) -> bool {
+    pub(crate) fn is(&self, key: impl symbols::Key) -> bool {
         key.with(|symbol| symbol == self)
     }
 
@@ -1380,7 +1380,7 @@ impl PropertyName {
 
     /// The key's symbol (a DEFSYM's Qfoo), compared with EQ.
     #[inline]
-    pub(crate) fn key(key: symbols::SymbolKey) -> Self {
+    pub(crate) fn key(key: impl symbols::Key) -> Self {
         Self::new(Value::Symbol(key.symbol()))
     }
 
@@ -1439,6 +1439,14 @@ pub(crate) fn bare_symbol_eq(left: Value, right: Value) -> bool {
 }
 
 impl PropertyKey for symbols::SymbolKey {
+    /// The key's symbol, compared with EQ.
+    #[inline]
+    fn is(self, object: Value) -> bool {
+        self.with(|symbol| eq(Value::Symbol(*symbol), object))
+    }
+}
+
+impl PropertyKey for symbols::SlotKey {
     /// The key's symbol, compared with EQ.
     #[inline]
     fn is(self, object: Value) -> bool {
@@ -3026,8 +3034,8 @@ impl Value {
 
     /// EQ (self, Qkey): whether this is the cached key's symbol.
     #[inline]
-    pub(crate) fn is_key(&self, key: symbols::SymbolKey) -> bool {
-        PropertyKey::is(key, *self)
+    pub(crate) fn is_key(&self, key: impl symbols::Key) -> bool {
+        key.with(|symbol| eq(Value::Symbol(*symbol), *self))
     }
 
     /// CHECK_SYMBOL, then XSYMBOL: the symbol a bare symbol is, nil and t
@@ -3426,14 +3434,14 @@ fn format_value(
             // GNU prints reader shorthands: (quote X) as 'X and
             // (function X) as #'X.
             if let Kind::Symbol(head) = cell.car.get().kind()
-                && (head.is(cached_symbol!("quote")) || head.is(cached_symbol!("function")))
+                && (head.is(symbol_key!("quote")) || head.is(symbol_key!("function")))
                 && let Kind::Cons(inner) = cell.cdr.get().kind()
                 && matches!(inner.cdr.get().kind(), Kind::Nil)
             {
                 write!(
                     f,
                     "{}",
-                    if head.is(cached_symbol!("quote")) {
+                    if head.is(symbol_key!("quote")) {
                         "'"
                     } else {
                         "#'"
@@ -3587,22 +3595,22 @@ impl LispErrorKind {
     pub fn condition_symbol(&self) -> SymbolName {
         let key = match self {
             LispErrorKind::TypeError(_, _) | LispErrorKind::WrongTypeArgument(_, _) => {
-                cached_symbol!("wrong-type-argument")
+                symbol_key!("wrong-type-argument")
             }
-            LispErrorKind::Void(_) => cached_symbol!("void-variable"),
-            LispErrorKind::VoidFunction(_) => cached_symbol!("void-function"),
-            LispErrorKind::WrongNumberOfArgs(_, _) => cached_symbol!("wrong-number-of-arguments"),
-            LispErrorKind::Signal(_) => cached_symbol!("error"),
+            LispErrorKind::Void(_) => symbol_key!("void-variable"),
+            LispErrorKind::VoidFunction(_) => symbol_key!("void-function"),
+            LispErrorKind::WrongNumberOfArgs(_, _) => symbol_key!("wrong-number-of-arguments"),
+            LispErrorKind::Signal(_) => symbol_key!("error"),
             LispErrorKind::SignalValue(value) => match value.car_if_list().map(|v| v.kind()) {
                 Some(Kind::Symbol(symbol)) => return symbol,
-                _ => cached_symbol!("error"),
+                _ => symbol_key!("error"),
             },
-            LispErrorKind::Throw(_, _) => cached_symbol!("no-catch"),
+            LispErrorKind::Throw(_, _) => symbol_key!("no-catch"),
             LispErrorKind::Terminate(_) => {
                 unreachable!("process termination is non-catchable evaluator control flow")
             }
-            LispErrorKind::EndOfInput => cached_symbol!("end-of-file"),
-            LispErrorKind::ReadError(_) => cached_symbol!("invalid-read-syntax"),
+            LispErrorKind::EndOfInput => symbol_key!("end-of-file"),
+            LispErrorKind::ReadError(_) => symbol_key!("invalid-read-syntax"),
         };
         key.with(|symbol| *symbol)
     }
@@ -3634,16 +3642,14 @@ impl fmt::Display for LispErrorKind {
             }
             LispErrorKind::Signal(msg) => write!(f, "{}", msg),
             LispErrorKind::SignalValue(value) => match value.to_vec() {
-                Ok(items)
-                    if items.len() == 2 && items[0].is_key(cached_symbol!("void-variable")) =>
-                {
+                Ok(items) if items.len() == 2 && items[0].is_key(symbol_key!("void-variable")) => {
                     // Preserve the host diagnostic when Fsymbol_value
                     // carries its original Lisp object instead of a name.
                     write!(f, "Symbol's value as variable is void: {}", items[1])
                 }
                 Ok(items)
                     if items.len() >= 2
-                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(cached_symbol!("search-failed"))) =>
+                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(symbol_key!("search-failed"))) =>
                 {
                     match items[1].kind() {
                         Kind::StringObject(object) => {
@@ -3654,7 +3660,7 @@ impl fmt::Display for LispErrorKind {
                 }
                 Ok(items)
                     if items.len() >= 4
-                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(cached_symbol!("file-error")) || kind.is(cached_symbol!("file-missing"))) =>
+                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(symbol_key!("file-error")) || kind.is(symbol_key!("file-missing"))) =>
                 {
                     let message = match items[1].kind() {
                         Kind::StringObject(text) => text.borrow().text(),

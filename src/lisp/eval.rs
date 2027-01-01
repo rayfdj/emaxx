@@ -356,15 +356,15 @@ fn gnu_image_special_variables() -> [(&'static str, Value); 6] {
         (
             "image-types",
             Value::list([
-                Value::Symbol(cached_symbol!("svg").symbol()),
-                Value::Symbol(cached_symbol!("webp").symbol()),
-                Value::Symbol(cached_symbol!("png").symbol()),
-                Value::Symbol(cached_symbol!("gif").symbol()),
-                Value::Symbol(cached_symbol!("tiff").symbol()),
-                Value::Symbol(cached_symbol!("jpeg").symbol()),
-                Value::Symbol(cached_symbol!("xpm").symbol()),
-                Value::Symbol(cached_symbol!("xbm").symbol()),
-                Value::Symbol(cached_symbol!("pbm").symbol()),
+                Value::Symbol(symbol_key!("svg").symbol()),
+                Value::Symbol(symbol_key!("webp").symbol()),
+                Value::Symbol(symbol_key!("png").symbol()),
+                Value::Symbol(symbol_key!("gif").symbol()),
+                Value::Symbol(symbol_key!("tiff").symbol()),
+                Value::Symbol(symbol_key!("jpeg").symbol()),
+                Value::Symbol(symbol_key!("xpm").symbol()),
+                Value::Symbol(symbol_key!("xbm").symbol()),
+                Value::Symbol(symbol_key!("pbm").symbol()),
             ]),
         ),
         ("max-image-size", Value::float(10.0)),
@@ -722,7 +722,7 @@ pub(crate) fn native_per_buffer_slot(symbol: &SymbolName) -> Option<PerBufferSlo
         return None;
     }
     let always_local = symbol.cell().flags.get() & symbol_cell_flags::ALWAYS_LOCAL != 0;
-    let permanent = cached_symbol!("buffer-file-coding-system").with(|key| key == symbol)
+    let permanent = symbol_key!("buffer-file-coding-system").with(|key| key == symbol)
         || cached_symbol!("truncate-lines").with(|key| key == symbol);
     Some(PerBufferSlot {
         always_local,
@@ -4233,9 +4233,9 @@ impl ProcessState {
     /// test it, and a process none of them is reads as real.
     fn kind(&self) -> ProcessKind {
         match self.process_type.kind() {
-            Kind::Symbol(symbol) if symbol.is(cached_symbol!("network")) => ProcessKind::Network,
-            Kind::Symbol(symbol) if symbol.is(cached_symbol!("serial")) => ProcessKind::Serial,
-            Kind::Symbol(symbol) if symbol.is(cached_symbol!("pipe")) => ProcessKind::Pipe,
+            Kind::Symbol(symbol) if symbol.is(symbol_key!("network")) => ProcessKind::Network,
+            Kind::Symbol(symbol) if symbol.is(symbol_key!("serial")) => ProcessKind::Serial,
+            Kind::Symbol(symbol) if symbol.is(symbol_key!("pipe")) => ProcessKind::Pipe,
             _ => ProcessKind::Real,
         }
     }
@@ -4243,17 +4243,14 @@ impl ProcessState {
     /// p->filter, None for `internal-default-process-filter', which the
     /// event pump runs without calling it.
     fn filter(&self) -> Option<Value> {
-        default_function(
-            self.filter,
-            cached_symbol!("internal-default-process-filter"),
-        )
+        default_function(self.filter, symbol_key!("internal-default-process-filter"))
     }
 
     /// p->sentinel, None for `internal-default-process-sentinel'.
     fn sentinel(&self) -> Option<Value> {
         default_function(
             self.sentinel,
-            cached_symbol!("internal-default-process-sentinel"),
+            symbol_key!("internal-default-process-sentinel"),
         )
     }
 
@@ -4764,8 +4761,8 @@ pub(crate) struct FrameState {
 
 fn empty_lisp_face_vector() -> Value {
     Value::vector(
-        std::iter::once(Value::Symbol(cached_symbol!("face").symbol())).chain(std::iter::repeat_n(
-            Value::Symbol(cached_symbol!("unspecified").symbol()),
+        std::iter::once(Value::Symbol(symbol_key!("face").symbol())).chain(std::iter::repeat_n(
+            Value::Symbol(symbol_key!("unspecified").symbol()),
             LFACE_VECTOR_SIZE - 1,
         )),
     )
@@ -4778,8 +4775,8 @@ fn empty_lisp_face_vector() -> Value {
 /// inheritance and distant foreground stay unspecified).
 fn tty_default_lisp_face_vector() -> Value {
     let mut attributes =
-        vec![Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
-    attributes[0] = Value::Symbol(cached_symbol!("face").symbol());
+        vec![Value::Symbol(symbol_key!("unspecified").symbol()); LFACE_VECTOR_SIZE];
+    attributes[0] = Value::Symbol(symbol_key!("face").symbol());
     let family = Value::String(SharedText::from_host_str("default"));
     attributes[1] = family;
     attributes[2] = family;
@@ -8742,7 +8739,7 @@ impl Interpreter {
         // for it (its coding id).
         for (name, spec) in builtin_coding_systems() {
             let id = interp.puthash_coding_system(name, spec);
-            if name.is(cached_symbol!("no-conversion")) || name.is(cached_symbol!("undecided")) {
+            if name.is(symbol_key!("no-conversion")) || name.is(symbol_key!("undecided")) {
                 interp.coding_category_representatives[spec.attrs().category()] = Some(id);
             }
         }
@@ -9124,7 +9121,7 @@ impl Interpreter {
                     Value::symbol("thread-event"),
                     Value::symbol("file-notify"),
                     Value::symbol("select-window"),
-                    Value::Symbol(cached_symbol!("help-echo").symbol()),
+                    Value::Symbol(symbol_key!("help-echo").symbol()),
                     Value::symbol("move-frame"),
                     Value::symbol("iconify-frame"),
                     Value::symbol("make-frame-visible"),
@@ -9341,7 +9338,7 @@ impl Interpreter {
         let glyphless_char_display =
             interp.make_char_table(Some("glyphless-char-display".into()), Value::Nil);
         interp.set_global_binding_key(
-            cached_symbol!("glyphless-char-display"),
+            symbol_key!("glyphless-char-display"),
             glyphless_char_display,
         );
         let char_script_table =
@@ -9542,7 +9539,7 @@ impl Interpreter {
             Value::list([
                 Value::cons(Value::Symbol("composition".into()), Value::T),
                 Value::cons(
-                    Value::Symbol(cached_symbol!("syntax-table").symbol()),
+                    Value::Symbol(symbol_key!("syntax-table").symbol()),
                     Value::T,
                 ),
                 Value::cons(Value::Symbol("display".into()), Value::T),
@@ -9608,10 +9605,7 @@ impl Interpreter {
         // and are consumed by preloaded prompt helpers.
         interp.define_special_variable(
             "minibuffer-prompt-properties",
-            Value::list([
-                Value::Symbol(cached_symbol!("read-only").symbol()),
-                Value::T,
-            ]),
+            Value::list([Value::Symbol(symbol_key!("read-only").symbol()), Value::T]),
         );
         interp.define_special_variable("minibuffer-auto-raise", Value::Nil);
         // minibuf.c defines this host boolean beside the native minibuffer
@@ -10282,7 +10276,7 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
             *value,
         ]),
         LispErrorKind::Void(symbol) => Value::list([
-            Value::Symbol(cached_symbol!("void-variable").symbol()),
+            Value::Symbol(symbol_key!("void-variable").symbol()),
             *symbol,
         ]),
         LispErrorKind::VoidFunction(symbol) => {
@@ -10316,11 +10310,11 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
 fn is_lambda_form(interp: &Interpreter, value: &Value, env: &Env) -> bool {
     value.to_vec().ok().is_some_and(|items| {
         items.first().is_some_and(|head| {
-            head.is_key(cached_symbol!("lambda"))
+            head.is_key(symbol_key!("lambda"))
                 || (crate::lisp::primitives::symbols_with_pos_enabled(interp, env)
                     && matches!(
                         crate::lisp::primitives::symbol_with_pos_parts(interp, head).map(|(a0, a1)| (a0.kind(), a1)),
-                        Some((Kind::Symbol(name), _)) if name.is(cached_symbol!("lambda"))
+                        Some((Kind::Symbol(name), _)) if name.is(symbol_key!("lambda"))
                     ))
         })
     })

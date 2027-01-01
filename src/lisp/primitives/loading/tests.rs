@@ -37,7 +37,7 @@ fn eval_buffer_uses_the_supplied_history_filename_without_visiting_it() {
         .set_file_name(Value::string("buffer-visited-name.el"));
     let filename = Value::string("explicit-history-name.el");
     let outer = Value::list([Value::string("outer-load.el")]);
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), outer);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), outer);
     let result = super::super::call(
         &mut interp,
         "eval-buffer",
@@ -56,7 +56,7 @@ fn eval_buffer_uses_the_supplied_history_filename_without_visiting_it() {
     assert!(values_eq_in_env(
         &interp,
         &interp
-            .symbol_value_key(cached_symbol!("current-load-list"))
+            .symbol_value_key(symbol_key!("current-load-list"))
             .expect("restored outer load list"),
         &outer,
         &env,
@@ -90,7 +90,7 @@ fn eval_buffer_nil_filename_records_an_independent_nil_history_entry() {
     let mut interp = Interpreter::new();
     let mut env = Env::new();
     let outer = Value::list([Value::string("outer-file.el")]);
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), outer);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), outer);
     for _ in 0..2 {
         super::super::call(&mut interp, "eval-buffer", &[], &mut env)
             .expect("nil filename is a valid read/eval-loop source name");
@@ -101,7 +101,7 @@ fn eval_buffer_nil_filename_records_an_independent_nil_history_entry() {
         assert!(values_eq_in_env(
             &interp,
             &interp
-                .symbol_value_key(cached_symbol!("current-load-list"))
+                .symbol_value_key(symbol_key!("current-load-list"))
                 .expect("restored outer load list"),
             &outer,
             &env,
@@ -234,9 +234,9 @@ fn load_source_callback_observes_and_restores_the_outer_c_bindings() {
     let mut interp = Interpreter::new();
     let mut env = Env::new();
     let old_warning = Value::list([Value::Integer(63)]);
-    interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::T);
     interp.set_symbol_value_key(
-        cached_symbol!("lread--unescaped-character-literals"),
+        symbol_key!("lread--unescaped-character-literals"),
         old_warning,
     );
     let callback = source_callback(
@@ -261,11 +261,11 @@ fn load_source_callback_observes_and_restores_the_outer_c_bindings() {
     .expect("GNU source callback executes inside C-owned bindings");
     assert_eq!(result, Value::list([Value::Nil, Value::Nil]));
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("lexical-binding")),
+        interp.symbol_value_key(symbol_key!("lexical-binding")),
         Some(Value::T)
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("lread--unescaped-character-literals")),
+        interp.symbol_value_key(symbol_key!("lread--unescaped-character-literals")),
         Some(old_warning)
     );
 }
@@ -282,7 +282,7 @@ fn load_source_callback_nonlocal_exit_unwinds_even_with_noerror() {
         vec![Value::symbol("throw"), tag, Value::Integer(23)],
     );
     interp.set_symbol_value_key(cached_symbol!("load-source-file-function"), callback);
-    interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::T);
     let catcher = interp.push_active_catch_tag(tag);
     let result = super::super::call(
         &mut interp,
@@ -299,7 +299,7 @@ fn load_source_callback_nonlocal_exit_unwinds_even_with_noerror() {
         matches!(result.as_ref().map_err(LispError::kind), Err(LispErrorKind::Throw(actual, value)) if values_eql(actual, &tag) && *value == Value::Integer(23))
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("lexical-binding")),
+        interp.symbol_value_key(symbol_key!("lexical-binding")),
         Some(Value::T)
     );
     assert!(interp.loads_in_progress.is_nil());
@@ -443,7 +443,7 @@ fn load_search_nil_path_uses_the_current_buffers_default_directory() {
     let env = Env::new();
     interp.set_symbol_value_key(cached_symbol!("load-path"), Value::Nil);
     interp.set_symbol_value_key(
-        cached_symbol!("default-directory"),
+        symbol_key!("default-directory"),
         Value::string(&format!("{}/", root.display())),
     );
     assert_eq!(

@@ -107,7 +107,7 @@ pub(crate) const CHECK_BORDER: u8 = CHECK_HEAD | CHECK_TAIL;
 pub(crate) const CHECK_ALL: u8 = CHECK_BORDER | CHECK_INSIDE;
 
 fn composition_symbol() -> Value {
-    cached_symbol!("composition").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("composition").with(|symbol| Value::Symbol(*symbol))
 }
 
 /// intervals.c:get_property_and_range of `composition' at POS of OBJECT
@@ -912,7 +912,7 @@ fn remove_auto_composed(
     to: usize,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let auto_composed = cached_symbol!("auto-composed").with(|symbol| Value::Symbol(*symbol));
+    let auto_composed = symbol_key!("auto-composed").with(|symbol| Value::Symbol(*symbol));
     {
         let buffer = interp.buffer.borrow();
         let in_range = buffer.point_min() <= from && to <= buffer.point_max();
@@ -939,9 +939,9 @@ fn remove_auto_composed(
         }
     }
     let bindings = [
-        cached_symbol!("inhibit-read-only"),
-        cached_symbol!("inhibit-modification-hooks"),
-        cached_symbol!("inhibit-point-motion-hooks"),
+        symbol_key!("inhibit-read-only"),
+        symbol_key!("inhibit-modification-hooks"),
+        symbol_key!("inhibit-point-motion-hooks"),
     ];
     let mut restores = Vec::with_capacity(bindings.len());
     let mut result = Ok(());
@@ -1077,7 +1077,7 @@ pub(crate) fn update_compositions(
 
 fn char_table_id_from_var(
     interp: &Interpreter,
-    name: crate::lisp::types::symbols::SymbolKey,
+    name: crate::lisp::types::symbols::SlotKey,
 ) -> Option<crate::lisp::types::CharTableRef> {
     match (interp.symbol_value_key(name)?).kind() {
         Kind::CharTable(id) => Some(id),

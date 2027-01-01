@@ -61,7 +61,7 @@ fn lookup_key_value(
         values_eq_in_env(
             interp,
             &event,
-            &Value::Symbol(cached_symbol!("menu-bar").symbol()),
+            &Value::Symbol(symbol_key!("menu-bar").symbol()),
             env,
         )
     }) {
@@ -201,8 +201,8 @@ fn key_binding_value(
             && let Some((start, _)) = parameters.cons_values()
             && let Kind::Symbol(name) = head.kind()
             && interp
-                .get_symbol_property_of(&name, &cached_symbol!("event-kind").with(Clone::clone))
-                .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-click")))
+                .get_symbol_property_of(&name, &symbol_key!("event-kind").with(Clone::clone))
+                .is_some_and(|kind| kind.is_key(symbol_key!("mouse-click")))
         {
             position = start;
         }
@@ -240,7 +240,7 @@ fn command_remapping_value(
     if !command.is_symbol() {
         return Ok(Value::Nil);
     }
-    let key = Value::vector([Value::Symbol(cached_symbol!("remap").symbol()), command]);
+    let key = Value::vector([Value::Symbol(symbol_key!("remap").symbol()), command]);
     interp.with_lisp_stack_roots(&(key, (maps, position)), |interp| {
         let binding = if maps.is_nil() {
             key_binding_value(interp, key, false, true, position, env)?
@@ -623,7 +623,7 @@ define_dispatch!(
                     return Ok(Value::Nil);
                 }
                 let last_nonmenu_event = interp
-                    .symbol_value_key(cached_symbol!("last-nonmenu-event"))
+                    .symbol_value_key(symbol_key!("last-nonmenu-event"))
                     .unwrap_or(Value::Nil);
                 let event_allows = last_nonmenu_event.is_nil()
                     || matches!(last_nonmenu_event.kind(), Kind::Cons(_));
@@ -663,12 +663,12 @@ define_dispatch!(
                 // system set_binary_mode answers O_BINARY, so the value is
                 // t whatever MODE asks.
                 let stream = check_symbol(interp, args[0])?;
-                if stream.is_key(cached_symbol!("stdout")) {
+                if stream.is_key(symbol_key!("stdout")) {
                     // fflush (stdout).
                     crate::lisp::primitives::batch_stdout::flush();
-                } else if stream.is_key(cached_symbol!("stderr")) {
+                } else if stream.is_key(symbol_key!("stderr")) {
                     // fflush (stderr): the stream is unbuffered.
-                } else if !stream.is_key(cached_symbol!("stdin")) {
+                } else if !stream.is_key(symbol_key!("stdin")) {
                     return Err(LispError::SignalValue(Value::list([
                         Value::symbol("error"),
                         Value::string("unsupported stream"),
@@ -724,7 +724,7 @@ define_dispatch!(
                 let spec = Value::list([args[1], args[2]]);
                 interp.put_symbol_property_on(
                     &symbol,
-                    cached_symbol!("hash-table-test").symbol(),
+                    symbol_key!("hash-table-test").symbol(),
                     spec,
                 );
                 Ok(spec)
@@ -744,15 +744,15 @@ define_dispatch!(
                     default
                 };
                 let test = argument(
-                    cached_symbol!(":test"),
-                    Value::Symbol(cached_symbol!("eql").symbol()),
+                    symbol_key!(":test"),
+                    Value::Symbol(symbol_key!("eql").symbol()),
                 );
                 // fns.c resolves the descriptor before checking size or
                 // weakness, and allocates the table only after all keywords.
                 let descriptor = hash_table_test_descriptor(interp, test, env)?;
-                let purecopy = argument(cached_symbol!(":purecopy"), Value::Nil);
-                let size = argument(cached_symbol!(":size"), Value::Nil);
-                let weakness = argument(cached_symbol!(":weakness"), Value::Nil);
+                let purecopy = argument(symbol_key!(":purecopy"), Value::Nil);
+                let size = argument(symbol_key!(":size"), Value::Nil);
+                let weakness = argument(symbol_key!(":weakness"), Value::Nil);
                 let capacity = if size.is_nil() {
                     0
                 } else {
@@ -772,8 +772,8 @@ define_dispatch!(
                 while index < args.len() {
                     if !used[index] {
                         if [
-                            cached_symbol!(":rehash-size"),
-                            cached_symbol!(":rehash-threshold"),
+                            symbol_key!(":rehash-size"),
+                            symbol_key!(":rehash-threshold"),
                         ]
                         .into_iter()
                         .any(|name| {
@@ -1250,11 +1250,7 @@ define_dispatch!(
                 need_arg_range(name, args, 0, 1)?;
                 let buffer_id = interp.current_buffer_id();
                 let kill_permanent = args.first().is_some_and(Value::is_truthy);
-                run_hook(
-                    interp,
-                    &cached_symbol!("change-major-mode-hook").symbol(),
-                    env,
-                )?;
+                run_hook(interp, &symbol_key!("change-major-mode-hook").symbol(), env)?;
                 // buffer.c:reset_buffer_local_variables.  Only the alist
                 // cells (ordinary buffer-local variables) participate in
                 // watchers and `permanent-local' properties; the
@@ -1277,7 +1273,7 @@ define_dispatch!(
                 let mut names = interp.buffer_alist_symbols(buffer_id);
                 let mut kept = Vec::new();
                 let mut killed = 0;
-                let permanent_local = cached_symbol!("permanent-local").symbol();
+                let permanent_local = symbol_key!("permanent-local").symbol();
                 // Whether Lisp can have run since the walk began (a
                 // trapped symbol's watchers, a hook's Fnreverse): until
                 // then every name's binding stands.
@@ -1304,7 +1300,7 @@ define_dispatch!(
                         match prop {
                             // A partially permanent hook variable keeps only
                             // the elements that want to be kept.
-                            Some(prop) if prop.is_key(cached_symbol!("permanent-local-hook")) => {
+                            Some(prop) if prop.is_key(symbol_key!("permanent-local-hook")) => {
                                 let (stands, ran) =
                                     reset_permanent_hook(interp, buffer_id, &name, trapped, env)?;
                                 lisp_ran |= ran;
@@ -1440,57 +1436,57 @@ define_dispatch!(
                 // policy belongs to cl-lib.el's advice around this subr,
                 // not to the original primitive reached by that advice.
                 let name = match args[0].kind() {
-                    Kind::Nil | Kind::T => cached_symbol!("symbol"),
-                    Kind::Integer(_) => cached_symbol!("integer"),
-                    Kind::BigInteger(_) => cached_symbol!("integer"),
-                    Kind::Float(_) => cached_symbol!("float"),
-                    Kind::StringObject(_) => cached_symbol!("string"),
-                    Kind::Symbol(_) => cached_symbol!("symbol"),
+                    Kind::Nil | Kind::T => symbol_key!("symbol"),
+                    Kind::Integer(_) => symbol_key!("integer"),
+                    Kind::BigInteger(_) => symbol_key!("integer"),
+                    Kind::Float(_) => symbol_key!("float"),
+                    Kind::StringObject(_) => symbol_key!("string"),
+                    Kind::Symbol(_) => symbol_key!("symbol"),
                     Kind::SymbolWithPos(_) if symbols_with_pos_enabled(interp, env) => {
-                        cached_symbol!("symbol")
+                        symbol_key!("symbol")
                     }
-                    Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
-                    Kind::Vector(_) => cached_symbol!("vector"),
-                    Kind::Cons(_) if is_vector_value(&args[0]) => cached_symbol!("vector"),
-                    Kind::Cons(_) => cached_symbol!("cons"),
-                    Kind::BuiltinFunc(_) => cached_symbol!("subr"),
+                    Kind::SymbolWithPos(_) => symbol_key!("symbol-with-pos"),
+                    Kind::Vector(_) => symbol_key!("vector"),
+                    Kind::Cons(_) if is_vector_value(&args[0]) => symbol_key!("vector"),
+                    Kind::Cons(_) => symbol_key!("cons"),
+                    Kind::BuiltinFunc(_) => symbol_key!("subr"),
                     // data.c:Ftype_of's PVEC_CLOSURE with a cons code slot.
                     Kind::Closure(closure) => {
                         if closure.is_bytecode() {
-                            cached_symbol!("byte-code-function")
+                            symbol_key!("byte-code-function")
                         } else {
-                            cached_symbol!("interpreted-function")
+                            symbol_key!("interpreted-function")
                         }
                     }
-                    Kind::Buffer(_) => cached_symbol!("buffer"),
-                    Kind::Marker(_) => cached_symbol!("marker"),
-                    Kind::Overlay(_) => cached_symbol!("overlay"),
-                    Kind::CharTable(_) => cached_symbol!("char-table"),
-                    Kind::HashTable(_) => cached_symbol!("hash-table"),
-                    Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
-                    Kind::Frame(_) => cached_symbol!("frame"),
-                    Kind::Terminal(_) => cached_symbol!("terminal"),
-                    Kind::Obarray(_) => cached_symbol!("obarray"),
-                    Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
-                    Kind::Thread(_) => cached_symbol!("thread"),
-                    Kind::Mutex(_) => cached_symbol!("mutex"),
-                    Kind::CondVar(_) => cached_symbol!("condition-variable"),
-                    Kind::Process(_) => cached_symbol!("process"),
-                    Kind::ModuleFunction(_) => cached_symbol!("module-function"),
-                    Kind::UserPtr(_) => cached_symbol!("user-ptr"),
-                    Kind::TsParser(_) => cached_symbol!("treesit-parser"),
-                    Kind::TsNode(_) => cached_symbol!("treesit-node"),
-                    Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
-                    Kind::Sqlite(_) => cached_symbol!("sqlite"),
+                    Kind::Buffer(_) => symbol_key!("buffer"),
+                    Kind::Marker(_) => symbol_key!("marker"),
+                    Kind::Overlay(_) => symbol_key!("overlay"),
+                    Kind::CharTable(_) => symbol_key!("char-table"),
+                    Kind::HashTable(_) => symbol_key!("hash-table"),
+                    Kind::SubCharTable(_) => symbol_key!("sub-char-table"),
+                    Kind::Frame(_) => symbol_key!("frame"),
+                    Kind::Terminal(_) => symbol_key!("terminal"),
+                    Kind::Obarray(_) => symbol_key!("obarray"),
+                    Kind::WindowConfiguration(_) => symbol_key!("window-configuration"),
+                    Kind::Thread(_) => symbol_key!("thread"),
+                    Kind::Mutex(_) => symbol_key!("mutex"),
+                    Kind::CondVar(_) => symbol_key!("condition-variable"),
+                    Kind::Process(_) => symbol_key!("process"),
+                    Kind::ModuleFunction(_) => symbol_key!("module-function"),
+                    Kind::UserPtr(_) => symbol_key!("user-ptr"),
+                    Kind::TsParser(_) => symbol_key!("treesit-parser"),
+                    Kind::TsNode(_) => symbol_key!("treesit-node"),
+                    Kind::TsCompiledQuery(_) => symbol_key!("treesit-compiled-query"),
+                    Kind::Sqlite(_) => symbol_key!("sqlite"),
                     Kind::Font(_) => return cl_type_value(&args[0]),
-                    Kind::Window(_) => cached_symbol!("window"),
+                    Kind::Window(_) => symbol_key!("window"),
                     Kind::LispRecord(_) => return cl_type_value(&args[0]),
-                    Kind::BoolVector(_) => cached_symbol!("bool-vector"),
-                    Kind::NativeFunction(_) => cached_symbol!("subr"),
-                    Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
-                    Kind::Finalizer(_) => cached_symbol!("finalizer"),
+                    Kind::BoolVector(_) => symbol_key!("bool-vector"),
+                    Kind::NativeFunction(_) => symbol_key!("subr"),
+                    Kind::NativeCompUnit(_) => symbol_key!("native-comp-unit"),
+                    Kind::Finalizer(_) => symbol_key!("finalizer"),
                     // Qunbound is a symbol, uninterned.
-                    Kind::Unbound => cached_symbol!("symbol"),
+                    Kind::Unbound => symbol_key!("symbol"),
                 };
                 Ok(Value::Symbol(name.symbol()))
             }
@@ -1794,7 +1790,7 @@ fn permanent_hook_elements(
         return super::call(interp, "nreverse", &[list], env);
     }
     // reset_buffer_local_variables' Fget (elt, Qpermanent_local_hook).
-    let property = Value::Symbol(cached_symbol!("permanent-local-hook").symbol());
+    let property = Value::Symbol(symbol_key!("permanent-local-hook").symbol());
     let mut kept = Vec::new();
     let mut tail = list;
     while let Some(cell) = tail.cons_ref() {

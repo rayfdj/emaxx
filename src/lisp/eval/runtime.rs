@@ -217,7 +217,7 @@ impl Interpreter {
                 if let Kind::Cons(entry) = first.kind()
                     && entry.car.get() == Value::Integer(0)
                 {
-                    interp.set_global_binding_key(cached_symbol!("features"), entry.cdr.get());
+                    interp.set_global_binding_key(symbol_key!("features"), entry.cdr.get());
                 } else {
                     let history = crate::lisp::primitives::call(
                         interp,
@@ -274,14 +274,14 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         if !matches!(
             fundef.cons_values().map(|(head, _)| head.kind()),
-            Some(Kind::Symbol(head)) if head.is(cached_symbol!("autoload"))
+            Some(Kind::Symbol(head)) if head.is(symbol_key!("autoload"))
         ) {
             return Ok(fundef);
         }
         let kind = crate::lisp::primitives::call(self, "nth", &[Value::Integer(4), fundef], env)?;
         let loads_macro = matches!(kind.kind(), Kind::T)
-            || matches!(kind.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("macro")));
-        if macro_only.is_key(cached_symbol!("macro")) && !loads_macro {
+            || matches!(kind.kind(), Kind::Symbol(symbol) if symbol.is(symbol_key!("macro")));
+        if macro_only.is_key(symbol_key!("macro")) && !loads_macro {
             return Ok(fundef);
         }
         if self.will_dump_without_bootstrap() {
@@ -408,7 +408,7 @@ impl Interpreter {
         };
         if result.is_ok() {
             let current = self
-                .symbol_value_key(cached_symbol!("current-load-list"))
+                .symbol_value_key(symbol_key!("current-load-list"))
                 .unwrap_or_else(|| Value::list([Value::string(history_filename)]));
             self.commit_entire_load_history(&Value::string(history_filename), current);
         }
@@ -621,7 +621,7 @@ impl Interpreter {
         // GNU reset_buffer initializes a new buffer's directory from the
         // current buffer's slot (a `let' of it there included).
         let inherited_directory = self
-            .symbol_value_key(cached_symbol!("default-directory"))
+            .symbol_value_key(symbol_key!("default-directory"))
             .unwrap_or(Value::Nil);
         let id = self.alloc_buffer_id();
         let mut buffer = crate::buffer::Buffer::named(name);
@@ -1124,7 +1124,7 @@ impl Interpreter {
         cause: i32,
     ) {
         if self
-            .get_property_of_symbol_value(face, cached_symbol!("face-no-inherit"))
+            .get_property_of_symbol_value(face, symbol_key!("face-no-inherit"))
             .is_some_and(|value| !value.is_nil())
         {
             return;
@@ -1147,7 +1147,7 @@ impl Interpreter {
     /// redisplay began may use them).
     pub(crate) fn init_iterator_faces(&mut self, frame: crate::lisp::types::FrameRef) {
         if self
-            .symbol_value_key(cached_symbol!("inhibit-free-realized-faces"))
+            .symbol_value_key(symbol_key!("inhibit-free-realized-faces"))
             .is_some_and(|value| !value.is_nil())
         {
             return;
@@ -1439,7 +1439,7 @@ impl Interpreter {
     /// minibuffer it reuses (whose overlays it deletes first).
     pub(crate) fn reset_buffer(&mut self, buffer_id: u64) {
         let directory = self
-            .buffer_local_value_key(self.current_buffer_id, cached_symbol!("default-directory"))
+            .buffer_local_value_key(self.current_buffer_id, symbol_key!("default-directory"))
             .unwrap_or(Value::Nil);
         if let Some(mut buffer) = self.get_buffer_by_id_mut(buffer_id) {
             buffer.set_file_name(Value::Nil);
@@ -1615,7 +1615,7 @@ impl Interpreter {
         frame: crate::lisp::types::FrameRef,
         env: &mut Env,
     ) {
-        let param = Value::Symbol(cached_symbol!("tty-color-mode").symbol());
+        let param = Value::Symbol(symbol_key!("tty-color-mode").symbol());
         let mut tail = frame.borrow().param_alist;
         let mut val = Value::Nil;
         while let Some((entry, rest)) = tail.cons_values() {
@@ -1660,7 +1660,7 @@ impl Interpreter {
                 state.colors.setup(mode);
             }
             let _ = self.safe_funcall(
-                Value::Symbol(cached_symbol!("tty-set-up-initial-frame-faces").symbol()),
+                Value::Symbol(symbol_key!("tty-set-up-initial-frame-faces").symbol()),
                 &[],
                 env,
             );
@@ -2369,10 +2369,10 @@ impl Interpreter {
                     if restore_killed_function {
                         let entry = kept(self, false);
                         kept_windows.push(entry);
-                    } else if restore_killed.is_key(cached_symbol!("delete"))
+                    } else if restore_killed.is_key(symbol_key!("delete"))
                         || (!dedicated.is_nil()
                             && (restore_killed.is_nil()
-                                || restore_killed.is_key(cached_symbol!("dedicated"))))
+                                || restore_killed.is_key(symbol_key!("dedicated"))))
                     {
                         dead_windows.push(*window);
                     }
@@ -2470,7 +2470,7 @@ impl Interpreter {
                 self.set_current_buffer_id(buffer_id)?;
                 primitives::run_hook(
                     self,
-                    &cached_symbol!("buffer-list-update-hook").symbol(),
+                    &symbol_key!("buffer-list-update-hook").symbol(),
                     &mut crate::lisp::types::Env::new(),
                 )?;
             }
@@ -2567,7 +2567,7 @@ impl Interpreter {
         let mut env = crate::lisp::types::Env::new();
         // safe_calln (Qget_scratch_buffer_create): the symbol called, and
         // an error (an unbound function's included) logged as that form's.
-        let create = Value::Symbol(cached_symbol!("get-scratch-buffer-create").symbol());
+        let create = Value::Symbol(symbol_key!("get-scratch-buffer-create").symbol());
         let scratch = self.safe_funcall(create, &[], &mut env)?;
         if let Kind::Buffer(scratch) = scratch.kind()
             && let Some(id) = self.live_buffer_id(scratch)
@@ -2614,7 +2614,7 @@ impl Interpreter {
     /// then kills it as the current buffer, which stays current, dead.
     pub fn kill_buffer_id(&mut self, id: u64) -> Result<(), LispError> {
         self.frames_discard_buffer(id);
-        let inhibit_quit = cached_symbol!("inhibit-quit").with(|symbol| *symbol);
+        let inhibit_quit = symbol_key!("inhibit-quit").with(|symbol| *symbol);
         let tem = self
             .symbol_value_symbol(&inhibit_quit)
             .unwrap_or(Value::Nil);
@@ -2847,7 +2847,7 @@ impl Interpreter {
         // PURPOSE as given.
         let symbol = crate::lisp::primitives::check_symbol(self, purpose)?;
         let extra = self
-            .get_property_of_symbol_value(symbol, cached_symbol!("char-table-extra-slots"))
+            .get_property_of_symbol_value(symbol, symbol_key!("char-table-extra-slots"))
             .unwrap_or(Value::Nil);
         let extras = match extra.kind() {
             Kind::Nil => 0,
@@ -3142,7 +3142,7 @@ impl Interpreter {
             );
         }
         if crate::lisp::primitives::call(self, "memq", &[symbol, features], env)?.is_nil() {
-            self.set_global_binding_key(cached_symbol!("features"), Value::cons(symbol, features));
+            self.set_global_binding_key(symbol_key!("features"), Value::cons(symbol, features));
         }
         Ok(())
     }
@@ -3151,13 +3151,13 @@ impl Interpreter {
     /// `current-load-list' each time, inside a load or not.
     fn record_provide_in_load_history(&mut self, feature: SymbolName) {
         let current_load_list = self
-            .symbol_value_key(cached_symbol!("current-load-list"))
+            .symbol_value_key(symbol_key!("current-load-list"))
             .unwrap_or(Value::Nil);
         let entry = Value::cons(Value::symbol("provide"), Value::Symbol(feature));
         // GNU LOADHIST_ATTACH conses onto the front: the source file name
         // stays the LAST element (`macroexp-file-name' reads it there).
         self.set_global_binding_key(
-            cached_symbol!("current-load-list"),
+            symbol_key!("current-load-list"),
             Value::cons(entry, current_load_list),
         );
     }
@@ -3167,7 +3167,7 @@ impl Interpreter {
         // recognizes that state by the final string in current-load-list,
         // which is nil outside a load.
         let Some(current_load_list) = self
-            .symbol_value_key(cached_symbol!("current-load-list"))
+            .symbol_value_key(symbol_key!("current-load-list"))
             .filter(|list| !list.is_nil())
         else {
             return;
@@ -3182,7 +3182,7 @@ impl Interpreter {
             return;
         }
         let entry = Value::cons(
-            cached_symbol!("require").with(|symbol| Value::Symbol(*symbol)),
+            symbol_key!("require").with(|symbol| Value::Symbol(*symbol)),
             Value::Symbol(feature),
         );
         if entries.iter().any(|item| item == &entry) {
@@ -3194,7 +3194,7 @@ impl Interpreter {
     /// lisp.h:LOADHIST_ATTACH's store into Vcurrent_load_list, a C
     /// variable no alias can name.
     fn store_current_load_list(&mut self, list: Value) {
-        let symbol = cached_symbol!("current-load-list").with(|symbol| *symbol);
+        let symbol = symbol_key!("current-load-list").with(|symbol| *symbol);
         self.set_global_binding_resolved(&symbol, list);
     }
 
@@ -3203,14 +3203,14 @@ impl Interpreter {
         kind: &str,
         symbol: &SymbolName,
     ) {
-        let Some(current_load_list) = self.symbol_value_key(cached_symbol!("current-load-list"))
+        let Some(current_load_list) = self.symbol_value_key(symbol_key!("current-load-list"))
         else {
             return;
         };
         let entry = match kind {
             "defvar" => Value::Symbol(*symbol),
             "defun" => Value::cons(
-                cached_symbol!("defun").with(|symbol| Value::Symbol(*symbol)),
+                symbol_key!("defun").with(|symbol| Value::Symbol(*symbol)),
                 Value::Symbol(*symbol),
             ),
             _ => Value::cons(Value::symbol(kind), Value::Symbol(*symbol)),
@@ -3250,7 +3250,7 @@ impl Interpreter {
         // redefinition the length of the file's list so far).
         let mut file = Value::Nil;
         let mut tail = self
-            .symbol_value_key(cached_symbol!("current-load-list"))
+            .symbol_value_key(symbol_key!("current-load-list"))
             .unwrap_or(Value::Nil);
         let mut seen = 0usize;
         while let Kind::Cons(cell) = tail.kind() {
@@ -3267,13 +3267,13 @@ impl Interpreter {
             }
             tail = next;
         }
-        let past = cached_symbol!("function-history")
+        let past = symbol_key!("function-history")
             .with(|property| self.get_symbol_property_of(symbol, property))
             .unwrap_or(Value::Nil);
         let Ok(mut entries) = past.to_vec() else {
             self.put_symbol_property_on(
                 symbol,
-                cached_symbol!("function-history").symbol(),
+                symbol_key!("function-history").symbol(),
                 Value::cons(file, Value::cons(old_definition, past)),
             );
             return;
@@ -3294,7 +3294,7 @@ impl Interpreter {
         entries.insert(0, file);
         self.put_symbol_property_on(
             symbol,
-            cached_symbol!("function-history").symbol(),
+            symbol_key!("function-history").symbol(),
             Value::list(entries),
         );
     }
@@ -3332,11 +3332,7 @@ impl Interpreter {
     ) -> Result<(), LispError> {
         self.provide_feature(feature, env)?;
         if subfeatures.is_truthy() {
-            self.put_symbol_property_on(
-                &feature,
-                cached_symbol!("subfeatures").symbol(),
-                subfeatures,
-            );
+            self.put_symbol_property_on(&feature, symbol_key!("subfeatures").symbol(), subfeatures);
         }
         self.record_provide_in_load_history(feature);
 
@@ -3409,7 +3405,7 @@ impl Interpreter {
     /// Ffeaturep's and Frequire's `Fmemq (feature, Vfeatures)': FEATURE
     /// by EQ, read in place (a circular or dotted list has none).
     pub(crate) fn has_feature_symbol(&self, feature: SymbolName) -> bool {
-        let features = cached_symbol!("features")
+        let features = symbol_key!("features")
             .with(|symbol| self.global_binding_value_symbol(symbol))
             .unwrap_or_else(|| self.features_value());
         let feature = Value::Symbol(feature);
@@ -3577,11 +3573,11 @@ impl Interpreter {
                 if !matches!(
                     error.kind(),
                     LispErrorKind::Throw(_, _) | LispErrorKind::Terminate(_)
-                ) && !error.condition_symbol().is(cached_symbol!("quit"))
+                ) && !error.condition_symbol().is(symbol_key!("quit"))
                     && self
                         .error_condition_names_of(&error.condition_symbol())
                         .iter()
-                        .any(|name| name.is(cached_symbol!("error"))) =>
+                        .any(|name| name.is(symbol_key!("error"))) =>
             {
                 Ok(Value::Nil)
             }

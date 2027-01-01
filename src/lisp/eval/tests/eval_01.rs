@@ -3815,7 +3815,7 @@ fn ert_resource_file_uses_test_defining_file_during_execution() {
         .into_owned();
     interp.set_current_load_file(Some(test_file.clone()));
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::new(test_file.clone()))]),
     );
     eval_str_with(
@@ -3827,7 +3827,7 @@ fn ert_resource_file_uses_test_defining_file_during_execution() {
                 "#
         ),
     );
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), Value::Nil);
     interp.set_current_load_file(None);
     assert_eq!(
         eval_str_with(
@@ -3872,7 +3872,7 @@ fn macroexp_file_name_survives_nested_ert_macro_expansion() {
     let test_file = "/tmp/sample-nested-resource-tests.el";
     interp.set_current_load_file(Some(test_file.into()));
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::from_host_str(test_file))]),
     );
     eval_str_with(
@@ -3886,7 +3886,7 @@ fn macroexp_file_name_survives_nested_ert_macro_expansion() {
                 "#
         ),
     );
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), Value::Nil);
     interp.set_current_load_file(None);
     assert_eq!(
         eval_str_with(
@@ -7304,7 +7304,7 @@ fn native_overlay_arrow_cluster_matches_xdisp_startup_contract() {
         Some(Value::Nil)
     );
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("overlay-arrow-string")),
+        interp.symbol_value_key(symbol_key!("overlay-arrow-string")),
         Some(Value::String(SharedText::from_host_str("=>")))
     );
     assert_eq!(
@@ -7343,7 +7343,7 @@ fn c_owned_defaults_are_not_replaced_with_later_dumped_values() {
     let interp = Interpreter::new();
     let env = Env::new();
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("gc-cons-percentage")),
+        interp.symbol_value_key(symbol_key!("gc-cons-percentage")),
         Some(Value::float(0.1))
     );
     assert_eq!(
@@ -7377,7 +7377,7 @@ fn c_owned_defaults_are_not_replaced_with_later_dumped_values() {
         );
     }
     assert_eq!(
-        interp.symbol_value_key(cached_symbol!("debugger")),
+        interp.symbol_value_key(symbol_key!("debugger")),
         Some(Value::symbol("debug-early"))
     );
     assert_eq!(
@@ -7430,11 +7430,23 @@ fn c_owned_defaults_are_not_replaced_with_later_dumped_values() {
         interp.symbol_value_key(cached_symbol!("eol-mnemonic-mac")),
         Some(Value::string("/"))
     );
+    // xdisp.c's variables in every build; nsfns.m has DEFSYMs of the two
+    // names, so the Darwin build's lispsym holds them.
+    #[cfg(target_os = "linux")]
+    let (frame_title_format, icon_title_format) = (
+        cached_symbol!("frame-title-format"),
+        cached_symbol!("icon-title-format"),
+    );
+    #[cfg(target_os = "macos")]
+    let (frame_title_format, icon_title_format) = (
+        symbol_key!("frame-title-format"),
+        symbol_key!("icon-title-format"),
+    );
     let frame_title = interp
-        .symbol_value_key(cached_symbol!("frame-title-format"))
+        .symbol_value_key(frame_title_format)
         .expect("xdisp.c initializes frame-title-format");
     let icon_title = interp
-        .symbol_value_key(cached_symbol!("icon-title-format"))
+        .symbol_value_key(icon_title_format)
         .expect("xdisp.c initializes icon-title-format");
     assert!(crate::lisp::primitives::values::values_eq_in_env(
         &interp,
@@ -9653,14 +9665,14 @@ fn minibuffer_prompt_keeps_embedded_faces_under_prompt_face() {
         interp
             .buffer
             .borrow()
-            .text_property_at(1, cached_symbol!("face")),
+            .text_property_at(1, symbol_key!("face")),
         Some(Value::Symbol("minibuffer-prompt".into()))
     );
     assert_eq!(
         interp
             .buffer
             .borrow()
-            .text_property_at(11, cached_symbol!("face")),
+            .text_property_at(11, symbol_key!("face")),
         Some(Value::list([
             Value::Symbol("help-key-binding".into()),
             Value::Symbol("minibuffer-prompt".into()),
@@ -9671,7 +9683,7 @@ fn minibuffer_prompt_keeps_embedded_faces_under_prompt_face() {
         interp
             .buffer
             .borrow()
-            .text_property_at(16, cached_symbol!("face")),
+            .text_property_at(16, symbol_key!("face")),
         Some(Value::list([
             Value::Symbol("help-key-binding".into()),
             Value::Symbol("minibuffer-prompt".into()),

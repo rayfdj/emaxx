@@ -328,12 +328,12 @@ fn closure_arity_value(
         let Some(parameter) = arity_bare_symbol(interp, &parameter, positions_enabled) else {
             return Err(invalid_function_arity(function));
         };
-        if parameter.is_key(cached_symbol!("&rest")) {
+        if parameter.is_key(symbol_key!("&rest")) {
             return Ok(Value::cons(
                 Value::Integer(required),
                 Value::Symbol("many".into()),
             ));
-        } else if parameter.is_key(cached_symbol!("&optional")) {
+        } else if parameter.is_key(symbol_key!("&optional")) {
             optional = true;
         } else {
             if !optional {
@@ -1440,7 +1440,7 @@ pub(crate) fn tzlookup(interp: &Interpreter, zone: &Value) -> Result<TimeZone, L
     let zone = super::values::bare_symbol(interp, *zone);
     match crate::lisp::types::eq_dispatch(zone).kind() {
         Kind::T | Kind::Integer(0) => Ok(TimeZone::Utc),
-        Kind::Symbol(symbol) if symbol.is(cached_symbol!("wall")) => Ok(TimeZone::Tz(None)),
+        Kind::Symbol(symbol) if symbol.is(symbol_key!("wall")) => Ok(TimeZone::Tz(None)),
         _ if zone.is_string() => Ok(TimeZone::Tz(Some(Rc::from(string_text(&zone)?.as_str())))),
         Kind::Integer(offset) => Ok(TimeZone::Tz(Some(Rc::from(
             offset_zone_string(offset, None).as_str(),
@@ -1716,14 +1716,14 @@ fn time_convert(interp: &Interpreter, time: &Value, form: &Value) -> Result<Valu
     let form = if !form.is_nil() {
         super::values::bare_symbol(interp, *form)
     } else if current_time_list_is_set(interp) {
-        Value::Symbol(cached_symbol!("list").symbol())
+        Value::Symbol(symbol_key!("list").symbol())
     } else {
         Value::T
     };
-    if form.is_key(cached_symbol!("list")) {
+    if form.is_key(symbol_key!("list")) {
         return exact_time_to_old_style(&decoded);
     }
-    if form.is_key(cached_symbol!("integer")) {
+    if form.is_key(symbol_key!("integer")) {
         return Ok(if time.is_integer() {
             *time
         } else {

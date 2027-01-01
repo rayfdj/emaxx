@@ -3267,7 +3267,7 @@ impl Interpreter {
             {
                 group = foreground_group;
             }
-            if current_group.is_key(cached_symbol!("lambda")) && group == pid {
+            if current_group.is_key(symbol_key!("lambda")) && group == pid {
                 return Ok(None);
             }
         }
@@ -3591,11 +3591,11 @@ impl Interpreter {
             return None;
         }
         let stream = stream.copied().unwrap_or(Value::Nil);
-        let stream_matches = if stream.is_key(cached_symbol!("stdin")) {
+        let stream_matches = if stream.is_key(symbol_key!("stdin")) {
             process.pty_in
-        } else if stream.is_key(cached_symbol!("stdout")) {
+        } else if stream.is_key(symbol_key!("stdout")) {
             process.pty_out
-        } else if stream.is_key(cached_symbol!("stderr")) {
+        } else if stream.is_key(symbol_key!("stderr")) {
             process.pty_out && process.stderrproc.is_nil()
         } else {
             true
@@ -5924,31 +5924,28 @@ fn file_notify_backend_flag(action: &str) -> &str {
 /// reports it.
 fn inotify_mask_from_flags(flags: &[Value]) -> Result<u32, LispError> {
     const ASPECTS: &[(crate::lisp::types::symbols::SymbolKey, u32)] = &[
-        (cached_symbol!("access"), libc::IN_ACCESS),
-        (cached_symbol!("attrib"), libc::IN_ATTRIB),
-        (cached_symbol!("close-write"), libc::IN_CLOSE_WRITE),
-        (cached_symbol!("close-nowrite"), libc::IN_CLOSE_NOWRITE),
-        (cached_symbol!("create"), libc::IN_CREATE),
-        (cached_symbol!("delete"), libc::IN_DELETE),
-        (cached_symbol!("delete-self"), libc::IN_DELETE_SELF),
-        (cached_symbol!("modify"), libc::IN_MODIFY),
-        (cached_symbol!("move-self"), libc::IN_MOVE_SELF),
-        (cached_symbol!("moved-from"), libc::IN_MOVED_FROM),
-        (cached_symbol!("moved-to"), libc::IN_MOVED_TO),
-        (cached_symbol!("open"), libc::IN_OPEN),
+        (symbol_key!("access"), libc::IN_ACCESS),
+        (symbol_key!("attrib"), libc::IN_ATTRIB),
+        (symbol_key!("close-write"), libc::IN_CLOSE_WRITE),
+        (symbol_key!("close-nowrite"), libc::IN_CLOSE_NOWRITE),
+        (symbol_key!("create"), libc::IN_CREATE),
+        (symbol_key!("delete"), libc::IN_DELETE),
+        (symbol_key!("delete-self"), libc::IN_DELETE_SELF),
+        (symbol_key!("modify"), libc::IN_MODIFY),
+        (symbol_key!("move-self"), libc::IN_MOVE_SELF),
+        (symbol_key!("moved-from"), libc::IN_MOVED_FROM),
+        (symbol_key!("moved-to"), libc::IN_MOVED_TO),
+        (symbol_key!("open"), libc::IN_OPEN),
+        (symbol_key!("move"), libc::IN_MOVED_FROM | libc::IN_MOVED_TO),
         (
-            cached_symbol!("move"),
-            libc::IN_MOVED_FROM | libc::IN_MOVED_TO,
-        ),
-        (
-            cached_symbol!("close"),
+            symbol_key!("close"),
             libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE,
         ),
-        (cached_symbol!("dont-follow"), libc::IN_DONT_FOLLOW),
-        (cached_symbol!("onlydir"), libc::IN_ONLYDIR),
-        (cached_symbol!("ignored"), libc::IN_IGNORED),
-        (cached_symbol!("unmount"), libc::IN_UNMOUNT),
-        (cached_symbol!("all-events"), libc::IN_ALL_EVENTS),
+        (symbol_key!("dont-follow"), libc::IN_DONT_FOLLOW),
+        (symbol_key!("onlydir"), libc::IN_ONLYDIR),
+        (symbol_key!("ignored"), libc::IN_IGNORED),
+        (symbol_key!("unmount"), libc::IN_UNMOUNT),
+        (symbol_key!("all-events"), libc::IN_ALL_EVENTS),
     ];
     let mut mask = 0_u32;
     for flag in flags {

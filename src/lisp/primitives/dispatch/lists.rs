@@ -65,7 +65,7 @@ fn execute_kbd_macro(
         .symbol_value_key(cached_symbol!("executing-kbd-macro-index"))
         .unwrap_or(Value::Nil);
     let previous_real_this_command = interp
-        .symbol_value_key(cached_symbol!("real-this-command"))
+        .symbol_value_key(symbol_key!("real-this-command"))
         .unwrap_or(Value::Nil);
     // macros.c:Fexecute_kbd_macro saves the public state in two ordinary
     // conses, the argument of its record_unwind_protect (pop_kbd_macro),
@@ -156,13 +156,10 @@ pub(crate) fn pop_kbd_macro(
         tail.cons_values().expect("saved macro index and command");
     interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), previous_macro);
     interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro-index"), previous_index);
-    interp.set_symbol_value_key(
-        cached_symbol!("real-this-command"),
-        previous_real_this_command,
-    );
+    interp.set_symbol_value_key(symbol_key!("real-this-command"), previous_real_this_command);
     run_hook(
         interp,
-        &cached_symbol!("kbd-macro-termination-hook").symbol(),
+        &symbol_key!("kbd-macro-termination-hook").symbol(),
         env,
     )
 }
@@ -255,7 +252,7 @@ fn read_minibuf(
     // before the minibuffer is made current.
     let input_method = inherit_input_method.then(|| {
         interp
-            .symbol_value_key(cached_symbol!("current-input-method"))
+            .symbol_value_key(symbol_key!("current-input-method"))
             .unwrap_or(Value::Nil)
     });
     let minibuffer = crate::lisp::primitives::activate_minibuffer_with_history(
@@ -546,10 +543,10 @@ fn ascii_event_code(interp: &Interpreter, event: Value) -> Option<i64> {
         return Some(code);
     }
     let mask = interp
-        .get_property_of_symbol_value(event, cached_symbol!("event-symbol-element-mask"))
+        .get_property_of_symbol_value(event, symbol_key!("event-symbol-element-mask"))
         .filter(|mask| !mask.is_nil())?;
     let base = mask.car().ok()?;
-    let ascii = interp.get_property_of_symbol_value(base, cached_symbol!("ascii-character"))?;
+    let ascii = interp.get_property_of_symbol_value(base, symbol_key!("ascii-character"))?;
     let modifiers = mask.cdr().ok()?.car().ok()?;
     Some(ascii.as_integer().ok()? | modifiers.as_integer().ok()?)
 }
@@ -801,7 +798,7 @@ define_dispatch!(
                 mapped.reserve(length);
                 let identity = function
                     .symbol_cell()
-                    .is_some_and(|symbol| cached_symbol!("identity").with(|key| symbol == *key));
+                    .is_some_and(|symbol| symbol_key!("identity").with(|key| symbol == *key));
                 match sequence.kind() {
                     // The fast path when no function call is necessary.
                     Kind::Cons(_) if identity => {
@@ -1163,7 +1160,7 @@ define_dispatch!(
                         .symbol_value_key(cached_symbol!("last-command"))
                         .unwrap_or(Value::Nil),
                 );
-                interp.set_symbol_value_key(cached_symbol!("real-this-command"), macro_value);
+                interp.set_symbol_value_key(symbol_key!("real-this-command"), macro_value);
                 if interp
                     .symbol_value_key(cached_symbol!("defining-kbd-macro"))
                     .is_some_and(|value| value.is_truthy())
@@ -1231,7 +1228,7 @@ define_dispatch!(
                 let valid = matches!(
                     event.as_slice().iter().map(|v| v.kind()).collect::<Vec<_>>().as_slice(),
                     [Kind::Symbol(kind), Kind::Frame(frame), ..]
-                        if kind.is(cached_symbol!("focus-in")) && interp.frame_is_live(*frame)
+                        if kind.is(symbol_key!("focus-in")) && interp.frame_is_live(*frame)
                 );
                 if !valid {
                     return Err(LispError::Signal("invalid focus-in event".into()));
@@ -1294,7 +1291,7 @@ define_dispatch!(
                         *stuff_string,
                     ));
                 }
-                run_hook(interp, &cached_symbol!("suspend-hook").symbol(), env)?;
+                run_hook(interp, &symbol_key!("suspend-hook").symbol(), env)?;
                 // A terminal session's modes are reset and the job stopped
                 // (sys_suspend), STUFFSTRING and the input read ahead stuffed
                 // for the shell; the modes come back, also after an error.
@@ -1331,7 +1328,7 @@ define_dispatch!(
                         )?;
                     }
                 }
-                run_hook(interp, &cached_symbol!("suspend-resume-hook").symbol(), env)?;
+                run_hook(interp, &symbol_key!("suspend-resume-hook").symbol(), env)?;
                 Ok(Value::Nil)
             }
             "recursive-edit" => {
@@ -1380,10 +1377,10 @@ define_dispatch!(
                     }
                 };
                 let read_only = interp
-                    .symbol_value_key(cached_symbol!("buffer-read-only"))
+                    .symbol_value_key(symbol_key!("buffer-read-only"))
                     .is_some_and(|value| value.is_truthy());
                 let inhibited = interp
-                    .symbol_value_key(cached_symbol!("inhibit-read-only"))
+                    .symbol_value_key(symbol_key!("inhibit-read-only"))
                     .is_some_and(|value| value.is_truthy());
                 if read_only
                     && !inhibited
@@ -1679,16 +1676,16 @@ define_dispatch!(
                 interp.specbind_symbol(&"minibuffer-default".into(), default, env)?;
                 interp.specbind_symbol(&"inhibit-read-only".into(), Value::Nil, env)?;
                 let completing_file_name = interp
-                    .symbol_value_key(cached_symbol!("minibuffer-completing-file-name"))
+                    .symbol_value_key(symbol_key!("minibuffer-completing-file-name"))
                     .unwrap_or(Value::Nil);
                 interp.specbind_symbol(
                     &"minibuffer-completing-file-name".into(),
                     completing_file_name,
                     env,
                 )?;
-                if completing_file_name.is_key(cached_symbol!("lambda")) {
+                if completing_file_name.is_key(symbol_key!("lambda")) {
                     interp.set_symbol_value_key(
-                        cached_symbol!("minibuffer-completing-file-name"),
+                        symbol_key!("minibuffer-completing-file-name"),
                         Value::Nil,
                     );
                 }
@@ -1861,7 +1858,7 @@ define_dispatch!(
                     default
                 };
                 let obarray = interp
-                    .forwarded_c_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(symbol_key!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate = if name == "read-command" {
                     Value::Symbol("commandp".into())

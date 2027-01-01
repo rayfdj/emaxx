@@ -692,7 +692,7 @@ impl GlState {
         // No Lisp runs in this update: the variables textget reads are read
         // once for its intervals.
         let mut variables = crate::lisp::primitives::strings::TextPropertyVariables::new(interp);
-        let syntax_table = cached_symbol!("syntax-table").with(|symbol| Value::Symbol(*symbol));
+        let syntax_table = symbol_key!("syntax-table").with(|symbol| Value::Symbol(*symbol));
         let mut textget = |plist| {
             crate::intervals::lookup_char_property(plist, syntax_table, true, &mut variables)
         };
@@ -714,7 +714,7 @@ impl GlState {
         if !crate::lisp::types::eq(tmp_table, self.old_prop) {
             self.old_prop = tmp_table;
             match tmp_table.kind() {
-                Kind::CharTable(table) if table.has_purpose(cached_symbol!("syntax-table")) => {
+                Kind::CharTable(table) if table.has_purpose(symbol_key!("syntax-table")) => {
                     self.use_global = false;
                     self.set_table(table);
                 }
@@ -1036,7 +1036,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         self.categories = None;
     }
 
-    fn bool_variable(&self, symbol: crate::lisp::types::symbols::SymbolKey) -> bool {
+    fn bool_variable(&self, symbol: impl crate::lisp::types::symbols::Key) -> bool {
         self.interp
             .symbol_value_key(symbol)
             .is_some_and(|value| value.is_truthy())
@@ -1057,7 +1057,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
         match self.comment_end_can_be_escaped {
             Some(value) => value,
             None => {
-                let value = self.bool_variable(cached_symbol!("comment-end-can-be-escaped"));
+                let value = self.bool_variable(symbol_key!("comment-end-can-be-escaped"));
                 self.comment_end_can_be_escaped = Some(value);
                 value
             }
@@ -3310,7 +3310,7 @@ pub(super) fn parse_partial_sexp(
     let mut state = internalize_parse_state(arg(4))?;
     let commentstop = match arg(5) {
         value if value.is_nil() => 0,
-        value if value.is_key(cached_symbol!("syntax-table")) => -1,
+        value if value.is_key(symbol_key!("syntax-table")) => -1,
         _ => 1,
     };
     let text = interp.buffer.borrow().scan_text();
@@ -3358,7 +3358,7 @@ pub(super) fn parse_partial_sexp(
         Value::Integer(state.mindepth),
         if state.comstyle != 0 {
             if state.comstyle == ST_COMMENT_STYLE {
-                Value::Symbol(cached_symbol!("syntax-table").symbol())
+                Value::Symbol(symbol_key!("syntax-table").symbol())
             } else {
                 Value::Integer(i64::from(state.comstyle))
             }

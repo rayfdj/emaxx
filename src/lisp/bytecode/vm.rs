@@ -1236,13 +1236,13 @@ fn plain_dynamic_bindings(
         // Only a symbol whose name starts with `&' can be either
         // keyword: the keys are read for those alone.
         let keyword = symbol.name_first_byte() == Some(b'&');
-        if keyword && symbol.is(cached_symbol!("&rest")) {
+        if keyword && symbol.is(symbol_key!("&rest")) {
             if rest || previous_rest {
                 return None;
             }
             rest = true;
             previous_rest = true;
-        } else if keyword && symbol.is(cached_symbol!("&optional")) {
+        } else if keyword && symbol.is(symbol_key!("&optional")) {
             if optional || rest || previous_rest {
                 return None;
             }
@@ -3789,7 +3789,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
                     Ok(value) => value,
                     Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
                         return Err(LispError::SignalValue(Value::list([
-                            Value::Symbol(cached_symbol!("void-variable").symbol()),
+                            Value::Symbol(symbol_key!("void-variable").symbol()),
                             name,
                         ])));
                     }
@@ -3937,7 +3937,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             let _ = interp.set_current_buffer_id(buffer_id);
             prim(interp, "erase-buffer", [], env)?;
             let _ = interp.set_current_buffer_id(saved);
-            interp.bind_special_key(cached_symbol!("standard-output"), buffer, env)?;
+            interp.bind_special_key(symbol_key!("standard-output"), buffer, env)?;
             push!(buffer);
         }
         Op::TempOutputBufferShow => {
@@ -5146,13 +5146,13 @@ fn bind_dynamic_arguments(
         // Only a symbol whose name starts with `&' can be either
         // keyword: the keys are read for those alone.
         let keyword = symbol.name_first_byte() == Some(b'&');
-        if keyword && symbol.is(cached_symbol!("&rest")) {
+        if keyword && symbol.is(symbol_key!("&rest")) {
             if rest || previous_rest {
                 return Err(invalid());
             }
             rest = true;
             previous_rest = true;
-        } else if keyword && symbol.is(cached_symbol!("&optional")) {
+        } else if keyword && symbol.is(symbol_key!("&optional")) {
             if optional || rest || previous_rest {
                 return Err(invalid());
             }

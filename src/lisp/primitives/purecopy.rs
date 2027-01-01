@@ -262,7 +262,7 @@ fn purecopy_inner(
 }
 
 /// `purify-flag''s symbol where the selected editor's key slot holds it
-/// (`SymbolKey::held'), the first step of `purify_flag''s read, with no
+/// (`SlotKey::held'), the first step of `purify_flag''s read, with no
 /// interpreter: native code's entry for `purecopy'
 /// (native_comp/runtime.rs) reads the variable's cell from it.  None
 /// where the slot is not filled yet or no editor's slots are selected,

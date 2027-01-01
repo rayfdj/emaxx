@@ -639,7 +639,7 @@ fn digest_spec(method: &Value) -> Option<&'static DigestSpec> {
                 .iter()
                 .find(|spec| SymbolName::find_initial(spec.name) == Some(name));
         }
-        Kind::Cons(..) => plist_integer(method, cached_symbol!(":digest-algorithm-id")),
+        Kind::Cons(..) => plist_integer(method, symbol_key!(":digest-algorithm-id")),
         _ => None,
     };
     DIGESTS.iter().find(|spec| Some(spec.id) == id)
@@ -676,7 +676,7 @@ fn cipher_catalog(library: &GnuTlsLibrary) -> Value {
             };
             Some(Value::list([
                 Value::symbol(&name),
-                Value::Symbol(cached_symbol!(":cipher-id").symbol()),
+                Value::Symbol(symbol_key!(":cipher-id").symbol()),
                 Value::Integer(i64::from(id)),
                 Value::symbol(":type"),
                 Value::symbol("gnutls-symmetric-cipher"),
@@ -713,7 +713,7 @@ fn digest_catalog(library: &GnuTlsLibrary) -> Value {
             let length = unsafe { (api.digest_length)(id) };
             Some(Value::list([
                 Value::symbol(&name),
-                Value::Symbol(cached_symbol!(":digest-algorithm-id").symbol()),
+                Value::Symbol(symbol_key!(":digest-algorithm-id").symbol()),
                 Value::Integer(i64::from(id)),
                 Value::symbol(":type"),
                 Value::symbol("gnutls-digest-algorithm"),
@@ -743,7 +743,7 @@ fn mac_catalog(library: &GnuTlsLibrary) -> Value {
             };
             Some(Value::list([
                 Value::symbol(&name),
-                Value::Symbol(cached_symbol!(":mac-algorithm-id").symbol()),
+                Value::Symbol(symbol_key!(":mac-algorithm-id").symbol()),
                 Value::Integer(i64::from(id)),
                 Value::symbol(":type"),
                 Value::symbol("gnutls-mac-algorithm"),
@@ -781,7 +781,7 @@ fn mac_method_id(method: &Value, library: &GnuTlsLibrary) -> Result<c_int, LispE
             c_string(unsafe { (library.api.mac_name)(*id) })
                 .is_some_and(|mac| SymbolName::find_initial(&mac) == Some(name))
         }),
-        Kind::Cons(..) => plist_integer(&normalized, cached_symbol!(":mac-algorithm-id"))
+        Kind::Cons(..) => plist_integer(&normalized, symbol_key!(":mac-algorithm-id"))
             .and_then(|id| c_int::try_from(id).ok()),
         _ => None,
     }
@@ -817,7 +817,7 @@ fn cipher_method_id(method: &Value, library: &GnuTlsLibrary) -> Result<c_int, Li
                 c_string(unsafe { (library.api.cipher_name)(*id) })
                     .is_some_and(|cipher| SymbolName::find_initial(&cipher) == Some(name))
             }),
-        Kind::Cons(..) => plist_integer(&normalized, cached_symbol!(":cipher-id"))
+        Kind::Cons(..) => plist_integer(&normalized, symbol_key!(":cipher-id"))
             .and_then(|id| c_int::try_from(id).ok()),
         _ => None,
     }
@@ -1109,7 +1109,7 @@ fn gnutls_symmetric(
 fn gnutls_error_code(interp: &Interpreter, error: &Value) -> Result<c_int, &'static str> {
     let resolved = match error.kind() {
         Kind::Symbol(symbol) => match interp
-            .get_symbol_property_of(&symbol, &cached_symbol!("gnutls-code").with(Clone::clone))
+            .get_symbol_property_of(&symbol, &symbol_key!("gnutls-code").with(Clone::clone))
         {
             Some(code)
                 if matches!(
@@ -1172,22 +1172,22 @@ fn digest_input_bytes(interp: &mut Interpreter, input: &Value) -> Result<Vec<u8>
 /// The warnings Fgnutls_peer_status_warning_describe compares with EQ,
 /// in its order.
 const PEER_STATUS_WARNINGS: [SymbolKey; 16] = [
-    cached_symbol!(":invalid"),
-    cached_symbol!(":revoked"),
-    cached_symbol!(":self-signed"),
-    cached_symbol!(":unknown-ca"),
-    cached_symbol!(":not-ca"),
-    cached_symbol!(":insecure"),
-    cached_symbol!(":not-activated"),
-    cached_symbol!(":expired"),
-    cached_symbol!(":no-host-match"),
-    cached_symbol!(":signature-failure"),
-    cached_symbol!(":revocation-data-superseded"),
-    cached_symbol!(":revocation-data-issued-in-future"),
-    cached_symbol!(":signer-constraints-failure"),
-    cached_symbol!(":purpose-mismatch"),
-    cached_symbol!(":missing-ocsp-status"),
-    cached_symbol!(":invalid-ocsp-status"),
+    symbol_key!(":invalid"),
+    symbol_key!(":revoked"),
+    symbol_key!(":self-signed"),
+    symbol_key!(":unknown-ca"),
+    symbol_key!(":not-ca"),
+    symbol_key!(":insecure"),
+    symbol_key!(":not-activated"),
+    symbol_key!(":expired"),
+    symbol_key!(":no-host-match"),
+    symbol_key!(":signature-failure"),
+    symbol_key!(":revocation-data-superseded"),
+    symbol_key!(":revocation-data-issued-in-future"),
+    symbol_key!(":signer-constraints-failure"),
+    symbol_key!(":purpose-mismatch"),
+    symbol_key!(":missing-ocsp-status"),
+    symbol_key!(":invalid-ocsp-status"),
 ];
 
 fn peer_status_warning_description(status: &str) -> Option<&'static str> {
@@ -1296,22 +1296,22 @@ fn log_level(value: &Value) -> Option<c_int> {
 
 /// The flags gnutls.c's key_file_flags compares with EQ, in its order.
 const KEY_FILE_FLAGS: [SymbolKey; 16] = [
-    cached_symbol!("GNUTLS_PKCS_PLAIN"),
-    cached_symbol!("GNUTLS_PKCS_PKCS12_3DES"),
-    cached_symbol!("GNUTLS_PKCS_PKCS12_ARCFOUR"),
-    cached_symbol!("GNUTLS_PKCS_PKCS12_RC2_40"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_3DES"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_AES_128"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_AES_192"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_AES_256"),
-    cached_symbol!("GNUTLS_PKCS_NULL_PASSWORD"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_DES"),
-    cached_symbol!("GNUTLS_PKCS_PBES1_DES_MD5"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_GOST_TC26Z"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_GOST_CPA"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_GOST_CPB"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_GOST_CPC"),
-    cached_symbol!("GNUTLS_PKCS_PBES2_GOST_CPD"),
+    symbol_key!("GNUTLS_PKCS_PLAIN"),
+    symbol_key!("GNUTLS_PKCS_PKCS12_3DES"),
+    symbol_key!("GNUTLS_PKCS_PKCS12_ARCFOUR"),
+    symbol_key!("GNUTLS_PKCS_PKCS12_RC2_40"),
+    symbol_key!("GNUTLS_PKCS_PBES2_3DES"),
+    symbol_key!("GNUTLS_PKCS_PBES2_AES_128"),
+    symbol_key!("GNUTLS_PKCS_PBES2_AES_192"),
+    symbol_key!("GNUTLS_PKCS_PBES2_AES_256"),
+    symbol_key!("GNUTLS_PKCS_NULL_PASSWORD"),
+    symbol_key!("GNUTLS_PKCS_PBES2_DES"),
+    symbol_key!("GNUTLS_PKCS_PBES1_DES_MD5"),
+    symbol_key!("GNUTLS_PKCS_PBES2_GOST_TC26Z"),
+    symbol_key!("GNUTLS_PKCS_PBES2_GOST_CPA"),
+    symbol_key!("GNUTLS_PKCS_PBES2_GOST_CPB"),
+    symbol_key!("GNUTLS_PKCS_PBES2_GOST_CPC"),
+    symbol_key!("GNUTLS_PKCS_PBES2_GOST_CPD"),
 ];
 
 fn key_file_flags(value: &Value) -> c_uint {
@@ -1859,14 +1859,14 @@ pub(crate) fn gnutls_boot(
     let Ok(library) = gnutls_library() else {
         return boot_error(interp, process_id, "GnuTLS not available".into());
     };
-    let is_x509 = if credential_type.is(cached_symbol!("gnutls-x509pki")) {
+    let is_x509 = if credential_type.is(symbol_key!("gnutls-x509pki")) {
         true
-    } else if credential_type.is(cached_symbol!("gnutls-anon")) {
+    } else if credential_type.is(symbol_key!("gnutls-anon")) {
         false
     } else {
         return boot_error(interp, process_id, "Invalid GnuTLS credential type".into());
     };
-    let hostname_value = contact_plist_get(parameters, cached_symbol!(":hostname"));
+    let hostname_value = contact_plist_get(parameters, symbol_key!(":hostname"));
     if string_like(&hostname_value).is_none() {
         return boot_error(
             interp,
@@ -1879,7 +1879,7 @@ pub(crate) fn gnutls_boot(
     let api = library.api;
 
     let mut max_log_level = 0;
-    if let Some(level) = log_level(&contact_plist_get(parameters, cached_symbol!(":loglevel"))) {
+    if let Some(level) = log_level(&contact_plist_get(parameters, symbol_key!(":loglevel"))) {
         // SAFETY: the functions are plain C callbacks and the level an
         // unconstrained C integer.
         unsafe {
@@ -1928,7 +1928,7 @@ pub(crate) fn gnutls_boot(
         free: credential_free,
     };
     if is_x509 {
-        let verify_flags = contact_plist_get(parameters, cached_symbol!(":verify-flags"));
+        let verify_flags = contact_plist_get(parameters, symbol_key!(":verify-flags"));
         // GNUTLS_VERIFY_ALLOW_X509_V1_CA_CRT, 0 on current GnuTLS.
         let flags = match verify_flags.kind() {
             Kind::Integer(flags) if (0..=i64::from(c_uint::MAX)).contains(&flags) => {
@@ -1962,7 +1962,7 @@ pub(crate) fn gnutls_boot(
                 );
             }
         }
-        let mut tail = contact_plist_get(parameters, cached_symbol!(":trustfiles"));
+        let mut tail = contact_plist_get(parameters, symbol_key!(":trustfiles"));
         while let Some((trustfile, rest)) = tail.cons_values() {
             tail = rest;
             if string_like(&trustfile).is_none() {
@@ -1984,7 +1984,7 @@ pub(crate) fn gnutls_boot(
                 return Ok(gnutls_result(result));
             }
         }
-        let mut tail = contact_plist_get(parameters, cached_symbol!(":crlfiles"));
+        let mut tail = contact_plist_get(parameters, symbol_key!(":crlfiles"));
         while let Some((crlfile, rest)) = tail.cons_values() {
             tail = rest;
             if string_like(&crlfile).is_none() {
@@ -2005,14 +2005,14 @@ pub(crate) fn gnutls_boot(
                 return Ok(gnutls_result(result));
             }
         }
-        let pass_present = plist_has_key(parameters, cached_symbol!(":pass"));
-        let pass_value = contact_plist_get(parameters, cached_symbol!(":pass"));
+        let pass_present = plist_has_key(parameters, symbol_key!(":pass"));
+        let pass_value = contact_plist_get(parameters, symbol_key!(":pass"));
         let pass = match string_like(&pass_value) {
             Some(_) => Some(c_bytes(&string_sdata(&pass_value)?)),
             None => None,
         };
-        let flags = key_file_flags(&contact_plist_get(parameters, cached_symbol!(":flags")));
-        let mut keylist = contact_plist_get(parameters, cached_symbol!(":keylist"));
+        let flags = key_file_flags(&contact_plist_get(parameters, symbol_key!(":flags")));
+        let mut keylist = contact_plist_get(parameters, symbol_key!(":keylist"));
         while let Some((pair, rest)) = keylist.cons_values() {
             keylist = rest;
             // Fcar (XCAR (tail)) and Fcar (Fcdr (XCAR (tail))).
@@ -2089,7 +2089,7 @@ pub(crate) fn gnutls_boot(
     };
     interp.set_process_gnutls_initstage(process_id, GNUTLS_STAGE_INIT);
 
-    let priority_value = contact_plist_get(parameters, cached_symbol!(":priority"));
+    let priority_value = contact_plist_get(parameters, symbol_key!(":priority"));
     let priority = if string_like(&priority_value).is_some() {
         let priority = c_bytes(&string_sdata(&priority_value)?);
         gnutls_log2(
@@ -2119,7 +2119,7 @@ pub(crate) fn gnutls_boot(
     interp.set_process_gnutls_initstage(process_id, GNUTLS_STAGE_PRIORITY);
 
     if let Kind::Integer(bits) =
-        contact_plist_get(parameters, cached_symbol!(":min-prime-bits")).kind()
+        contact_plist_get(parameters, symbol_key!(":min-prime-bits")).kind()
     {
         // XUFIXNUM, narrowed to unsigned int as C narrows it.
         // SAFETY: STATE is a live initialized session.
@@ -2167,7 +2167,7 @@ pub(crate) fn gnutls_boot(
         },
         false,
     );
-    let complete = !contact_plist_get(parameters, cached_symbol!(":complete-negotiation")).is_nil();
+    let complete = !contact_plist_get(parameters, symbol_key!(":complete-negotiation")).is_nil();
     interp.install_process_gnutls(process_id, session, complete)?;
     // emacs_gnutls_handshake: the socket as the transport (and, for a
     // non-blocking client, emacs_gnutls_nonblock_errno), then
@@ -2273,15 +2273,12 @@ pub(crate) fn gnutls_verify_boot(
         let contact = interp
             .process_contact_plist(process_id)
             .unwrap_or(Value::Nil);
-        fcdr(contact_plist_get(
-            &contact,
-            cached_symbol!(":tls-parameters"),
-        ))?
+        fcdr(contact_plist_get(&contact, symbol_key!(":tls-parameters")))?
     } else {
         proplist
     };
-    let verify_error = contact_plist_get(&proplist, cached_symbol!(":verify-error"));
-    let hostname_value = contact_plist_get(&proplist, cached_symbol!(":hostname"));
+    let verify_error = contact_plist_get(&proplist, symbol_key!(":verify-error"));
+    let hostname_value = contact_plist_get(&proplist, symbol_key!(":hostname"));
     let verify_error_all = verify_error == Value::T;
     if !verify_error_all && !verify_error.is_list() {
         return boot_error(
@@ -2329,7 +2326,7 @@ pub(crate) fn gnutls_verify_boot(
         }
     }
     if peer_verification != 0 {
-        if verify_error_all || member_keyword(verify_error, cached_symbol!(":trustfiles"))? {
+        if verify_error_all || member_keyword(verify_error, symbol_key!(":trustfiles"))? {
             let _ = interp.deinit_process_gnutls(process_id);
             return boot_error(
                 interp,
@@ -2404,7 +2401,7 @@ pub(crate) fn gnutls_verify_boot(
                     process_id,
                     CERTIFICATE_NOT_MATCHING,
                 );
-                if verify_error_all || member_keyword(verify_error, cached_symbol!(":hostname"))? {
+                if verify_error_all || member_keyword(verify_error, symbol_key!(":hostname"))? {
                     let _ = interp.deinit_process_gnutls(process_id);
                     return boot_error(
                         interp,
@@ -2583,7 +2580,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 Ok(
                     if matches!(args[0].kind(), Kind::T)
-                        || args[0].is_key(cached_symbol!("gnutls-e-again"))
+                        || args[0].is_key(symbol_key!("gnutls-e-again"))
                     {
                         Value::Nil
                     } else {

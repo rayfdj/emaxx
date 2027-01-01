@@ -1003,7 +1003,7 @@ impl Compiler {
         mvar: &Value,
     ) -> Result<*mut LValueOpaque, LispError> {
         let slot = call_lisp_one(interp, env, "comp-mvar-slot", *mvar)?;
-        if slot.is_key(cached_symbol!("scratch")) {
+        if slot.is_key(symbol_key!("scratch")) {
             let existing = self
                 .current_function()
                 .map_err(|error| super::lisp::native_ice(&error))?
@@ -1746,7 +1746,7 @@ impl Compiler {
                     "cl-type-of",
                     std::slice::from_ref(expression),
                 )?;
-                let value = if expression_type.is_key(cached_symbol!("comp-mvar")) {
+                let value = if expression_type.is_key(symbol_key!("comp-mvar")) {
                     self.mvar_rvalue(interp, env, unit, expression)?
                 } else {
                     let expression = expression.to_vec()?;

@@ -1702,7 +1702,7 @@ impl Interpreter {
         for (frame, coding, bytes) in input {
             let decoded = crate::lisp::primitives::decode_text_bytes(self, &bytes, &coding)?;
             events.push(Value::list([
-                Value::Symbol(cached_symbol!("switch-frame").symbol()),
+                Value::Symbol(symbol_key!("switch-frame").symbol()),
                 frame.map(Value::Frame).unwrap_or(Value::Nil),
             ]));
             let string = crate::lisp::primitives::string_like(&Value::string(&decoded))

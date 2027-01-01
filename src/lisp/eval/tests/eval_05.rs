@@ -59,7 +59,13 @@ fn mapcan_mutates_mapped_lists_destructively() {
 
 #[test]
 fn copyright_update_updates_last_notice_when_searching_from_end() {
+    // The year the update adds is the current one: copyright.el 184
+    // reads it by `format-time-string' of "%Y", the local year, and
+    // copyright-tests.el 65-75 expects that year.  It is read here from
+    // the host's clock, not by the Lisp under test.
+    use chrono::Datelike;
     run_with_large_stack(|| {
+        let year = chrono::Local::now().year();
         assert_eq!(
             eval_str_with_upstream_batch(
                 r#"(progn
@@ -72,9 +78,9 @@ fn copyright_update_updates_last_notice_when_searching_from_end() {
                          (copyright-update))
                        (buffer-string)))"#
             ),
-            Value::String(SharedText::from_host_str(
-                "Copyright 2021 FSF\nCopyright 2021, 2026 FSF\n"
-            ))
+            Value::String(SharedText::from_host_str(&format!(
+                "Copyright 2021 FSF\nCopyright 2021, {year} FSF\n"
+            )))
         );
     });
 }
@@ -6231,7 +6237,7 @@ fn gnu_batch_runtime_macroexp_file_name_does_not_leak_ert_source() {
     let test_file = "/tmp/emaxx-batch-runtime-resource-tests.el";
     interp.set_current_load_file(Some(test_file.into()));
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::from_host_str(test_file))]),
     );
     eval_str_with(
@@ -6239,7 +6245,7 @@ fn gnu_batch_runtime_macroexp_file_name_does_not_leak_ert_source() {
         "(ert-deftest batch-runtime-does-not-leak-ert-source ()
            (should-not (macroexp-file-name)))",
     );
-    interp.set_symbol_value_key(cached_symbol!("current-load-list"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("current-load-list"), Value::Nil);
     interp.set_current_load_file(None);
 
     assert_eq!(interp.run_ert_tests(), (1, 0, 1));
@@ -6844,7 +6850,7 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     ));
     std::fs::create_dir_all(&scratch_directory).expect("create upstream test scratch directory");
     interp.set_symbol_value_key(
-        cached_symbol!("default-directory"),
+        symbol_key!("default-directory"),
         Value::String(SharedText::new(
             crate::lisp::primitives::path_to_directory_string(&scratch_directory),
         )),
@@ -8128,7 +8134,7 @@ fn todo_month_edits_observe_dynamic_prefix_argument() {
     // `current-load-list'.  Keep this direct (non-ERT-runner) probe in the
     // same macro-expansion context as the loaded upstream test body.
     interp.set_symbol_value_key(
-        cached_symbol!("current-load-list"),
+        symbol_key!("current-load-list"),
         Value::list([Value::String(SharedText::new(test_file))]),
     );
     let value = eval_str_with(

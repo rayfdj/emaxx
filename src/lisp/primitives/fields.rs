@@ -5,7 +5,7 @@ use super::*;
 use crate::lisp::types::PropertyName;
 
 fn field_name() -> PropertyName {
-    PropertyName::new(Value::Symbol(cached_symbol!("field").with(Clone::clone)))
+    PropertyName::new(Value::Symbol(symbol_key!("field").with(Clone::clone)))
 }
 
 fn eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
@@ -55,7 +55,7 @@ pub(crate) fn find_field(
             at_field_end = false;
         }
     }
-    let boundary = Value::Symbol(cached_symbol!("boundary").symbol());
+    let boundary = Value::Symbol(symbol_key!("boundary").symbol());
     let field_symbol = field.value();
     let mut beg = 0;
     if want_beg {

@@ -56,7 +56,7 @@ impl UnitData {
         let debug = call_one(interp, env, "comp-ctxt-debug", context)?.as_integer()?;
         let mut compiler_options = string_list(
             interp
-                .symbol_value_key(cached_symbol!("native-comp-compiler-options"))
+                .symbol_value_key(symbol_key!("native-comp-compiler-options"))
                 .unwrap_or(Value::Nil),
         )?;
         compiler_options.extend(string_list(call_one(
@@ -67,7 +67,7 @@ impl UnitData {
         )?)?);
         let mut driver_options = string_list(
             interp
-                .symbol_value_key(cached_symbol!("native-comp-driver-options"))
+                .symbol_value_key(symbol_key!("native-comp-driver-options"))
                 .unwrap_or(Value::Nil),
         )?;
         driver_options.extend(string_list(call_one(
@@ -77,7 +77,7 @@ impl UnitData {
             context,
         )?)?);
         let reproducer = interp
-            .symbol_value_key(cached_symbol!("comp-libgccjit-reproducer"))
+            .symbol_value_key(symbol_key!("comp-libgccjit-reproducer"))
             .is_some_and(|value| value.is_truthy());
         let optimization_qualities = print_static(
             interp,

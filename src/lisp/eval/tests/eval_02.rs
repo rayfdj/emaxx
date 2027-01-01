@@ -7205,7 +7205,7 @@ fn load_file_strict_scopes_lexical_binding_to_the_loaded_file() {
         let mut interp = Interpreter::new();
         crate::lisp::load_file_strict(&mut interp, &path).unwrap();
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("lexical-binding")),
+            interp.symbol_value_key(symbol_key!("lexical-binding")),
             Some(Value::Nil)
         );
 
@@ -7321,7 +7321,7 @@ fn load_file_strict_prebinds_current_load_list() {
             &path.display().to_string(),
         );
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("current-load-list")),
+            interp.symbol_value_key(symbol_key!("current-load-list")),
             Some(Value::Nil)
         );
 
@@ -7563,7 +7563,7 @@ fn load_in_progress_is_truthy_while_loading_files() {
             Some(Value::T)
         );
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("load-in-progress")),
+            interp.symbol_value_key(symbol_key!("load-in-progress")),
             Some(Value::Nil)
         );
 
@@ -8721,7 +8721,7 @@ fn cl_assert_signals_condition_with_asserted_form() {
         .read()
         .unwrap()
         .unwrap();
-    interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::Nil);
+    interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::Nil);
     let error = interp
         .eval(&form, &mut crate::lisp::types::Env::new())
         .unwrap_err();
@@ -8821,7 +8821,7 @@ fn load_file_strict_preserves_outer_lexical_binding_and_restores_default() {
         .unwrap();
 
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-        interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::Nil);
+        interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::Nil);
         let mut load_path = interp.configured_load_path().to_vec();
         load_path.insert(0, root.clone());
         interp.set_load_path(load_path);
@@ -8829,7 +8829,7 @@ fn load_file_strict_preserves_outer_lexical_binding_and_restores_default() {
         let _ = std::fs::remove_dir_all(&root);
         result.unwrap();
         assert_eq!(
-            interp.symbol_value_key(cached_symbol!("lexical-binding")),
+            interp.symbol_value_key(symbol_key!("lexical-binding")),
             Some(Value::Nil)
         );
     });
@@ -8841,7 +8841,7 @@ fn lexical_ert_body_keeps_macro_context_in_its_temporary_buffer() {
         let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
         eval_str_with(&mut interp, "(require 'cl-macs)");
         eval_str_with(&mut interp, "(require 'ert)");
-        interp.set_symbol_value_key(cached_symbol!("lexical-binding"), Value::T);
+        interp.set_symbol_value_key(symbol_key!("lexical-binding"), Value::T);
         eval_str_with(
             &mut interp,
             r#"(eval

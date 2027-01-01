@@ -286,9 +286,9 @@ impl Interpreter {
                 &mut crate::lisp::types::Env::new(),
             )?;
         }
-        self.set_buffer_local_value_key(scratch, cached_symbol!("default-directory"), directory);
+        self.set_buffer_local_value_key(scratch, symbol_key!("default-directory"), directory);
         let minibuffer = primitives::get_minibuffer(self, 0);
-        self.set_buffer_local_value_key(minibuffer, cached_symbol!("default-directory"), directory);
+        self.set_buffer_local_value_key(minibuffer, symbol_key!("default-directory"), directory);
         // emacs.c:init_cmdargs.
         self.set_global_binding_key(
             cached_symbol!("command-line-args"),
@@ -547,7 +547,7 @@ mod tests {
         let other = interpreter.create_buffer("saved-other-buffer").0;
         interpreter.set_buffer_local_value_key(
             other,
-            cached_symbol!("default-directory"),
+            symbol_key!("default-directory"),
             Value::string("/saved/"),
         );
         interpreter
@@ -567,14 +567,14 @@ mod tests {
         }
         assert_eq!(interpreter.buffer.borrow().name_text(), "*scratch*");
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("default-directory")),
+            interpreter.symbol_value_key(symbol_key!("default-directory")),
             Some(Value::string(&primitives::default_directory()))
         );
         interpreter
             .set_current_buffer_id(other)
             .expect("select the retained buffer");
         assert_eq!(
-            interpreter.symbol_value_key(cached_symbol!("default-directory")),
+            interpreter.symbol_value_key(symbol_key!("default-directory")),
             Some(Value::string("/saved/"))
         );
     }

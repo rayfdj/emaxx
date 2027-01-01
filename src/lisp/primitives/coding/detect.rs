@@ -301,7 +301,7 @@ fn latin_extra_code(table: &Option<crate::lisp::types::VectorRef>, c: i32) -> bo
         .is_some_and(|value| value.is_truthy())
 }
 
-fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey) -> bool {
+fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SlotKey) -> bool {
     interp
         .symbol_value_key(name)
         .is_some_and(|value| value.is_truthy())
@@ -1427,7 +1427,7 @@ pub(crate) fn detect_coding_system(
     highest: bool,
     coding_system: Option<SymbolName>,
 ) -> Vec<SymbolName> {
-    let requested = coding_system.unwrap_or_else(|| cached_symbol!("undecided").symbol());
+    let requested = coding_system.unwrap_or_else(|| symbol_key!("undecided").symbol());
     // setup_coding_system (coding_system, &coding): the coding id, found
     // once; its attributes and eol type are read through it.
     let id = interp.coding_id(&requested);
@@ -1700,7 +1700,7 @@ pub(crate) fn detect_coding_outcome(
     let coding_type = state.coding_type();
     // EQ (CODING_ATTR_TYPE (attrs), Qundecided), then the category.
     match coding_type {
-        _ if coding_type.is(cached_symbol!("undecided")) => {}
+        _ if coding_type.is(symbol_key!("undecided")) => {}
         _ if state.category() == CODING_CATEGORY_UTF_8_AUTO => {
             // An auto-BOM utf-8: the BOM decides between the pair, after
             // check_ascii (whose eol bits the gap's fast path uses).
@@ -1850,7 +1850,7 @@ pub(crate) fn detect_coding_outcome(
         } else if null_byte_found {
             Some("no-conversion".into())
         } else if info.rejected & MASK_ANY == MASK_ANY {
-            Some(cached_symbol!("raw-text").symbol())
+            Some(symbol_key!("raw-text").symbol())
         } else if info.rejected != 0 {
             categories.priorities[..CODING_CATEGORY_RAW_TEXT]
                 .iter()

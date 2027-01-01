@@ -24,8 +24,8 @@ pub(crate) enum ChangeHook {
 impl ChangeHook {
     fn symbol(self) -> crate::lisp::types::SymbolName {
         match self {
-            ChangeHook::Before => cached_symbol!("before-change-functions").with(Clone::clone),
-            ChangeHook::After => cached_symbol!("after-change-functions").with(Clone::clone),
+            ChangeHook::Before => symbol_key!("before-change-functions").with(Clone::clone),
+            ChangeHook::After => symbol_key!("after-change-functions").with(Clone::clone),
         }
     }
 }
@@ -34,8 +34,8 @@ impl ChangeHook {
 /// it runs the hook).
 pub(crate) fn has_change_functions(interp: &Interpreter, hook: ChangeHook) -> bool {
     let value = match hook {
-        ChangeHook::Before => interp.symbol_value_key(cached_symbol!("before-change-functions")),
-        ChangeHook::After => interp.symbol_value_key(cached_symbol!("after-change-functions")),
+        ChangeHook::Before => interp.symbol_value_key(symbol_key!("before-change-functions")),
+        ChangeHook::After => interp.symbol_value_key(symbol_key!("after-change-functions")),
     };
     value.is_some_and(|value| !value.is_nil())
 }
@@ -122,7 +122,7 @@ fn is_lambda_list(value: Value) -> bool {
         cell.car
             .get()
             .symbol_cell()
-            .is_some_and(|car| car.is(cached_symbol!("lambda")))
+            .is_some_and(|car| car.is(symbol_key!("lambda")))
     })
 }
 
@@ -230,7 +230,7 @@ pub(crate) fn safe_run_hooks_maybe_narrowed(
     let count = interp.specpdl_index();
     let result = interp
         .specbind_symbol(
-            &cached_symbol!("inhibit-quit").with(|symbol| *symbol),
+            &symbol_key!("inhibit-quit").with(|symbol| *symbol),
             Value::T,
             env,
         )
@@ -247,7 +247,7 @@ pub(crate) fn safe_run_hooks_maybe_narrowed(
                         interp,
                         begv,
                         zv,
-                        cached_symbol!("long-line-optimizations-in-command-hooks")
+                        symbol_key!("long-line-optimizations-in-command-hooks")
                             .with(|symbol| Value::Symbol(*symbol)),
                         env,
                     )?;
@@ -272,7 +272,7 @@ pub(crate) fn safe_run_hooks_with_args(
     let count = interp.specpdl_index();
     let result = interp
         .specbind_symbol(
-            &cached_symbol!("inhibit-quit").with(|symbol| *symbol),
+            &symbol_key!("inhibit-quit").with(|symbol| *symbol),
             Value::T,
             env,
         )
@@ -535,13 +535,13 @@ fn record_overlay_modification_hooks(
     ) {
         let (beg, end) = overlay.bounds();
         if insertion && from as isize == beg {
-            add(overlay, cached_symbol!("insert-in-front-hooks"))?;
+            add(overlay, symbol_key!("insert-in-front-hooks"))?;
         }
         if insertion && from as isize == end {
-            add(overlay, cached_symbol!("insert-behind-hooks"))?;
+            add(overlay, symbol_key!("insert-behind-hooks"))?;
         }
         if (to as isize) > beg && (from as isize) < end {
-            add(overlay, cached_symbol!("modification-hooks"))?;
+            add(overlay, symbol_key!("modification-hooks"))?;
         }
     }
     Ok(())
@@ -733,13 +733,13 @@ pub(crate) fn modify_buffer_text_properties(
 
 pub(crate) fn inhibit_read_only_value(interp: &Interpreter) -> Value {
     interp
-        .symbol_value_key(cached_symbol!("inhibit-read-only"))
+        .symbol_value_key(symbol_key!("inhibit-read-only"))
         .unwrap_or(Value::Nil)
 }
 
 pub(crate) fn buffer_read_only_active(interp: &Interpreter, inhibit_read_only: &Value) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("buffer-read-only"))
+        .symbol_value_key(symbol_key!("buffer-read-only"))
         .is_some_and(|value| value.is_truthy())
         && !inhibit_read_only.is_truthy()
 }

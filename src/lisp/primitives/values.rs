@@ -1413,11 +1413,11 @@ pub(crate) fn resolve_callable(
 pub(crate) fn is_lambda_expression(interp: &Interpreter, value: &Value, env: &Env) -> bool {
     value.to_vec().ok().is_some_and(|items| {
         items.first().is_some_and(|head| {
-            head.is_key(cached_symbol!("lambda"))
+            head.is_key(symbol_key!("lambda"))
                 || (symbols_with_pos_enabled(interp, env)
                     && matches!(
                         symbol_with_pos_parts(interp, head).map(|(a0, a1)| (a0.kind(), a1)),
-                        Some((Kind::Symbol(name), _)) if name.is(cached_symbol!("lambda"))
+                        Some((Kind::Symbol(name), _)) if name.is(symbol_key!("lambda"))
                     ))
         }) && items.get(1).is_some()
     })
@@ -1447,7 +1447,7 @@ pub(crate) fn function_value_p(interp: &Interpreter, value: &Value, env: &Env) -
             _ => Ok(Value::Nil),
         }
         .unwrap_or(Value::Nil);
-        let autoload = cached_symbol!("autoload").with(|symbol| Value::Symbol(*symbol));
+        let autoload = symbol_key!("autoload").with(|symbol| Value::Symbol(*symbol));
         if let Some((head, _)) = object.cons_values()
             && values_eq_in_env(interp, &head, &autoload, env)
         {
@@ -1469,7 +1469,7 @@ pub(crate) fn function_value_p(interp: &Interpreter, value: &Value, env: &Env) -
         ),
         Kind::NativeFunction(_) | Kind::Closure(_) | Kind::ModuleFunction(_) => true,
         Kind::Cons(cell) => {
-            let lambda = cached_symbol!("lambda").with(|symbol| Value::Symbol(*symbol));
+            let lambda = symbol_key!("lambda").with(|symbol| Value::Symbol(*symbol));
             values_eq_in_env(interp, &cell.car.get(), &lambda, env)
         }
         _ => false,
@@ -1511,7 +1511,7 @@ pub(crate) fn make_runtime_full_keymap(interp: &mut Interpreter, prompt: Value) 
 /// Qkeymap: the cached symbol, not an intern of its name.
 #[inline]
 fn keymap_symbol() -> Value {
-    cached_symbol!("keymap").with(|symbol| Value::Symbol(*symbol))
+    symbol_key!("keymap").with(|symbol| Value::Symbol(*symbol))
 }
 
 pub(crate) fn is_keymap_placeholder(value: &Value) -> bool {
@@ -1528,8 +1528,7 @@ pub(crate) fn is_keymap_value(_interp: &Interpreter, value: &Value) -> bool {
 #[cfg(test)]
 pub(crate) fn keymap_char_table_value(_interp: &Interpreter, keymap: &Value) -> Option<Value> {
     let view = *keymap;
-    if !matches!(view.car_if_list()?.kind(), Kind::Symbol(name) if name.is(cached_symbol!("keymap")))
-    {
+    if !matches!(view.car_if_list()?.kind(), Kind::Symbol(name) if name.is(symbol_key!("keymap"))) {
         return None;
     }
     let mut tail = view.cdr_if_list()?;
@@ -1539,7 +1538,7 @@ pub(crate) fn keymap_char_table_value(_interp: &Interpreter, keymap: &Value) -> 
             break;
         }
         let item = cell.car.get();
-        if item.is_key(cached_symbol!("keymap")) {
+        if item.is_key(symbol_key!("keymap")) {
             break; // The inherited parent's cells are not this map's table.
         }
         if matches!(item.kind(), Kind::CharTable(_)) {
@@ -1586,7 +1585,7 @@ fn keymap_public_view_own_items(view: &Value) -> Result<(Vec<Value>, Value), Lis
             return Ok((items, Value::Nil));
         }
         let item = cell.car.get();
-        if item.is_key(cached_symbol!("keymap")) {
+        if item.is_key(symbol_key!("keymap")) {
             return Ok((items, tail));
         }
         items.push(item);
@@ -1804,7 +1803,7 @@ pub(crate) fn load_autoloaded_prefix_map(
     };
     if let Some((_, _, Kind::Symbol(kind))) =
         autoload_parts(&function).map(|(a0, a1, a2)| (a0, a1, a2.kind()))
-        && kind.is(cached_symbol!("keymap"))
+        && kind.is(symbol_key!("keymap"))
     {
         interp.autoload_do_load(function, *binding, Value::Nil, &mut env.clone())?;
     }
@@ -1941,7 +1940,7 @@ pub(crate) fn describe_buffer_bindings(
     description.set(1, Value::T);
     description.set(6, Value::Nil);
     let terminal = interp
-        .symbol_value_key(cached_symbol!("overriding-terminal-local-map"))
+        .symbol_value_key(symbol_key!("overriding-terminal-local-map"))
         .unwrap_or(Value::Nil);
     let overriding = if !terminal.is_nil() {
         insert_keymap_description(
@@ -1955,7 +1954,7 @@ pub(crate) fn describe_buffer_bindings(
         Value::Nil
     } else {
         interp
-            .symbol_value_key(cached_symbol!("overriding-local-map"))
+            .symbol_value_key(symbol_key!("overriding-local-map"))
             .unwrap_or(Value::Nil)
     };
     if !overriding.is_nil() {
@@ -1974,7 +1973,7 @@ pub(crate) fn describe_buffer_bindings(
         // get_local_map (BUF_PT, buffer, Qkeymap).
         let property = with_keymap_description_buffer(interp, buffer, |interp| {
             let point = interp.current_buffer().pt() as i64;
-            get_local_map(interp, point, cached_symbol!("keymap"))
+            get_local_map(interp, point, symbol_key!("keymap"))
         })?;
         if !property.is_nil() {
             insert_keymap_description(
@@ -2005,7 +2004,7 @@ pub(crate) fn describe_buffer_bindings(
                 // BVAR (current_buffer, keymap).
                 let normal = interp.buffer.borrow().keymap();
                 let point = interp.current_buffer().pt() as i64;
-                let local = get_local_map(interp, point, cached_symbol!("local-map"))?;
+                let local = get_local_map(interp, point, symbol_key!("local-map"))?;
                 let major = interp
                     .symbol_value_key(cached_symbol!("major-mode"))
                     .unwrap_or(Value::Nil);
@@ -2111,7 +2110,7 @@ pub(crate) fn help_describe_vector(
         }
     };
     let output_buffer = Value::Buffer(interp.buffer);
-    let restore = interp.bind_special_key(cached_symbol!("standard-output"), output_buffer, env)?;
+    let restore = interp.bind_special_key(symbol_key!("standard-output"), output_buffer, env)?;
     let mut result = describe_vector(
         interp,
         DescribeVector {
@@ -2162,7 +2161,7 @@ pub(crate) fn describe_vector_primitive(
         }
     };
     let output_buffer = Value::Buffer(interp.buffer);
-    let restore = interp.bind_special_key(cached_symbol!("standard-output"), output_buffer, env)?;
+    let restore = interp.bind_special_key(symbol_key!("standard-output"), output_buffer, env)?;
     let mut result = describe_vector(
         interp,
         DescribeVector {
@@ -2389,8 +2388,8 @@ fn describe_vector(
         if !check.is_nil()
             && table.is_some()
             && i != starting_i
-            && (!check.is_key(cached_symbol!("ignore-self-insert"))
-                || !definition.is_key(cached_symbol!("self-insert-command")))
+            && (!check.is_key(symbol_key!("ignore-self-insert"))
+                || !definition.is_key(symbol_key!("self-insert-command")))
         {
             // C's `j <= i' reads the I the body may have lowered.
             let mut j = range_beg + 1;
@@ -2459,7 +2458,7 @@ fn insert_described_key_of(
                 Value::Integer(0),
                 length,
                 Value::list([
-                    Value::Symbol(cached_symbol!("font-lock-face").symbol()),
+                    Value::Symbol(symbol_key!("font-lock-face").symbol()),
                     Value::symbol("help-key-binding"),
                 ]),
                 description,
@@ -2592,7 +2591,7 @@ pub(crate) fn get_local_map(
     let map = super::keymap::get_keymap_noload(interp, found?, &Env::new());
     if map.is_cons() {
         Ok(map)
-    } else if prop.value().is_key(cached_symbol!("keymap")) {
+    } else if prop.value().is_key(symbol_key!("keymap")) {
         Ok(Value::Nil)
     } else {
         Ok(interp.buffer.borrow().keymap())
@@ -2678,19 +2677,19 @@ fn current_active_maps_1(
 ) -> Result<Vec<Value>, LispError> {
     let global_map = interp.current_global_map_value();
     let otlp = interp
-        .symbol_value_key(cached_symbol!("overriding-terminal-local-map"))
+        .symbol_value_key(symbol_key!("overriding-terminal-local-map"))
         .unwrap_or(Value::Nil);
     if olp
         && otlp.is_nil()
         && let Some(map) = interp
-            .symbol_value_key(cached_symbol!("overriding-local-map"))
+            .symbol_value_key(symbol_key!("overriding-local-map"))
             .filter(Value::is_truthy)
     {
         return Ok(vec![map, global_map]);
     }
     let pt = click_position(interp, &position)?;
-    let mut local_map = get_local_map(interp, pt, cached_symbol!("local-map"))?;
-    let mut keymap = get_local_map(interp, pt, cached_symbol!("keymap"))?;
+    let mut local_map = get_local_map(interp, pt, symbol_key!("local-map"))?;
+    let mut keymap = get_local_map(interp, pt, symbol_key!("keymap"))?;
     if position.is_cons() {
         let string = posn_nth(&position, 4)?;
         if string.is_nil() {
@@ -2698,8 +2697,8 @@ fn current_active_maps_1(
             if let Kind::Integer(pos) = posn_nth(&position, 5)?.kind() {
                 let z = interp.current_buffer().z() as i64;
                 if (1..=z).contains(&pos) {
-                    local_map = get_local_map(interp, pos, cached_symbol!("local-map"))?;
-                    keymap = get_local_map(interp, pos, cached_symbol!("keymap"))?;
+                    local_map = get_local_map(interp, pos, symbol_key!("local-map"))?;
+                    keymap = get_local_map(interp, pos, symbol_key!("keymap"))?;
                 }
             }
         }
@@ -2716,12 +2715,12 @@ fn current_active_maps_1(
                 .cdr_if_list()
                 .and_then(|rest| rest.car_if_list())
                 .unwrap_or(Value::Nil);
-            let line_area = area.is_key(cached_symbol!("mode-line"))
-                || area.is_key(cached_symbol!("header-line"));
+            let line_area =
+                area.is_key(symbol_key!("mode-line")) || area.is_key(symbol_key!("header-line"));
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
-                crate::lisp::types::PropertyName::key(cached_symbol!("local-map")),
+                crate::lisp::types::PropertyName::key(symbol_key!("local-map")),
                 text,
             )?;
             if map.is_truthy() || line_area {
@@ -2730,7 +2729,7 @@ fn current_active_maps_1(
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
-                crate::lisp::types::PropertyName::key(cached_symbol!("keymap")),
+                crate::lisp::types::PropertyName::key(symbol_key!("keymap")),
                 text,
             )?;
             if map.is_truthy() || line_area {
@@ -2907,9 +2906,9 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
         .forwarded_c_value_key(cached_symbol!("text-quoting-style"))
         .map(|v| v.kind())
     {
-        Some(Kind::Symbol(style)) if style.is(cached_symbol!("grave")) => "grave",
-        Some(Kind::Symbol(style)) if style.is(cached_symbol!("straight")) => "straight",
-        Some(Kind::Symbol(style)) if style.is(cached_symbol!("curve")) => "curve",
+        Some(Kind::Symbol(style)) if style.is(symbol_key!("grave")) => "grave",
+        Some(Kind::Symbol(style)) if style.is(symbol_key!("straight")) => "straight",
+        Some(Kind::Symbol(style)) if style.is(symbol_key!("curve")) => "curve",
         // doc.c:679 consults the locale flag for NIL alone; every other
         // non-nil value falls through to `curve' ("Any other value is
         // treated as `curve'").  Routing unmatched values through the flag
@@ -2929,7 +2928,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
             if let Some(Kind::CharTable(id)) = interp
                 .symbol_value_key(cached_symbol!("standard-display-table"))
                 .map(|v| v.kind())
-                && id.has_purpose(cached_symbol!("display-table"))
+                && id.has_purpose(symbol_key!("display-table"))
                 && let Some(entry) = interp.char_table_get(id, 0x2018)
                 && crate::lisp::primitives::interactive::is_vector_value(&entry)
                 && crate::lisp::primitives::buffers::vector_items(&entry)

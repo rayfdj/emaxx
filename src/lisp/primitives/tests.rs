@@ -12517,7 +12517,7 @@ fn directory_files_returns_mutable_sorted_names_with_dot_entries() {
     );
 
     interp.set_symbol_value_key(
-        cached_symbol!("default-directory"),
+        symbol_key!("default-directory"),
         Value::String(SharedText::new(format!("{}/", directory.display()))),
     );
     let relative_full = call(
@@ -14028,7 +14028,7 @@ fn process_lines_uses_default_directory_as_subprocess_cwd() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(
-        cached_symbol!("default-directory"),
+        symbol_key!("default-directory"),
         Value::String(SharedText::new(cwd.display().to_string())),
     );
 
@@ -15582,8 +15582,8 @@ fn inhibit_read_only_allows_buffer_read_only_edits() {
         .buffer
         .replace_state(crate::buffer::Buffer::from_text("*test*", "abc"));
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("buffer-read-only"), Value::T);
-    interp.set_symbol_value_key(cached_symbol!("inhibit-read-only"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("buffer-read-only"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("inhibit-read-only"), Value::T);
     interp.buffer.borrow_mut().goto_char(1);
 
     call(&mut interp, "delete-char", &[Value::Integer(1)], &mut env)
@@ -15606,7 +15606,7 @@ fn insert_signals_buffer_read_only_unless_inhibited() {
         .buffer
         .replace_state(crate::buffer::Buffer::from_text("*test*", ""));
     let mut env = crate::lisp::types::Env::new();
-    interp.set_symbol_value_key(cached_symbol!("buffer-read-only"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("buffer-read-only"), Value::T);
 
     assert!(matches!(
         call(&mut interp, "insert", &[Value::String(SharedText::from_host_str("x"))], &mut env).map_err(LispError::into_kind),
@@ -15617,7 +15617,7 @@ fn insert_signals_buffer_read_only_unless_inhibited() {
             ]) if name.is_interned_as("buffer-read-only"))
     ));
 
-    interp.set_symbol_value_key(cached_symbol!("inhibit-read-only"), Value::T);
+    interp.set_symbol_value_key(symbol_key!("inhibit-read-only"), Value::T);
     call(
         &mut interp,
         "insert",
@@ -24338,11 +24338,11 @@ fn add_face_text_property_preserves_other_string_properties() {
     .expect("add-face-text-property should preserve unrelated props");
 
     assert_eq!(
-        string_property_at(&string, 0, cached_symbol!("help-echo")),
+        string_property_at(&string, 0, symbol_key!("help-echo")),
         Some(Value::String(SharedText::from_host_str("help text")))
     );
     assert_eq!(
-        string_property_at(&string, 0, cached_symbol!("face")),
+        string_property_at(&string, 0, symbol_key!("face")),
         Some(Value::Symbol("button".into()))
     );
 }
@@ -24397,7 +24397,7 @@ fn propertize_preserves_existing_string_properties() {
     .expect("propertize should preserve existing properties");
 
     assert_eq!(
-        string_property_at(&updated, 0, cached_symbol!("help-echo")),
+        string_property_at(&updated, 0, symbol_key!("help-echo")),
         Some(Value::String(SharedText::from_host_str("help text")))
     );
     assert_eq!(
@@ -24778,7 +24778,7 @@ fn font_lock_text_property_helpers_keep_anonymous_faces_atomic() {
         interp
             .buffer
             .borrow()
-            .text_property_at(1, cached_symbol!("face")),
+            .text_property_at(1, symbol_key!("face")),
         Some(Value::list([
             Value::Symbol("italic".into()),
             Value::list([Value::Symbol(":strike-through".into()), Value::T,]),
@@ -24802,7 +24802,7 @@ fn font_lock_text_property_helpers_keep_anonymous_faces_atomic() {
         interp
             .buffer
             .borrow()
-            .text_property_at(1, cached_symbol!("face")),
+            .text_property_at(1, symbol_key!("face")),
         Some(Value::list([
             Value::list([Value::Symbol(":underline".into()), Value::T]),
             Value::Symbol("italic".into()),
@@ -32489,7 +32489,7 @@ fn live_read_string_records_an_accepted_default_in_history() {
 fn tty_minibuffer_edits_complete_and_recall_history() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_symbol_value_key(
-        cached_symbol!("minibuffer-history"),
+        symbol_key!("minibuffer-history"),
         Value::list([Value::String(SharedText::from_host_str("older-entry"))]),
     );
     // Type "zebraX", delete the X, recall history with M-p, come back
@@ -32523,7 +32523,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
     );
     // The submission lands at the head of the history variable.
     let history = interp
-        .symbol_value_key(cached_symbol!("minibuffer-history"))
+        .symbol_value_key(symbol_key!("minibuffer-history"))
         .expect("history variable");
     assert_eq!(
         history,
@@ -32538,7 +32538,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
 fn tty_minibuffer_history_recall_submits_the_recalled_entry() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_symbol_value_key(
-        cached_symbol!("minibuffer-history"),
+        symbol_key!("minibuffer-history"),
         Value::list([Value::String(SharedText::from_host_str("recalled"))]),
     );
     let script: std::rc::Rc<std::cell::RefCell<Vec<Value>>> =
@@ -32755,7 +32755,7 @@ fn minibuffer_prompt_carries_its_face_through_the_read() {
         let face = interp
             .buffer
             .borrow()
-            .text_property_at(interp.current_buffer().begv(), cached_symbol!("face"))
+            .text_property_at(interp.current_buffer().begv(), symbol_key!("face"))
             .unwrap_or(Value::Nil);
         sink.borrow_mut().push((active, face));
     })));
@@ -33185,7 +33185,7 @@ fn marker_adjustments_stay_adjacent_to_their_deletion_in_the_undo_list() {
     )
     .expect("delete succeeds");
     let undo_list = interp
-        .symbol_value_key(cached_symbol!("buffer-undo-list"))
+        .symbol_value_key(symbol_key!("buffer-undo-list"))
         .expect("undo list")
         .to_vec()
         .expect("list entries");

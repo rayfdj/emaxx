@@ -19,7 +19,7 @@ pub(crate) fn interaction_allowed(interp: &Interpreter) -> bool {
 }
 
 pub(crate) fn is_window_value(_interp: &Interpreter, value: &Value) -> bool {
-    value.is_key(cached_symbol!("window")) || super::WindowRef::from_value(value).is_some()
+    value.is_key(symbol_key!("window")) || super::WindowRef::from_value(value).is_some()
 }
 
 #[cfg(test)]
@@ -631,7 +631,7 @@ pub(crate) fn substitute_object_in_subtree(
 
 pub(crate) fn completion_ignores_case(interp: &Interpreter) -> bool {
     interp
-        .symbol_value_key(cached_symbol!("completion-ignore-case"))
+        .symbol_value_key(symbol_key!("completion-ignore-case"))
         .is_some_and(|value| value.is_truthy())
 }
 
@@ -1122,7 +1122,7 @@ pub(crate) fn test_completion(
     let collection = args[1];
     let table = completion_table_type(interp, &collection, env);
     if table == CompletionTable::Function {
-        let action = Value::Symbol(cached_symbol!("lambda").symbol());
+        let action = Value::Symbol(symbol_key!("lambda").symbol());
         return call_completion_table(interp, string, collection, args.get(2), action, env);
     }
     let ignore_case = completion_ignores_case(interp);
@@ -1278,10 +1278,10 @@ pub(crate) fn internal_complete_buffer(
                 Ok(Value::list(visible))
             }
         }
-        Kind::Symbol(flag) if flag.is(cached_symbol!("lambda")) => {
+        Kind::Symbol(flag) if flag.is(symbol_key!("lambda")) => {
             test_completion(interp, &[args[0], buffer_alist, args[1]], env)
         }
-        Kind::Symbol(flag) if flag.is(cached_symbol!("metadata")) => Ok(Value::list([
+        Kind::Symbol(flag) if flag.is(symbol_key!("metadata")) => Ok(Value::list([
             Value::Symbol("metadata".into()),
             Value::cons(
                 Value::Symbol("category".into()),
@@ -1289,7 +1289,7 @@ pub(crate) fn internal_complete_buffer(
             ),
             Value::cons(
                 Value::Symbol("cycle-sort-function".into()),
-                Value::Symbol(cached_symbol!("identity").symbol()),
+                Value::Symbol(symbol_key!("identity").symbol()),
             ),
         ])),
         _ => Ok(Value::Nil),
@@ -1313,7 +1313,7 @@ pub(crate) fn completing_read(
         interp,
         "symbol-value",
         &[Value::Symbol(
-            cached_symbol!("completing-read-function").symbol(),
+            symbol_key!("completing-read-function").symbol(),
         )],
         env,
     )?;
@@ -1353,26 +1353,20 @@ pub(crate) fn run_active_minibuffer<T>(
             && super::call(
                 interp,
                 "fboundp",
-                &[Value::Symbol(
-                    cached_symbol!("activate-input-method").symbol(),
-                )],
+                &[Value::Symbol(symbol_key!("activate-input-method").symbol())],
                 env,
             )?
             .is_truthy()
         {
             // call1 (Qactivate_input_method, input_method): Lisp's own.
             interp.call_function_value(
-                Value::Symbol(cached_symbol!("activate-input-method").symbol()),
+                Value::Symbol(symbol_key!("activate-input-method").symbol()),
                 Some("activate-input-method"),
                 &[method],
                 env,
             )?;
         }
-        run_hook(
-            interp,
-            &cached_symbol!("minibuffer-setup-hook").symbol(),
-            env,
-        )?;
+        run_hook(interp, &symbol_key!("minibuffer-setup-hook").symbol(), env)?;
 
         // A setup hook may temporarily select another buffer (most notably
         // *Completions*).  The command loop itself starts in the minibuffer.
@@ -1429,26 +1423,33 @@ pub(crate) struct ActiveMinibuffer {
 /// of the command that read), `help-form', `current-prefix-arg',
 /// `minibuffer-history-position', `minibuffer-history-variable' and
 /// `overriding-local-map'.  The prompt, its width and the windows are the
-/// minibuffer runtime's and the window state's.
-const MINIBUF_SAVE_VARIABLES: [&str; 5] = [
-    "help-form",
-    "current-prefix-arg",
-    "minibuffer-history-position",
-    "minibuffer-history-variable",
-    "overriding-local-map",
+/// minibuffer runtime's and the window state's.  These are the four
+/// variables C reads as Vhelp_form and its like, which have no DEFSYM;
+/// `overriding-local-map' has one (`OVERRIDING_LOCAL_MAP').
+const MINIBUF_SAVE_VARIABLES: [crate::lisp::types::symbols::SlotKey; 4] = [
+    cached_symbol!("help-form"),
+    cached_symbol!("current-prefix-arg"),
+    cached_symbol!("minibuffer-history-position"),
+    cached_symbol!("minibuffer-history-variable"),
 ];
+
+/// Qoverriding_local_map, the last of minibuf_save_list's variables.
+const OVERRIDING_LOCAL_MAP: crate::lisp::types::symbols::SymbolKey =
+    symbol_key!("overriding-local-map");
 
 fn push_minibuf_save_list(interp: &mut Interpreter) -> usize {
     let start = interp.keyboard_input.minibuf_save_list.len();
     // Fthis_command_keys_vector, kept as a list of the same events.
     let keys = Value::list(interp.keyboard_input.command_keys.iter().copied());
     interp.keyboard_input.minibuf_save_list.push(keys);
-    for name in MINIBUF_SAVE_VARIABLES {
-        let value = interp
-            .symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(name))
-            .unwrap_or(Value::Nil);
+    for key in MINIBUF_SAVE_VARIABLES {
+        let value = interp.symbol_value_key(key).unwrap_or(Value::Nil);
         interp.keyboard_input.minibuf_save_list.push(value);
     }
+    let value = interp
+        .symbol_value_key(OVERRIDING_LOCAL_MAP)
+        .unwrap_or(Value::Nil);
+    interp.keyboard_input.minibuf_save_list.push(value);
     start
 }
 
@@ -1463,8 +1464,12 @@ fn pop_minibuf_save_list(interp: &mut Interpreter, start: usize) {
     }
     let roots: Vec<Value> = saved.collect();
     interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
-        for (name, value) in MINIBUF_SAVE_VARIABLES.into_iter().zip(roots.iter()) {
-            interp.set_symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(name), *value);
+        let (variables, rest) = roots.split_at(MINIBUF_SAVE_VARIABLES.len().min(roots.len()));
+        for (key, value) in MINIBUF_SAVE_VARIABLES.into_iter().zip(variables) {
+            interp.set_symbol_value_key(key, *value);
+        }
+        if let Some(value) = rest.first() {
+            interp.set_symbol_value_key(OVERRIDING_LOCAL_MAP, *value);
         }
     });
 }
@@ -1535,13 +1540,13 @@ pub(crate) fn activate_minibuffer_with_history(
     // The ambient buffer's default directory, or, when that is not a
     // string, FOR_EACH_LIVE_BUFFER's first buffer whose directory is.
     let default_directory = interp
-        .symbol_value_key(cached_symbol!("default-directory"))
+        .symbol_value_key(symbol_key!("default-directory"))
         .filter(Value::is_string)
         .or_else(|| {
             let ids: Vec<u64> = interp.buffer_list.iter().map(|(id, _)| *id).collect();
             ids.into_iter().find_map(|id| {
                 interp
-                    .buffer_local_value_key(id, cached_symbol!("default-directory"))
+                    .buffer_local_value_key(id, symbol_key!("default-directory"))
                     .filter(Value::is_string)
             })
         });
@@ -1555,7 +1560,7 @@ pub(crate) fn activate_minibuffer_with_history(
         .and_then(|id| interp.buffer_identity_value(id))
         && this_minibuffer_depth(interp, &shown) != 0
         && interp
-            .lookup_function_key(cached_symbol!("push-window-buffer-onto-prev"), env)
+            .lookup_function_key(symbol_key!("push-window-buffer-onto-prev"), env)
             .is_ok()
     {
         call_function_value(
@@ -1599,14 +1604,9 @@ pub(crate) fn activate_minibuffer_with_history(
     // clear-message-function.
     let setup = (|| -> Result<(), LispError> {
         let help_form = interp
-            .symbol_value_key(crate::lisp::types::symbols::SymbolKey::new(
-                "minibuffer-help-form",
-            ))
+            .symbol_value_key(crate::lisp::cached_symbol!("minibuffer-help-form"))
             .unwrap_or(Value::Nil);
-        interp.set_symbol_value_key(
-            crate::lisp::types::symbols::SymbolKey::new("help-form"),
-            help_form,
-        );
+        interp.set_symbol_value_key(crate::lisp::cached_symbol!("help-form"), help_form);
         // Vminibuffer_history_position and Vminibuffer_history_variable:
         // HIST's car and cdr (a bare symbol HIST the variable), nil being
         // `minibuffer-history' and 0.
@@ -1641,7 +1641,7 @@ pub(crate) fn activate_minibuffer_with_history(
         {
             interp.set_symbol_value_cell(
                 "minibuffer-completing-file-name",
-                Value::Symbol(cached_symbol!("lambda").symbol()),
+                Value::Symbol(symbol_key!("lambda").symbol()),
             );
         }
         // If the history variable is unbound, make it nil.
@@ -1656,15 +1656,11 @@ pub(crate) fn activate_minibuffer_with_history(
         if let Some(default_directory) = default_directory {
             interp.set_buffer_local_value_key(
                 buffer_id,
-                cached_symbol!("default-directory"),
+                symbol_key!("default-directory"),
                 default_directory,
             );
         }
-        interp.set_buffer_local_value_key(
-            buffer_id,
-            cached_symbol!("buffer-read-only"),
-            Value::Nil,
-        );
+        interp.set_buffer_local_value_key(buffer_id, symbol_key!("buffer-read-only"), Value::Nil);
         // "Defeat (setq-default truncate-lines t), since truncated lines do
         // not work correctly in minibuffers."
         interp.set_buffer_local_value_key(buffer_id, cached_symbol!("truncate-lines"), Value::Nil);
@@ -1711,9 +1707,9 @@ pub(crate) fn activate_minibuffer_with_history(
                 .map(drop)
             };
             for key in [
-                cached_symbol!("front-sticky"),
-                cached_symbol!("rear-nonsticky"),
-                cached_symbol!("field"),
+                symbol_key!("front-sticky"),
+                symbol_key!("rear-nonsticky"),
+                symbol_key!("field"),
             ] {
                 stamp(interp, env, Value::Symbol(key.symbol()), Value::T)?;
             }
@@ -1725,7 +1721,7 @@ pub(crate) fn activate_minibuffer_with_history(
                 let Some((value, rest)) = rest.cons_values() else {
                     break;
                 };
-                if name.is_key(cached_symbol!("face")) {
+                if name.is_key(symbol_key!("face")) {
                     super::call(
                         interp,
                         "add-face-text-property",
@@ -1816,7 +1812,7 @@ pub(crate) fn activate_minibuffer_with_history(
 pub(crate) fn check_recursive_minibuffer(interp: &Interpreter) -> Result<(), LispError> {
     if interp.minibuffer_depth() == 0
         || interp
-            .symbol_value_key(cached_symbol!("enable-recursive-minibuffers"))
+            .symbol_value_key(symbol_key!("enable-recursive-minibuffers"))
             .is_some_and(|value| value.is_truthy())
     {
         return Ok(());
@@ -2021,11 +2017,7 @@ fn run_exit_minibuf_hook(
     if interp.has_buffer_id(buffer_id) {
         interp.set_current_buffer_id(buffer_id)?;
     }
-    let result = super::safe_run_hooks(
-        interp,
-        &cached_symbol!("minibuffer-exit-hook").symbol(),
-        env,
-    );
+    let result = super::safe_run_hooks(interp, &symbol_key!("minibuffer-exit-hook").symbol(), env);
     if interp.has_buffer_id(saved) {
         interp.set_current_buffer_id(saved)?;
     }
@@ -2057,7 +2049,7 @@ fn exit_hook_and_unwind_minibuffer(
 fn erase_expired_minibuffer(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
     with_minibuffer_edits_inhibited(interp, env, |interp, env| {
         let old_deactivate_mark = interp
-            .symbol_value_key(cached_symbol!("deactivate-mark"))
+            .symbol_value_key(symbol_key!("deactivate-mark"))
             .unwrap_or(Value::Nil);
         let erased = super::call(interp, "erase-buffer", &[], env).map(drop);
         interp.set_c_variable("deactivate-mark", old_deactivate_mark);
@@ -2099,7 +2091,7 @@ fn read_minibuf_unwind(interp: &mut Interpreter, state: ActiveMinibuffer, env: &
     if expired {
         let _ = erase_expired_minibuffer(interp, env);
         if interp
-            .lookup_function_key(cached_symbol!("minibuffer-inactive-mode"), env)
+            .lookup_function_key(symbol_key!("minibuffer-inactive-mode"), env)
             .is_ok()
         {
             let _ = interp.call_function_value(
@@ -2143,7 +2135,7 @@ pub(crate) fn interactive_form_items(func: &Value) -> Option<Vec<Value>> {
     // interactive_form handles unevaluated lambda expressions; advice.el's
     // ad-interactive-form probes stored advice bodies this way).
     if let Ok(items) = func.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("lambda")))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(symbol_key!("lambda")))
     {
         return items.get(2..).and_then(interactive_form_in_body);
     }
@@ -2196,7 +2188,7 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
     body.iter()
         .find(|form| {
             form.cons_ref()
-                .is_some_and(|cell| cell.car.get().is_key(cached_symbol!("interactive")))
+                .is_some_and(|cell| cell.car.get().is_key(symbol_key!("interactive")))
         })
         .and_then(|form| form.to_vec().ok())
 }

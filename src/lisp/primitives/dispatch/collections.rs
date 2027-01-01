@@ -312,7 +312,7 @@ fn category_table_arg(
             Ok(interp.ensure_standard_category_table())
         }
         Some(Kind::Nil) | None => Ok(current_category_table_id(interp)),
-        Some(Kind::CharTable(id)) if id.has_purpose(cached_symbol!("category-table")) => Ok(id),
+        Some(Kind::CharTable(id)) if id.has_purpose(symbol_key!("category-table")) => Ok(id),
         Some(other) => Err(wrong_type_argument("category-table-p", other.value())),
     }
 }
@@ -530,7 +530,7 @@ fn optimize_sub_char_table(
                 if optimizable {
                     optimizable = if test.is_nil() {
                         values_equal(interp, &value, &first)?
-                    } else if test.is_key(cached_symbol!("eq")) {
+                    } else if test.is_key(symbol_key!("eq")) {
                         crate::lisp::types::eq(value, first)
                     } else {
                         call_function_value(interp, &test, &[value, first], env)?.is_truthy()
@@ -802,16 +802,16 @@ define_dispatch!(
                 } else {
                     for &[keyword, value] in args[1..].as_chunks::<2>().0 {
                         match crate::lisp::types::eq_dispatch(keyword).kind() {
-                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":key")) => {
+                            Kind::Symbol(keyword) if keyword.is(symbol_key!(":key")) => {
                                 key = Some(value)
                             }
-                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":lessp")) => {
+                            Kind::Symbol(keyword) if keyword.is(symbol_key!(":lessp")) => {
                                 lessp = Some(value)
                             }
-                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":in-place")) => {
+                            Kind::Symbol(keyword) if keyword.is(symbol_key!(":in-place")) => {
                                 in_place = value.is_truthy();
                             }
-                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":reverse")) => {
+                            Kind::Symbol(keyword) if keyword.is(symbol_key!(":reverse")) => {
                                 reverse = value.is_truthy();
                             }
                             // eval.c:signal_error splices a proper list.
@@ -1157,13 +1157,13 @@ define_dispatch!(
                                 .unwrap_or(Value::Nil)
                         }))
                     }
-                    if item.is_key(cached_symbol!("codeset")) {
+                    if item.is_key(symbol_key!("codeset")) {
                         return Ok(langinfo_string(libc::CODESET)
                             .filter(|name| !name.is_empty())
                             .map(|name| Value::String(SharedText::new(name)))
                             .unwrap_or(Value::Nil));
                     }
-                    if item.is_key(cached_symbol!("days")) {
+                    if item.is_key(symbol_key!("days")) {
                         return Ok(langinfo_vector(&[
                             libc::DAY_1,
                             libc::DAY_2,
@@ -1174,7 +1174,7 @@ define_dispatch!(
                             libc::DAY_7,
                         ]));
                     }
-                    if item.is_key(cached_symbol!("months")) {
+                    if item.is_key(symbol_key!("months")) {
                         return Ok(langinfo_vector(&[
                             libc::MON_1,
                             libc::MON_2,
@@ -1191,7 +1191,7 @@ define_dispatch!(
                         ]));
                     }
                     #[cfg(target_os = "linux")]
-                    if item.is_key(cached_symbol!("paper")) {
+                    if item.is_key(symbol_key!("paper")) {
                         // glibc returns the millimeter value IN the
                         // pointer, exactly as fns.c casts it.  The
                         // nl_item codes are _NL_ITEM(LC_PAPER = 7,
@@ -1279,7 +1279,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let valid = matches!(
                     args[0].kind(),
-                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("syntax-table"))
+                    Kind::CharTable(id) if id.has_purpose(symbol_key!("syntax-table"))
                 );
                 Ok(if valid { Value::T } else { Value::Nil })
             }
@@ -1472,7 +1472,7 @@ define_dispatch!(
             "category-table-p" => {
                 need_args(name, args, 1)?;
                 Ok(match args[0].kind() {
-                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("category-table")) => {
+                    Kind::CharTable(id) if id.has_purpose(symbol_key!("category-table")) => {
                         Value::T
                     }
                     _ => Value::Nil,
@@ -1627,7 +1627,7 @@ define_dispatch!(
                 // editfns.c: a char-table whose purpose is
                 // `translation-table', or a string.
                 let table = match args[2].kind() {
-                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("translation-table")) => {
+                    Kind::CharTable(id) if id.has_purpose(symbol_key!("translation-table")) => {
                         TranslationTable::Chars(id)
                     }
                     Kind::CharTable(_) => {

@@ -137,7 +137,7 @@ impl Interpreter {
     #[inline(always)]
     pub(crate) fn local_variable_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| match self.loaded_local_value(symbol) {
             Some(value) => value,
@@ -166,7 +166,7 @@ impl Interpreter {
     /// `symbol_value_symbol' for an interned key.
     pub(crate) fn symbol_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         key.with(|symbol| self.symbol_value_symbol(symbol))
     }
@@ -223,7 +223,7 @@ impl Interpreter {
             let value = self.buffer.borrow().text_conversion_style;
             return (!matches!(value.kind(), Kind::Unbound)).then_some(value);
         }
-        if c_slot && symbol.is(cached_symbol!("buffer-undo-list")) {
+        if c_slot && symbol.is(symbol_key!("buffer-undo-list")) {
             return Some(crate::lisp::primitives::buffer_undo_list_value(
                 &self.buffer.borrow(),
             ));
@@ -315,7 +315,7 @@ impl Interpreter {
     }
 
     fn resolved_dynamic_value(&self, resolved: &SymbolName) -> Option<Value> {
-        if (!resolved.cell().has_c_slot() || !resolved.is(cached_symbol!("buffer-undo-list")))
+        if (!resolved.cell().has_c_slot() || !resolved.is(symbol_key!("buffer-undo-list")))
             && !self.globals.has_flag(resolved, LOCALIZED)
         {
             return self
@@ -350,7 +350,7 @@ impl Interpreter {
     /// reads it, without a lookup of its name.
     pub(crate) fn forwarded_c_value_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
     ) -> Option<Value> {
         if !self.detached_forwarded_variables.is_empty()
             && let Some(detached) = key.with(|symbol| self.detached_forwarded_variables.get(symbol))
@@ -808,7 +808,7 @@ impl Interpreter {
         }
         self.symbol_value_symbol(&resolved).ok_or_else(|| {
             LispError::SignalValue(Value::list([
-                Value::Symbol(cached_symbol!("void-variable").symbol()),
+                Value::Symbol(symbol_key!("void-variable").symbol()),
                 *form,
             ]))
         })
@@ -844,7 +844,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(name)?;
         self.find_symbol_value_resolved(&resolved).ok_or_else(|| {
             LispError::SignalValue(Value::list([
-                Value::Symbol(cached_symbol!("void-variable").symbol()),
+                Value::Symbol(symbol_key!("void-variable").symbol()),
                 Value::Symbol(*name),
             ]))
         })
@@ -968,7 +968,7 @@ impl Interpreter {
     /// `lookup_function' of the cached key's symbol.
     pub(crate) fn lookup_function_key(
         &self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         env: &Env,
     ) -> Result<Value, LispError> {
         key.with(|symbol| self.lookup_function_symbol(symbol, env))
@@ -1053,7 +1053,7 @@ impl Interpreter {
     /// `set_lexical_variable_checked'.
     pub(crate) fn set_symbol_value_key(
         &mut self,
-        key: crate::lisp::types::symbols::SymbolKey,
+        key: impl crate::lisp::types::symbols::Key,
         value: Value,
     ) {
         let symbol = key.symbol();
@@ -1143,7 +1143,7 @@ impl Interpreter {
         // as the buffer's field: bset_filename and bset_file_truename, the
         // object itself.
         let native_slot = symbol.cell().is_native_buffer_slot();
-        if native_slot && symbol.is(cached_symbol!("buffer-file-name")) {
+        if native_slot && symbol.is(symbol_key!("buffer-file-name")) {
             self.set_current_buffer_file_name(value);
             return;
         }
@@ -1155,7 +1155,7 @@ impl Interpreter {
             self.buffer.borrow_mut().set_mark_active_value(value);
             return;
         }
-        if native_slot && symbol.is(cached_symbol!("buffer-undo-list")) {
+        if native_slot && symbol.is(symbol_key!("buffer-undo-list")) {
             // BVAR (current_buffer, undo_list) itself.
             self.buffer.borrow_mut().set_undo_list(value);
             return;
@@ -1183,7 +1183,7 @@ impl Interpreter {
         definition: &Value,
         env: &mut Env,
     ) -> bool {
-        let Some(fsetfun) = cached_symbol!("defalias-fset-function")
+        let Some(fsetfun) = symbol_key!("defalias-fset-function")
             .with(|property| self.get_symbol_property_of(symbol, property))
         else {
             return false;
@@ -1240,7 +1240,7 @@ impl Interpreter {
             // during that phase; the live image has both the true flag and
             // the installer.  Requiring both reproduces those two phases
             // without moving comp-run.el policy into Rust.
-            && let Ok(installer) = self.lookup_function_key(cached_symbol!("comp-subr-trampoline-install"), env)
+            && let Ok(installer) = self.lookup_function_key(symbol_key!("comp-subr-trampoline-install"), env)
         {
             self.call_function_value(
                 installer,

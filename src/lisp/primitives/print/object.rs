@@ -1261,26 +1261,25 @@ impl Printer {
                     .and_then(|(_, cdr)| cdr.cons_values())
                     .map_or(Value::Nil, |(inner, _)| inner)
             };
-            if is_symbol_key(&car, cached_symbol!("quote")) {
+            if is_symbol_key(&car, symbol_key!("quote")) {
                 self.printchar(interp, env, '\'')?;
                 // Tail recursion.
                 interp.print_globals.depth -= 1;
                 return Ok(Step::Print(quoted(obj)));
             }
-            if is_symbol_key(&car, cached_symbol!("function")) {
+            if is_symbol_key(&car, symbol_key!("function")) {
                 self.strout(interp, env, "#'")?;
                 interp.print_globals.depth -= 1;
                 return Ok(Step::Print(quoted(obj)));
             }
-            if is_symbol_key(&car, cached_symbol!("`")) {
+            if is_symbol_key(&car, symbol_key!("`")) {
                 self.printchar(interp, env, '`')?;
                 interp.print_globals.new_backquote_output += 1;
                 self.print_object(interp, env, quoted(obj), escape)?;
                 interp.print_globals.new_backquote_output -= 1;
                 return Ok(Step::Done);
             }
-            if (is_symbol_key(&car, cached_symbol!(","))
-                || is_symbol_key(&car, cached_symbol!(",@")))
+            if (is_symbol_key(&car, symbol_key!(",")) || is_symbol_key(&car, symbol_key!(",@")))
                 && interp.print_globals.new_backquote_output != 0
             {
                 self.print_object(interp, env, car, false)?;
@@ -1355,7 +1354,7 @@ impl Printer {
         self.strout(interp, env, "#s(hash-table")?;
         let test = table.test_name();
         // `!BASE_EQ (h->test->name, Qeql)'.
-        if !matches!(test.kind(), Kind::Symbol(name) if name.is(cached_symbol!("eql"))) {
+        if !matches!(test.kind(), Kind::Symbol(name) if name.is(symbol_key!("eql"))) {
             self.strout(interp, env, " test ")?;
             self.print_object(interp, env, test, escape)?;
         }
@@ -1743,7 +1742,7 @@ impl Printer {
         obj: &Value,
         escape: bool,
     ) -> Result<bool, LispError> {
-        let key = cached_symbol!("print-unreadable-function");
+        let key = symbol_key!("print-unreadable-function");
         let function = interp.symbol_value_key(key).unwrap_or(Value::Nil);
         if function.is_nil() || !function_value_p(interp, &function, env) {
             return Ok(false);

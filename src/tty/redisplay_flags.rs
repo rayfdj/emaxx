@@ -4,7 +4,6 @@
 //! last complete redisplay left (mark_window_display_accurate_1), which
 //! redisplay_internal and redisplay_window decide from.
 
-use crate::lisp::cached_symbol;
 use crate::lisp::eval::Interpreter;
 use crate::lisp::eval::runtime::REDISPLAY_SOME;
 use crate::lisp::primitives::{
@@ -12,6 +11,7 @@ use crate::lisp::primitives::{
     window_last_point, window_marker_position,
 };
 use crate::lisp::types::{Env, Kind, Value};
+use crate::lisp::{cached_symbol, symbol_key};
 
 /// REDISPLAY_SOME_P: redisplay need only consider the windows, buffers
 /// and frames marked for it.
@@ -153,9 +153,9 @@ pub(super) fn mark_window_display_accurate(interp: &mut Interpreter, window: Win
 /// property when a string, else `overlay-arrow-string'.
 fn overlay_arrow_string(interp: &Interpreter, var: Value) -> Value {
     interp
-        .get_property_of_symbol_value(var, cached_symbol!("overlay-arrow-string"))
+        .get_property_of_symbol_value(var, symbol_key!("overlay-arrow-string"))
         .filter(Value::is_string)
-        .or_else(|| interp.symbol_value_key(cached_symbol!("overlay-arrow-string")))
+        .or_else(|| interp.symbol_value_key(symbol_key!("overlay-arrow-string")))
         .unwrap_or(Value::Nil)
 }
 
@@ -188,10 +188,10 @@ pub(super) fn overlay_arrows_changed(interp: &mut Interpreter) -> bool {
             .marker_position(marker)
             .map_or(Value::Nil, |pos| Value::Integer(pos as i64));
         let last_position =
-            crate::lisp::primitives::symbol_get(interp, var, cached_symbol!("last-arrow-position"));
+            crate::lisp::primitives::symbol_get(interp, var, symbol_key!("last-arrow-position"));
         let string = overlay_arrow_string(interp, var);
         let last_string =
-            crate::lisp::primitives::symbol_get(interp, var, cached_symbol!("last-arrow-string"));
+            crate::lisp::primitives::symbol_get(interp, var, symbol_key!("last-arrow-string"));
         if !crate::lisp::types::eq(position, last_position)
             || !crate::lisp::types::eq(string, last_string)
         {
@@ -220,26 +220,22 @@ pub(super) fn update_overlay_arrows(interp: &mut Interpreter, up_to_date: i32) {
             crate::lisp::primitives::symbol_put(
                 interp,
                 var,
-                cached_symbol!("last-arrow-position"),
+                symbol_key!("last-arrow-position"),
                 position,
             );
             crate::lisp::primitives::symbol_put(
                 interp,
                 var,
-                cached_symbol!("last-arrow-string"),
+                symbol_key!("last-arrow-string"),
                 string,
             );
         } else if up_to_date < 0
-            || !crate::lisp::primitives::symbol_get(
-                interp,
-                var,
-                cached_symbol!("last-arrow-position"),
-            )
-            .is_nil()
+            || !crate::lisp::primitives::symbol_get(interp, var, symbol_key!("last-arrow-position"))
+                .is_nil()
         {
             for property in [
-                cached_symbol!("last-arrow-position"),
-                cached_symbol!("last-arrow-string"),
+                symbol_key!("last-arrow-position"),
+                symbol_key!("last-arrow-string"),
             ] {
                 crate::lisp::primitives::symbol_put(interp, var, property, Value::T);
             }
@@ -254,7 +250,7 @@ pub(super) fn update_overlay_arrows(interp: &mut Interpreter, up_to_date: i32) {
 pub(super) fn count_redisplay_cause(
     interp: &mut Interpreter,
     env: &mut Env,
-    variable: crate::lisp::types::symbols::SymbolKey,
+    variable: crate::lisp::types::symbols::SlotKey,
     cause: i32,
 ) {
     let Some(Kind::HashTable(table)) = interp.symbol_value_key(variable).map(|v| v.kind()) else {

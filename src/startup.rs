@@ -259,6 +259,7 @@ pub(crate) fn initialize_load_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lisp::symbol_key;
 
     #[test]
     #[cfg(unix)]
@@ -346,7 +347,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let handler = Value::symbol("identity");
         interpreter.set_global_binding_key(
-            cached_symbol!("file-name-handler-alist"),
+            symbol_key!("file-name-handler-alist"),
             Value::list([Value::cons(Value::string("remote"), handler)]),
         );
         let quoted =

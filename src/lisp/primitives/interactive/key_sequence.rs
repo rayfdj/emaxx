@@ -93,7 +93,7 @@ impl KeySequenceReader {
                     interp.keyboard_input.immediate_echo = false;
                 }
             } else if interp
-                .symbol_value_key(cached_symbol!("cursor-in-echo-area"))
+                .symbol_value_key(symbol_key!("cursor-in-echo-area"))
                 .is_some_and(|value| value.is_truthy())
                 && super::echo_keystrokes_p(interp)
             {
@@ -122,7 +122,7 @@ impl KeySequenceReader {
         mock_input: bool,
     ) -> Result<(), LispError> {
         // replay_sequence: from the beginning of keybuf, no key read.
-        interp.set_symbol_value_key(cached_symbol!("last-nonmenu-event"), Value::Nil);
+        interp.set_symbol_value_key(symbol_key!("last-nonmenu-event"), Value::Nil);
         // keyboard.c:active_maps: the EVENT_START of a first event with
         // parameters, or of the second when the first is the fake prefix
         // (`mode-line' and the like) its POSN_POSN names.
@@ -145,7 +145,7 @@ impl KeySequenceReader {
         self.roots.set(
             6,
             Value::cons(
-                Value::Symbol(cached_symbol!("keymap").symbol()),
+                Value::Symbol(symbol_key!("keymap").symbol()),
                 Value::list(maps),
             ),
         );
@@ -444,7 +444,7 @@ impl KeySequenceReader {
     /// before the first.
     pub(crate) fn prev_event(&self, interp: &Interpreter) -> Value {
         interp
-            .symbol_value_key(cached_symbol!("last-nonmenu-event"))
+            .symbol_value_key(symbol_key!("last-nonmenu-event"))
             .unwrap_or(Value::Nil)
     }
 
@@ -473,7 +473,7 @@ impl KeySequenceReader {
         let event = match event.cons_values() {
             Some((head, tail))
                 if crate::lisp::types::eq(head, Value::T)
-                    || head.is_key(cached_symbol!("no-record")) =>
+                    || head.is_key(symbol_key!("no-record")) =>
             {
                 tail
             }
@@ -541,9 +541,9 @@ impl KeySequenceReader {
                 .and_then(|position| position.cdr_if_list())
             && let Ok(area) = position_tail.car()
             && [
-                cached_symbol!("menu-bar"),
-                cached_symbol!("tab-bar"),
-                cached_symbol!("tool-bar"),
+                symbol_key!("menu-bar"),
+                symbol_key!("tab-bar"),
+                symbol_key!("tool-bar"),
             ]
             .into_iter()
             .any(|name| area.is_key(name))
@@ -649,7 +649,7 @@ impl KeySequenceReader {
             // hold the mouse event that preceded the first level of menu.
             if !self.menu_keys.get(self.read - 1).copied().unwrap_or(false) {
                 interp.set_symbol_value_key(
-                    cached_symbol!("last-nonmenu-event"),
+                    symbol_key!("last-nonmenu-event"),
                     self.keys[self.read - 1],
                 );
             }
@@ -822,8 +822,8 @@ pub(crate) fn read_key_sequence_vs(
 pub(crate) fn switch_frame_event_p(interp: &Interpreter, event: Value) -> bool {
     event.cons_values().is_some_and(|(head, _)| {
         interp
-            .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
-            .is_some_and(|kind| kind.is_key(cached_symbol!("switch-frame")))
+            .get_property_of_symbol_value(head, symbol_key!("event-kind"))
+            .is_some_and(|kind| kind.is_key(symbol_key!("switch-frame")))
     })
 }
 
@@ -903,7 +903,7 @@ pub(crate) fn read_key_sequence(
             {
                 // make_lispy_switch_frame.
                 let switch = Value::list([
-                    Value::Symbol(cached_symbol!("switch-frame").symbol()),
+                    Value::Symbol(symbol_key!("switch-frame").symbol()),
                     interrupted_frame,
                 ]);
                 interp.keyboard_input.kbd_queue.insert(0, switch);

@@ -532,7 +532,7 @@ fn make_profiler_log(interp: &mut Interpreter) -> Result<ProfilerLog, LispError>
     };
     let size = read(interp, "profiler-log-size").clamp(0, i64::from(i32::MAX)) as usize;
     let depth = read(interp, "profiler-max-stack-depth").clamp(0, i64::from(i32::MAX)) as usize;
-    let automatic_gc = Value::Symbol(cached_symbol!("Automatic GC").symbol());
+    let automatic_gc = Value::Symbol(symbol_key!("Automatic GC").symbol());
     ProfilerLog::new(size, depth, automatic_gc).ok_or_else(|| {
         let bytes = size
             .saturating_mul(depth.saturating_add(4))

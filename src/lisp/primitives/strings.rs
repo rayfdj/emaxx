@@ -1293,7 +1293,7 @@ impl<'a> TextPropertyVariables<'a> {
     pub(crate) fn new(interp: &'a Interpreter) -> Self {
         Self {
             interp,
-            category: cached_symbol!("category").with(|symbol| Value::Symbol(*symbol)),
+            category: symbol_key!("category").with(|symbol| Value::Symbol(*symbol)),
             aliases: None,
             defaults: None,
         }
@@ -1446,7 +1446,7 @@ pub(crate) fn overlay_property_with_category(
         // A category symbol gives every property but `category': Fget of
         // the symbol object itself.
         let symbol = crate::lisp::types::maybe_remove_pos(value);
-        if name.is_key(cached_symbol!("category")) && symbol.is_symbol() {
+        if name.is_key(symbol_key!("category")) && symbol.is_symbol() {
             fallback = interp
                 .get_property_of_symbol_value(symbol, prop)
                 .unwrap_or(Value::Nil);

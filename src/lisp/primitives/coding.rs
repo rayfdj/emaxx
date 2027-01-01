@@ -334,15 +334,10 @@ pub(crate) fn coding_attr_of(
         ":encode-translation-table" => attrs.get(coding_attr::ENCODE_TBL),
         ":ascii-compatible-p" => attrs.get(coding_attr::ASCII_COMPAT),
         ":for-unibyte" => attrs.get(coding_attr::FOR_UNIBYTE),
-        ":bom"
-            if attrs.type_is(cached_symbol!("utf-8"))
-                || attrs.type_is(cached_symbol!("utf-16")) =>
-        {
+        ":bom" if attrs.type_is(symbol_key!("utf-8")) || attrs.type_is(symbol_key!("utf-16")) => {
             attrs.get(coding_attr::UTF_BOM)
         }
-        ":endian" if attrs.type_is(cached_symbol!("utf-16")) => {
-            attrs.get(coding_attr::UTF_16_ENDIAN)
-        }
+        ":endian" if attrs.type_is(symbol_key!("utf-16")) => attrs.get(coding_attr::UTF_16_ENDIAN),
         _ => return None,
     })
 }
@@ -384,7 +379,7 @@ fn coding_system_utf16_options(
     coding: &(impl CodingRef + ?Sized),
 ) -> (bool, bool, bool) {
     let big_endian = coding_attr(interp, coding, ":endian")
-        .is_some_and(|endian| endian.is_key(cached_symbol!("big")));
+        .is_some_and(|endian| endian.is_key(symbol_key!("big")));
     let bom = coding_attr(interp, coding, ":bom").unwrap_or(Value::Nil);
     (big_endian, !bom.is_nil(), bom.cons_values().is_some())
 }
@@ -410,11 +405,11 @@ pub(crate) fn coding_system_charset_names(
     let Some(attrs) = interp.coding_system(coding) else {
         return Vec::new();
     };
-    if attrs.type_is(cached_symbol!("iso-2022"))
+    if attrs.type_is(symbol_key!("iso-2022"))
         && attrs.iso_flags() & crate::lisp::eval::coding::ISO_FLAG_FULL_SUPPORT != 0
     {
         interp.iso_2022_charset_list()
-    } else if attrs.type_is(cached_symbol!("emacs-mule")) {
+    } else if attrs.type_is(symbol_key!("emacs-mule")) {
         emacs_mule_charset_list(interp)
     } else {
         attrs_charset_names(interp, attrs)
@@ -578,7 +573,7 @@ pub(crate) fn pre_write_convert(
     env: &mut Env,
 ) -> Result<StringLike, LispError> {
     let old_deactivate_mark = interp
-        .symbol_value_key(cached_symbol!("deactivate-mark"))
+        .symbol_value_key(symbol_key!("deactivate-mark"))
         .unwrap_or(Value::Nil);
     let src_multibyte =
         source.multibyte && (!source.text.is_ascii() || !source.extended_chars.is_empty());
@@ -661,7 +656,7 @@ pub(crate) fn decode_into_work_buffer(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let old_deactivate_mark = interp
-        .symbol_value_key(cached_symbol!("deactivate-mark"))
+        .symbol_value_key(symbol_key!("deactivate-mark"))
         .unwrap_or(Value::Nil);
     let work = code_conversion_save(interp, decoded.multibyte, env)?;
     // The conversion's result is the string made from the work buffer
@@ -845,15 +840,15 @@ pub(crate) fn load_coding_system(
     }
     // The property of the symbol itself, not of its name.
     let form = interp
-        .get_property_of_symbol_value(*value, cached_symbol!("coding-system-define-form"))
+        .get_property_of_symbol_value(*value, symbol_key!("coding-system-define-form"))
         .unwrap_or(Value::Nil);
     if !form.is_nil() {
         interp.put_symbol_property_on(
             &symbol,
-            cached_symbol!("coding-system-define-form").symbol(),
+            symbol_key!("coding-system-define-form").symbol(),
             Value::Nil,
         );
-        interp.safe_funcall(Value::Symbol(cached_symbol!("eval").symbol()), &[form], env)?;
+        interp.safe_funcall(Value::Symbol(symbol_key!("eval").symbol()), &[form], env)?;
     }
     Ok(())
 }
@@ -893,14 +888,14 @@ pub(crate) fn raw_text_coding_system(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> SymbolName {
-    if interp.coding_system_type_is(coding, cached_symbol!("raw-text")) {
+    if interp.coding_system_type_is(coding, symbol_key!("raw-text")) {
         return coding.coding_symbol();
     }
     match coding_eol_type(interp, coding) {
-        None => cached_symbol!("raw-text").symbol(),
+        None => symbol_key!("raw-text").symbol(),
         // A subsidiary of Qraw_text, the symbol interned at startup,
         // whatever the obarray holds under its name now.
-        Some(eol) => coding_variant_name(interp, &cached_symbol!("raw-text").symbol(), Some(eol)),
+        Some(eol) => coding_variant_name(interp, &symbol_key!("raw-text").symbol(), Some(eol)),
     }
 }
 
@@ -2129,7 +2124,7 @@ pub(crate) fn detect_auto_bom_coding(
     source: &detect::DetectSource,
 ) -> Option<SymbolName> {
     if !coding_system_auto_detects_bom(interp, coding)
-        || interp.coding_system_type_is(coding, cached_symbol!("undecided"))
+        || interp.coding_system_type_is(coding, symbol_key!("undecided"))
     {
         return None;
     }
@@ -2654,7 +2649,7 @@ pub(crate) fn char_charset_ordered(
     ch: u32,
 ) -> (SymbolName, u32) {
     if ch <= 0x7F {
-        return (cached_symbol!("ascii").symbol(), ch);
+        return (symbol_key!("ascii").symbol(), ch);
     }
     let unicode_char = ch <= MAX_UNICODE_CHAR;
     // charset.c's walk of the ordered list's ids (CHARSET_FROM_ID), the
@@ -2671,15 +2666,15 @@ pub(crate) fn char_charset_ordered(
         }
         tail = next;
         if unicode_char && crate::lisp::types::eq(tail, non_preferred_head) {
-            return (cached_symbol!("unicode").symbol(), ch);
+            return (symbol_key!("unicode").symbol(), ch);
         }
     }
     // Past the whole list: `emacs' up to MAX_5_BYTE_CHAR, `eight-bit'
     // beyond (both normally answer from inside the list already).
     if ch <= MAX_5_BYTE_CHAR {
-        (cached_symbol!("emacs").symbol(), ch)
+        (symbol_key!("emacs").symbol(), ch)
     } else {
-        (cached_symbol!("eight-bit").symbol(), ch - RAW_BYTE8_BASE)
+        (symbol_key!("eight-bit").symbol(), ch - RAW_BYTE8_BASE)
     }
 }
 
@@ -2780,7 +2775,7 @@ pub(crate) fn decode_translation_table(
     if table.is_nil() {
         return standard;
     }
-    let property = cached_symbol!("translation-table").symbol();
+    let property = symbol_key!("translation-table").symbol();
     let resolve = |value: Value| match value.kind() {
         Kind::Symbol(symbol) => dispatch::misc::bare_symbol_get(interp, &symbol, &property),
         Kind::T => {
@@ -2840,13 +2835,10 @@ fn decode_translation_table_p(interp: &Interpreter, coding: &(impl CodingRef + ?
     }
     match table.kind() {
         Kind::Symbol(name) => interp
-            .get_symbol_property_of(
-                &name,
-                &cached_symbol!("translation-table").with(Clone::clone),
-            )
+            .get_symbol_property_of(&name, &symbol_key!("translation-table").with(Clone::clone))
             .is_some_and(|table| !table.is_nil()),
         Kind::T => interp
-            .get_property_of_symbol_value(Value::T, cached_symbol!("translation-table"))
+            .get_property_of_symbol_value(Value::T, symbol_key!("translation-table"))
             .is_some_and(|table| !table.is_nil()),
         // A list stays a list after its symbols are resolved.
         _ => true,
@@ -2967,7 +2959,7 @@ pub(crate) fn unencodable_char_position_value(
 ) -> Result<Value, LispError> {
     // setup_coding_system reads nil as `undecided'.
     let coding = if args[2].is_nil() {
-        cached_symbol!("undecided").symbol()
+        symbol_key!("undecided").symbol()
     } else {
         load_coding_system(interp, &args[2], env)?;
         checked_coding_symbol(interp, &args[2])?
@@ -2975,14 +2967,14 @@ pub(crate) fn unencodable_char_position_value(
     let canonical = interp
         .coding_system_canonical_name(&coding)
         .ok_or_else(|| coding_system_error(args[2]))?;
-    if interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")) {
+    if interp.coding_system_type_is(&canonical, symbol_key!("raw-text")) {
         return Ok(Value::Nil);
     }
     let ascii_compatible = coding_system_is_ascii_compatible(interp, &canonical);
     // setup_coding_system: a full-support ISO-2022 coding's attributes
     // are set up for Viso_2022_charset_list (setup_iso_safe_charsets).
     if let Some(attrs) = interp.coding_system(&canonical)
-        && attrs.type_is(cached_symbol!("iso-2022"))
+        && attrs.type_is(symbol_key!("iso-2022"))
     {
         iso2022::setup_iso_safe_charsets(interp, attrs);
     }
@@ -3372,7 +3364,7 @@ pub(crate) fn find_coding_systems_region_internal_value(
     // coding.c always supplies these two fallbacks, including when EXCLUDE
     // names them. They do not need a charset-list to preserve the bytes.
     codings.extend([
-        Value::Symbol(cached_symbol!("raw-text").symbol()),
+        Value::Symbol(symbol_key!("raw-text").symbol()),
         Value::symbol("no-conversion"),
     ]);
     Ok(Value::list(codings))
@@ -3467,7 +3459,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(LispError::Signal("Invalid first argument".into()));
     };
     let Some(index) = interp
-        .get_property_of_symbol_value(Value::Symbol(operation_name), cached_symbol!("target-idx"))
+        .get_property_of_symbol_value(Value::Symbol(operation_name), symbol_key!("target-idx"))
         .and_then(|index| index.fixnum())
         .and_then(|index| usize::try_from(index).ok())
     else {
@@ -3480,8 +3472,8 @@ pub(crate) fn find_operation_coding_system_value(
             &[&operation_name.name_text()],
         ));
     }
-    let insert = operation_name.is(cached_symbol!("insert-file-contents"));
-    let network = operation_name.is(cached_symbol!("open-network-stream"));
+    let insert = operation_name.is(symbol_key!("insert-file-contents"));
+    let network = operation_name.is(symbol_key!("open-network-stream"));
     let mut target = args[index + 1];
     let is_string = |value: &Value| matches!(value.kind(), Kind::StringObject(_));
     let valid = is_string(&target)
@@ -3500,7 +3492,7 @@ pub(crate) fn find_operation_coding_system_value(
     if let Some((file, _)) = target.cons_values() {
         target = file;
     }
-    let alist_name = if insert || operation_name.is(cached_symbol!("write-region")) {
+    let alist_name = if insert || operation_name.is(symbol_key!("write-region")) {
         cached_symbol!("file-coding-system-alist")
     } else if network {
         cached_symbol!("network-coding-system-alist")
@@ -3569,7 +3561,7 @@ pub(crate) fn coding_system_p(interp: &Interpreter, value: &Value) -> bool {
     };
     interp.has_coding_system_symbol(&symbol)
         || interp
-            .get_property_of_symbol_value(bare, cached_symbol!("coding-system-define-form"))
+            .get_property_of_symbol_value(bare, symbol_key!("coding-system-define-form"))
             .is_some_and(|form| !form.is_nil())
 }
 
@@ -3583,8 +3575,7 @@ fn charset_preferences(string: &StringLike) -> Vec<Option<SymbolName>> {
     let count = string.text.chars().count();
     let mut preferred = vec![None; count];
     for (start, end, plist) in intervals.iter() {
-        let value =
-            crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("charset"));
+        let value = crate::lisp::primitives::strings::lisp_plist_get(plist, symbol_key!("charset"));
         if let Some(charset) = value.charset_symbol() {
             for slot in preferred.iter_mut().take(end.min(count)).skip(start) {
                 *slot = Some(charset);
@@ -3709,8 +3700,8 @@ fn encode_coding_converted(
         && string.text.is_ascii()
         && string.extended_chars.is_empty()
         && (interp.coding_system_eol_type_value(&canonical) == Some(0)
-            || canonical.name.is(cached_symbol!("no-conversion"))
-            || canonical.name.is(cached_symbol!("binary"))
+            || canonical.name.is(symbol_key!("no-conversion"))
+            || canonical.name.is(symbol_key!("binary"))
             || inhibit_eol_conversion
             || !string.text.contains('\n'));
     // The requested spelling, not the canonical name (the oracle answers
@@ -3796,8 +3787,8 @@ pub(crate) fn coding_requires_flushing(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> bool {
-    interp.coding_system_type_is(coding, cached_symbol!("iso-2022"))
-        || interp.coding_system_type_is(coding, cached_symbol!("ccl"))
+    interp.coding_system_type_is(coding, symbol_key!("iso-2022"))
+        || interp.coding_system_type_is(coding, symbol_key!("ccl"))
 }
 
 /// CODING_REQUIRE_ENCODING of a coding struct set up for CODING (nil
@@ -3818,8 +3809,8 @@ pub(crate) fn coding_requires_encoding(interp: &Interpreter, coding: &Value) -> 
     {
         return true;
     }
-    if !(interp.coding_system_type_is(&canonical, cached_symbol!("undecided"))
-        || interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")))
+    if !(interp.coding_system_type_is(&canonical, symbol_key!("undecided"))
+        || interp.coding_system_type_is(&canonical, symbol_key!("raw-text")))
     {
         return true;
     }
@@ -3883,7 +3874,7 @@ pub(crate) fn decoded_annotation_props(
                 start,
                 end,
                 Value::list([
-                    Value::Symbol(cached_symbol!("charset").symbol()),
+                    Value::Symbol(symbol_key!("charset").symbol()),
                     Value::Symbol(*charset),
                 ]),
             ),
@@ -4107,7 +4098,7 @@ fn decode_coding(
     // attrs = CODING_ID_ATTRS (coding->id): the attribute vector read
     // once, each attribute an AREF of it.
     let attrs = interp.coding_spec_at(canonical_id.spec).attrs();
-    if attrs.type_is(cached_symbol!("undecided"))
+    if attrs.type_is(symbol_key!("undecided"))
         || coding_attr_of(attrs, ":bom").is_some_and(|value| value.cons_values().is_some())
     {
         let src = match text {
@@ -4145,7 +4136,7 @@ fn decode_coding(
     // detection), else check_ascii's (only LF under
     // `inhibit-eol-conversion' or a settled eol), still name an undecided
     // eol's subsidiary, and a dos or mac eol still converts.
-    let utf_8_whole = detection.utf8_whole && attrs.type_is(cached_symbol!("utf-8"));
+    let utf_8_whole = detection.utf8_whole && attrs.type_is(symbol_key!("utf-8"));
     if gap
         && text.is_none()
         && (bytes.is_ascii() || utf_8_whole)
@@ -4221,8 +4212,8 @@ fn decode_coding(
             string,
             &settled,
             !dst_multibyte
-                && (attrs.type_is(cached_symbol!("raw-text"))
-                    || attrs.type_is(cached_symbol!("undecided"))),
+                && (attrs.type_is(symbol_key!("raw-text"))
+                    || attrs.type_is(symbol_key!("undecided"))),
             eol_dos,
         )?,
         None => {

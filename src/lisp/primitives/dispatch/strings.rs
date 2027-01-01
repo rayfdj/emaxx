@@ -794,7 +794,7 @@ fn char_code_property_entry(
 /// chartab.c's UNIPROP_TABLE_P: a `char-code-property-table' with its
 /// five extra slots.
 fn uniprop_table_p(table: CharTableRef) -> bool {
-    cached_symbol!("char-code-property-table")
+    symbol_key!("char-code-property-table")
         .with(|symbol| crate::lisp::types::eq(table.purpose(), Value::Symbol(*symbol)))
         && table.extra_count() == 5
 }

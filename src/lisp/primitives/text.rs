@@ -74,12 +74,12 @@ pub(crate) fn digest_hex(bytes: &[u8]) -> String {
 /// as `md5' reads them without a coding system or NOERROR.
 /// fns.c:secure_hash's algorithms, chosen by EQ to their symbols.
 const SECURE_HASH_ALGORITHMS: [crate::lisp::types::symbols::SymbolKey; 6] = [
-    cached_symbol!("md5"),
-    cached_symbol!("sha1"),
-    cached_symbol!("sha224"),
-    cached_symbol!("sha256"),
-    cached_symbol!("sha384"),
-    cached_symbol!("sha512"),
+    symbol_key!("md5"),
+    symbol_key!("sha1"),
+    symbol_key!("sha224"),
+    symbol_key!("sha256"),
+    symbol_key!("sha384"),
+    symbol_key!("sha512"),
 ];
 
 pub(crate) fn secure_hash_value(
@@ -329,7 +329,7 @@ pub(crate) fn buffer_display_table(
     .into_iter()
     .find_map(|key| match interp.symbol_value_key(key)?.kind() {
         Kind::CharTable(table)
-            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
+            if table.has_purpose(symbol_key!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }

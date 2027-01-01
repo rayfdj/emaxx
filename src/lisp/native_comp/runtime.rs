@@ -48,11 +48,11 @@ fn native_type_symbol_word(index: usize) -> NativeWord {
     // These are references to the actual interned symbols, like GNU's
     // Qsymbol/Qinteger constants, rather than separate native identities.
     let symbol = match index {
-        NATIVE_TYPE_SYMBOL => cached_symbol!("symbol"),
-        NATIVE_TYPE_INTEGER => cached_symbol!("integer"),
-        NATIVE_TYPE_STRING => cached_symbol!("string"),
-        NATIVE_TYPE_CONS => cached_symbol!("cons"),
-        NATIVE_TYPE_FLOAT => cached_symbol!("float"),
+        NATIVE_TYPE_SYMBOL => symbol_key!("symbol"),
+        NATIVE_TYPE_INTEGER => symbol_key!("integer"),
+        NATIVE_TYPE_STRING => symbol_key!("string"),
+        NATIVE_TYPE_CONS => symbol_key!("cons"),
+        NATIVE_TYPE_FLOAT => symbol_key!("float"),
         _ => unreachable!("a scalar type has one of the declared symbols"),
     };
     symbol.with(|symbol| Value::Symbol(*symbol).word())
@@ -1302,11 +1302,11 @@ pub(crate) fn gc_tuning(interpreter: &Interpreter) -> (i64, Option<f64>) {
         std::sync::atomic::Ordering::Relaxed,
     );
     let threshold = interpreter
-        .symbol_value_key(cached_symbol!("gc-cons-threshold"))
+        .symbol_value_key(symbol_key!("gc-cons-threshold"))
         .and_then(|value| value.integer_value())
         .unwrap_or(NATIVE_GC_DEFAULT_THRESHOLD);
     let percentage = match interpreter
-        .symbol_value_key(cached_symbol!("gc-cons-percentage"))
+        .symbol_value_key(symbol_key!("gc-cons-percentage"))
         .map(|v| v.kind())
     {
         Some(Kind::Float(value)) => Some(value.get()),
@@ -4361,11 +4361,11 @@ pub(super) extern "C" fn direct_native_autoload_do_load(
     }
     let head = unsafe { native_car(fundef) };
     if head & TAG_MASK != TAG_VECTORLIKE
-        && head != cached_symbol!("autoload").with(|symbol| Value::Symbol(*symbol).word())
+        && head != symbol_key!("autoload").with(|symbol| Value::Symbol(*symbol).word())
     {
         return fundef;
     }
-    let macro_word = cached_symbol!("macro").with(|symbol| Value::Symbol(*symbol).word());
+    let macro_word = symbol_key!("macro").with(|symbol| Value::Symbol(*symbol).word());
     if head & TAG_MASK != TAG_VECTORLIKE && macro_only == macro_word {
         let mut tail = fundef;
         for _ in 0..4 {
@@ -6132,7 +6132,7 @@ fn invoke_native_symbol_value(active: &ActiveCall, word: NativeWord) -> Option<N
         // data.c:Fsymbol_value uses the original SYMBOL in xsignal1,
         // not the name of the final cell reached through a variable alias.
         LispErrorKind::Void(_) => LispError::SignalValue(Value::list([
-            Value::Symbol(cached_symbol!("void-variable").symbol()),
+            Value::Symbol(symbol_key!("void-variable").symbol()),
             Value::Symbol(symbol),
         ])),
         _ => error,
@@ -6762,7 +6762,7 @@ extern "C" fn runtime_wrong_type_argument(predicate: NativeWord, value: NativeWo
                 .check_symbol()
                 .map_err(|_| wrong_type_argument("symbolp", predicate))?;
             Err::<(), _>(LispError::SignalValue(Value::list([
-                Value::Symbol(cached_symbol!("wrong-type-argument").symbol()),
+                Value::Symbol(symbol_key!("wrong-type-argument").symbol()),
                 predicate,
                 value,
             ])))
@@ -12453,7 +12453,7 @@ mod tests {
         );
 
         interpreter.set_global_binding_key(
-            cached_symbol!("overriding-plist-environment"),
+            symbol_key!("overriding-plist-environment"),
             Value::list([Value::cons(
                 symbol,
                 Value::list([property, Value::Integer(99)]),
@@ -12473,7 +12473,7 @@ mod tests {
         );
 
         interpreter.set_global_binding_key(
-            cached_symbol!("overriding-plist-environment"),
+            symbol_key!("overriding-plist-environment"),
             Value::list([Value::cons(symbol, Value::list([property, Value::Nil]))]),
         );
         assert_eq!(
@@ -13968,7 +13968,7 @@ mod tests {
                 &crate::lisp::types::SymbolName::intern_str("value-error-final"),
             )
             .expect("extend the alias chain after its first link was installed");
-        interpreter.set_global_binding_key(cached_symbol!("symbols-with-pos-enabled"), Value::T);
+        interpreter.set_global_binding_key(symbol_key!("symbols-with-pos-enabled"), Value::T);
         let uninterned = crate::lisp::primitives::call(
             &mut interpreter,
             "make-symbol",
@@ -14049,7 +14049,7 @@ mod tests {
             &mut environment,
         )
         .expect("position an unbound symbol");
-        interpreter.set_global_binding_key(cached_symbol!("symbols-with-pos-enabled"), Value::Nil);
+        interpreter.set_global_binding_key(symbol_key!("symbols-with-pos-enabled"), Value::Nil);
         for invalid in [Value::Integer(7), positioned] {
             for target in [
                 None,
@@ -14665,10 +14665,8 @@ mod tests {
         let previous_debugger = interpreter
             .symbol_value_cell("debugger")
             .expect("the debugger variable has a default value");
-        interpreter.set_global_binding_key(
-            cached_symbol!("debugger"),
-            Value::BuiltinFunc("list".into()),
-        );
+        interpreter
+            .set_global_binding_key(symbol_key!("debugger"), Value::BuiltinFunc("list".into()));
 
         // (funcall 'backtrace-debug 0 t) marks its own frame, the native
         // Ffuncall's, which enters the debugger with (exit t) on its way
@@ -14687,7 +14685,7 @@ mod tests {
             )
             .expect("backtrace-debug marks the active native Ffuncall frame");
 
-        interpreter.set_global_binding_key(cached_symbol!("debugger"), previous_debugger);
+        interpreter.set_global_binding_key(symbol_key!("debugger"), previous_debugger);
         assert_eq!(result, Value::list([Value::symbol("exit"), Value::T]));
         assert_eq!(interpreter.backtrace_frames_len(), 0);
         assert_eq!(interpreter.lisp_eval_depth, 0);
@@ -15504,7 +15502,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let mut environment = Env::new();
         let handlers = Value::list([Value::cons(Value::string("x"), Value::symbol("first"))]);
-        interpreter.set_global_binding_key(cached_symbol!("file-name-handler-alist"), handlers);
+        interpreter.set_global_binding_key(symbol_key!("file-name-handler-alist"), handlers);
         let mut heap = NativeHeap::new();
         heap.begin_call();
         let word = heap.encode(&handlers).expect("encode handlers");
@@ -18681,7 +18679,7 @@ mod tests {
 
         let mut interpreter = Interpreter::new();
         let mut environment = Env::new();
-        interpreter.set_global_binding_key(cached_symbol!("case-fold-search"), Value::Nil);
+        interpreter.set_global_binding_key(symbol_key!("case-fold-search"), Value::Nil);
         let punctuation = Value::cons(Value::Integer(1), Value::Nil);
         let word = Value::cons(Value::Integer(2), Value::Nil);
         let table = CharTableRef::new(Value::symbol("syntax-table"), punctuation, 0);
@@ -20550,7 +20548,7 @@ mod tests {
             .to_vec()
             .expect("alist")
             .into_iter()
-            .find(|entry| entry.car().expect("pair").is_key(cached_symbol!("name")))
+            .find(|entry| entry.car().expect("pair").is_key(symbol_key!("name")))
             .expect("name parameter");
         assert_eq!(pair.cdr().expect("parameter value").word(), name.word());
     }

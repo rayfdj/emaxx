@@ -1478,7 +1478,7 @@ slots: `with` (its 99 sites read `symbol`), `held`, `intern`, `get`,
 of mark_names; `position_in` is a chain of compares with constants.
 
 The 371 keep today's mechanism under a name of their own (`SlotKey`
-and a macro beside `cached_symbol!`): the name list (371), the
+and the macro `cached_symbol!`, kept for them): the name list (371), the
 editor's slots, ACTIVE_KEYS, `with`, `held`, `symbol`, `intern`,
 `get`.  The 86 parameters, fields and constant arrays typed
 SymbolKey outside types/symbols.rs are generic over the two kinds or
@@ -1873,9 +1873,9 @@ this round.
   key at run time from MINIBUF_SAVE_VARIABLES' strings (1433-1439),
   take five constants: the four slot keys in one array and
   `overriding-local-map`, the DEFSYM, apart.  *A name's kind is its
-  target's.*  `cached_symbol!` checks at compile time that its name
-  is in the list of DEFSYM keys, and so an entry of the target's
-  table; the slot macro that its name is in the slot list, and so
+  target's.*  The DEFSYM keys' macro checks at compile time that its
+  name is in the list of DEFSYM keys, and so an entry of the target's
+  table; the slots' macro that its name is in the slot list, and so
   not an entry: each site is checked against the table of the target
   it is compiled for.  GNU's own form is that the file naming Qfoo
   is compiled only where foo is a DEFSYM, and 14 of the 17 keys of
@@ -1907,6 +1907,41 @@ this round.
   limit, to state in the stage's record and in HANDOVER:** the
   Darwin table is derived on Linux (§3) and unconfirmed until its
   regeneration test runs on a Mac holding the Darwin oracle build.
+  *As built (round 482).*  The slots' macro keeps the name every site
+  had, `cached_symbol!` (884 sites: 852 on lines the round leaves as
+  they were, 25 on lines its hand commits rewrote, 7 new), and the
+  DEFSYM keys' sites are the ones renamed, to `symbol_key!` (1,929);
+  `SlotKey::new` has 5 sites and `SymbolKey::new` 7, each in a
+  constant (outside one the search is made at run time and a wrong
+  name is not caught by the build: the review's F3).  The design
+  renamed the slots' sites instead; one slot key's name, print.c
+  2870's DEFVAR_BOOL `print-integers-as-characters`, is also the name
+  of an ERT test, and the round audit stops a round whose added lines
+  name one (H2), so its two lines must stay as they were: the site in
+  primitives/print.rs, and its line in the list.  No DEFSYM key's name
+  is an ERT test's.  For the same reason the slot list stays where
+  KEY_NAMES was, in KEY_NAMES' order, and the DEFSYM keys' list is a
+  file of its own (types/defsym_key_names.rs), which B5 deletes.  A
+  later stage that rewrites that site or that line meets the same
+  finding.  *What a Lisp program sees of B1*, where the design said
+  nothing (the review's F1 and F5): the 32 names off the lists are no
+  longer interned before the editor's construction marks its symbols,
+  so they are mapped symbols of the image and not heap records.  After
+  `-Q --batch`, `(garbage-collect)` answers (symbols 48 1103 15) and
+  (strings 32 1716 367) where the base answered (symbols 48 1135 4)
+  and (strings 32 1748 420); GNU answers (symbols 48 1737 0), which is
+  B6's criterion.  `mapatoms` visits the same 17,833 names with 13
+  pairs of one bucket in the other order, the keys being interned in
+  the lists' new order.  *Where the two kinds meet in one test* (the
+  review's F2 and F4): an array of keys of both kinds became two, and
+  a search of the second after a miss in the first costs position_in's
+  all_held call again; is_forwarded_eval_cell takes its array by the
+  name, layout_neutral_property searches its 21 in one pass and in the
+  old order, the DEFSYM keys on either side of the three slot keys
+  (`is_among`), and update_forwarded_eval_cell walks the six DEFSYM
+  keys first, so `quit-flag` is found seventh where it was first
+  (callint 176 instructions a unit more, startup 4,455 fewer): a trade
+  kept.
 - **B2. Only an editor holds lispsym's symbols; its contents are the
   whole cell** (about 450; three entries still).  Scope:
   `Symbols::default` files nothing (define_lispsym, types/symbols.rs

@@ -1351,7 +1351,7 @@ pub(crate) fn float_to_string(interp: &Interpreter, data: f64) -> String {
         return crate::lisp::types::format_float(data);
     }
     let spec = interp
-        .symbol_value_key(cached_symbol!("float-output-format"))
+        .symbol_value_key(symbol_key!("float-output-format"))
         .and_then(|format| match format.kind() {
             Kind::StringObject(state) => float_output_spec(state.borrow().bytes()),
             _ => None,

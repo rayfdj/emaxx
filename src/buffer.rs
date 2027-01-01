@@ -1366,37 +1366,44 @@ impl std::error::Error for BufferError {}
 /// `composition', the prefixes, `category' and those not known) may
 /// change how text is laid out.
 pub(crate) fn layout_neutral_property(name: Value) -> bool {
-    use crate::lisp::cached_symbol;
-    use crate::lisp::types::symbols::SymbolKey;
-    const NEUTRAL: [SymbolKey; 21] = [
-        cached_symbol!("fontified"),
-        cached_symbol!("face"),
-        cached_symbol!("font-lock-face"),
+    use crate::lisp::types::symbols::{SlotKey, SymbolKey};
+    use crate::lisp::{cached_symbol, symbol_key};
+    // GNU has DEFSYMs for eighteen of the names and none for the three
+    // multiline ones, which stand after the first three.
+    const NEUTRAL_FIRST: [SymbolKey; 3] = [
+        symbol_key!("fontified"),
+        symbol_key!("face"),
+        symbol_key!("font-lock-face"),
+    ];
+    const NEUTRAL_LISP: [SlotKey; 3] = [
         cached_symbol!("font-lock-multiline"),
         cached_symbol!("jit-lock-defer-multiline"),
-        cached_symbol!("syntax-table"),
         cached_symbol!("syntax-multiline"),
-        cached_symbol!("mouse-face"),
-        cached_symbol!("help-echo"),
-        cached_symbol!("pointer"),
-        cached_symbol!("keymap"),
-        cached_symbol!("local-map"),
-        cached_symbol!("rear-nonsticky"),
-        cached_symbol!("front-sticky"),
-        cached_symbol!("read-only"),
-        cached_symbol!("field"),
-        cached_symbol!("point-entered"),
-        cached_symbol!("point-left"),
-        cached_symbol!("modification-hooks"),
-        cached_symbol!("insert-in-front-hooks"),
-        cached_symbol!("insert-behind-hooks"),
+    ];
+    const NEUTRAL_REST: [SymbolKey; 15] = [
+        symbol_key!("syntax-table"),
+        symbol_key!("mouse-face"),
+        symbol_key!("help-echo"),
+        symbol_key!("pointer"),
+        symbol_key!("keymap"),
+        symbol_key!("local-map"),
+        symbol_key!("rear-nonsticky"),
+        symbol_key!("front-sticky"),
+        symbol_key!("read-only"),
+        symbol_key!("field"),
+        symbol_key!("point-entered"),
+        symbol_key!("point-left"),
+        symbol_key!("modification-hooks"),
+        symbol_key!("insert-in-front-hooks"),
+        symbol_key!("insert-behind-hooks"),
     ];
     // EQ to each: the bare symbol, a symbol with position's while
     // `symbols-with-pos-enabled' is set, compared with the keys' slots.
     let Some(symbol) = crate::lisp::types::eq_dispatch(name).symbol_cell() else {
         return false;
     };
-    SymbolKey::position_in(&NEUTRAL, &symbol).is_some() || cursor_sensor_functions(symbol)
+    crate::lisp::types::symbols::is_among(&NEUTRAL_FIRST, &NEUTRAL_LISP, &NEUTRAL_REST, &symbol)
+        || cursor_sensor_functions(symbol)
 }
 
 /// The symbol the initial obarray holds as `cursor-sensor-functions', a

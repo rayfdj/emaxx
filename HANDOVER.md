@@ -489,6 +489,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   B"), decided for an editor's obarray alone holding lispsym's symbols
   and one table a target; wip/r453's work comes in with B4 and B6.  B1
   is next.
+  Round 482: B1, lispsym's names as one generated table a target with
+  its regeneration check, and the keys in two kinds, the DEFSYM keys
+  (`symbol_key!') and the slot keys (`cached_symbol!'), each checked at
+  compile time against the target's table; both kinds are still slots.
+  The Darwin table is unconfirmed until its check runs on a Mac.  B2 is
+  next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -29777,6 +29783,163 @@ setup_process_coding_systems's check now refuses). A 13-form
   slot.  **Validation**: no source or test changed; the round audit
   reports no hard finding (no changed line of source or test); the
   plan's lines are within the file's width.  B1 is next.
+- **Round 482: the mirrors stage R17a7 under option B, stage B1:
+  lispsym's names, a table a target, and the keys in two kinds (M2, A4.1
+  and A4.2; not closed).**  **What**: B1 adds what stages B2 to B7 read
+  and changes nothing a Lisp program sees.  *The tables* (375ab9ae):
+  `LISPSYM_NAMES' is globals.h's defsym_name[], one generated table a
+  target (types/generated_lispsym_names_<target>.rs; Linux 1,735 names,
+  Darwin 1,661), selected as the native subrs' tables are.  The
+  generator, compat/generate_lispsym_names.el, runs GNU's own rule,
+  `make-docfile -d SRC -g OBJECTS' (src/Makefile.in 714-716), over a
+  committed object list (compat/lispsym_objects_<target>.txt; 93 objects
+  and 86).  The anti-cheat check lispsym_names_match_fresh_regeneration,
+  registered beside the DEFSYM manifest's and run with no skip, requires
+  for the target compiled for that the generator's output is the
+  committed table byte for byte, that the committed list is $(doc_obj)
+  of ../emacs/src/Makefile, and that the compiled table is defsym_name[]
+  of ../emacs/src/globals.h.  *The keys* (8ffba137, f85d6bee): KEY_NAMES
+  is two lists, the DEFSYM keys (types/defsym_key_names.rs; 744 on
+  Linux, 731 on Darwin) and the slot keys (354 and 353), and two types,
+  `SymbolKey' and `SlotKey', whose common code is a trait's; a constant
+  block checks at compile time that every DEFSYM key is an entry of the
+  target's table and that no slot key is one, so a site that names a key
+  by the other kind's macro does not compile.  Both kinds are still
+  slots of the selected editor.  Three sites compiled for both targets
+  take their key under `cfg' (`tool-bar-style', `frame-title-format',
+  `icon-title-format'); inotify.c's 14 keys are Linux's alone, as their
+  one function is.  The 32 key names no site read leave the lists
+  (3c185347); a cli_parity guard,
+  the_names_the_key_list_alone_interned_stay_interned (9ace5e8f), shows
+  GNU's `-Q' and Emaxx intern each still.  minibuf.c's saved variables
+  are five key constants where completion.rs made each key at run time
+  by a search of the key names (89a63b36).  *The macros* (a46958b0,
+  0a2dc8d6): a slot key's site is written `cached_symbol!' (884 sites,
+  852 of them on lines the round leaves as they were) and a DEFSYM key's
+  `symbol_key!' (1,929); `SlotKey::new' has 5 sites and `SymbolKey::new'
+  7, each in a constant.  **The audit's hard findings, and what was
+  built otherwise than designed**: the design renamed the slots' sites
+  and wrote both lists anew.  One slot key's name, print.c 2870's
+  DEFVAR_BOOL `print-integers-as-characters', is also an ERT test's name
+  in the frozen inventory, and the round audit's H2 stops a round whose
+  added lines name one: two hard findings at the implementer's
+  hand-back, the variable's site in print_flag and its line in the list.
+  No DEFSYM key's name is an ERT test's.  The findings were removed as
+  2a4a7c81 removed the subrs' twelve, each name once on its unchanged
+  line: the slot list stays where KEY_NAMES was, in KEY_NAMES' order,
+  the DEFSYM keys' list is a file of its own, and the two macros' names
+  are given the other way round.  The plan's B1 carries an "As built
+  (round 482)" note (b52e30f5).  tools/round_audit.py is unchanged.
+  **Evidence limits**: the Darwin table is derived on Linux, from the
+  pinned source and the object list of the Darwin rebuild's Makefile; it
+  is unconfirmed until the regeneration check runs on a Mac holding the
+  Darwin oracle build.  CI's macos-build (run 53023559002 on b52e30f5)
+  stops in `cargo check' at M5's errors, 21 in the library and 28 with
+  its tests, none in a file of the keys and the same 33 lines as the
+  base's run (53028583354 on c72edfd7), so the crate's own compile-time
+  checks did not run for Darwin: the two lists, the table and the checks
+  were compiled alone for aarch64-apple-darwin (731, 353 and 1,661; a
+  slot key made an entry stops that build by its name), and a script
+  over the 2,821 literal sites finds each of its target's kind but the
+  14 of inotify's function and the other target's arm of the three `cfg'
+  sites.  **What a Lisp program sees**, where the design said nothing
+  (the review's F1 and F5): the 32 names off the lists are no longer
+  interned before the editor's construction marks its symbols, so they
+  are mapped symbols of the image and not heap records.  After `-Q
+  --batch', `(garbage-collect)' answers (symbols 48 1103 15) and
+  (strings 32 1716 367) where the base answered (symbols 48 1135 4) and
+  (strings 32 1748 420); GNU answers (symbols 48 1737 0), B6's
+  criterion.  `mapatoms' visits the same 17,833 names with 13 pairs of
+  one bucket in the other order.  Nothing else of the review's battery
+  differs (72 names' rows, digests over both lists, the obarray's
+  counts, unintern and intern, symbols-consed, gcs-done), on the first
+  load and after a dump and a load.  **Cost** (releases built in one
+  tree; instructions a unit against the base's; the log's sections 12
+  and 13): where an array of keys of both kinds had become two, a search
+  of the second after a miss in the first paid position_in's all_held
+  call again.  is_forwarded_eval_cell was 272 a unit dearer in killall
+  and 523 in callint, and load_forwarded_bindings 874 in callint through
+  the two arrays chained: 49ac1fc1 lets the name say which array is
+  searched and loops over the two in turn.  layout_neutral_property was
+  171 dearer for a put and a removal of `font-lock-multiline' and 22.6
+  for a property that is none of its 21 (the review's F2, by its
+  probes): 3d64aa5b's `is_among' searches the DEFSYM keys on either side
+  of the three slot keys in one pass, the order the one array had (+0.8,
+  +0.1 and +0.7 for the multiline names, none of them and `face'; a
+  chain of `symbol.is' and the two arrays in one pass, either first,
+  were measured and dropped).  Six sites called `SymbolKey::new' or
+  `SlotKey::new' outside a constant, where the name is searched at run
+  time and a wrong kind is not caught by the build (F3); two ran a
+  search of the 354 slot names at every minibuffer entry: 85c550c1
+  writes each with its macro.  The final release: callint 44,066 below
+  the base (1,158,615 to 1,114,549), read_minibuf -28,335 and
+  unwind_active_minibuffer -16,240, the search of the key names at every
+  minibuffer entry and exit being gone; eleven probes within 1.1,
+  replace-match -1.8, lex-rec -15.8 (the conservative scan's functions).
+  Above the base and not the keys': killall +337.8, all of it
+  op_in_place, whose instructions are the same in the base and in every
+  head build: 20 of them, the probe of the 256-entry table of a
+  primitive's name facts indexed by the address of the name's text, run
+  once more in each of its 17 calls a unit, the linker having put that
+  text where its bucket is another's (the first three head builds have
+  the base's count); callint-p +23.5 and string-match +4.0, memcmp
+  called as often and dearer by where the compared names lie; mapcar-bc
+  +5.8, within the probe's spread (four runs of the base alone read
+  33,484.7 to 33,502.4); startup +20,445 in the probes' run and -10,464
+  read again (the base alone read 111,447,874 to 111,477,243 in four
+  runs), the keys' and the forwarded variables' functions together
+  12,244 lower, mem_find 42,843 higher and standard_hash_entry 15,520
+  with the same calls (what a scanned word points into, and where a key
+  hashes, differ with the image's order of objects).  *A trade kept*
+  (F4): update_forwarded_eval_cell walks the six DEFSYM keys first, so
+  `quit-flag' is found seventh where it was first, 176 a unit more on
+  callint, and 4,455 fewer at startup; the walk goes when the variables
+  are forwarded as GNU's are.  **Review** (one reviewer, at 49ac1fc1;
+  m2/r482-review.md in the notes): no high finding, three medium (F1,
+  F2, F3 above) and five low (F4; F5 with F1; the plan's count of sites
+  on unchanged lines, corrected; the guard's comment on GNU's kinds of
+  the 32 names, 78a95f3f; two commit subjects over 72 columns and a flag
+  miscounted in a message, not amendable).  It remade both tables and
+  both mechanical commits identically, failed the regeneration check
+  with nine mutations each at the right check, found the lists exact
+  (744 + 354 + 32) and the ERT-named variable whole on its two unchanged
+  lines, nothing split or hidden, and judged the rework a removal of the
+  finding and no concealment.  **Checks**: rustfmt and clippy (all
+  targets, all features, -D warnings) clean.  The non-root gate passed
+  on its third run (r482c, on df535a23): library 3,922 passed, 0 failed,
+  2 ignored; integration 394; binaries 63; doctests 9 and 31
+  compile-fail.  *The first run* (r482a, on 45c6424a) failed at one test
+  of cli_parity, cached_symbol_keys_name_symbols_gnu_has_interned, which
+  read the key list as text by the name it had before the split and
+  found nothing: the round's own regression, which no filter run before
+  the gate had reached (the reviewer's whole run could not be made).
+  63c421ad makes the test read both lists, a name a line, and assert
+  each list's size (over 700 and over 300, where it asserted over 300
+  for the one).  The gate stops its integration stage at the first
+  failing target; the six targets after cli_parity and the doctests were
+  run by hand before the next gate and passed.  *The second run* (r482b,
+  on 63c421ad) ran its library groups across midnight UTC into 2027 and
+  failed at
+  copyright_update_updates_last_notice_when_searching_from_end, a test
+  of the base that expected "Copyright 2021, 2026 FSF": not the round's
+  subject, but from 2027 on no gate and no Rust validation passes
+  without it on any branch, so it is fixed here.  df535a23 makes the
+  expected text with the local year of the host's clock, read outside
+  the Lisp under test; copyright.el 184 reads the year by
+  format-time-string of "%Y" and GNU's own test of the notice
+  (copyright-tests.el 65-75) expects that year.  A search of the tests
+  found no other bound to the year, and the third gate's other groups,
+  the first to run in 2027, passed.  **Audit**: `python3
+  tools/round_audit.py --base c72edfd7' at df535a23 reports no hard
+  finding: 10,566 changed lines (most of them the two mechanical
+  commits'), tests +2/-0, assertions +18/-4.  The four assertions it
+  lists as changed (R8): three of eval/variables.rs's checks of the
+  forwarded variables, whose message is written from the name and whose
+  test is the same, and the key test's size check, now two.  Its other
+  soft lists name the two tables' statics (GNU's defsym_name[], one a
+  target), the generator and the object lists, src/anti_cheat.rs for the
+  new check, and six `unwrap_or' lines moved by the renames.  Sixteen
+  commits and this entry's, all the owner's; nothing under .github.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34988,6 +35151,37 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 482), outside the round.**  The
+  round audit's H2 cannot tell a GNU name from an ERT test called after
+  it: compat/oracle_tests_all.txt lists `print-integers-as-characters',
+  print.c's DEFVAR_BOOL, so any round that rewrites that variable's site
+  (primitives/print.rs, print_flag) or a line naming it (the slot list,
+  eval.rs's and file_io.rs's lists of the printer's variables, the
+  generated tables) meets a hard finding and has to leave those lines as
+  they are; six subr names are the like (round 457's entry).
+  lisp::eval::tests::uninterned_symbols's
+  coding_types_and_eol_types_are_their_symbols_not_their_names depends
+  on the test process's locale: it fails with no locale variable set and
+  passes under LANG=C LC_ALL=C, which the gate sets.
+  `tool-bar-get-system-style' is xsettings.c's DEFUN, which the Darwin
+  build does not compile, and its dispatch arm is compiled for both
+  targets (dispatch/display.rs).  rustfmt is not a fixed point on
+  primitives/loading.rs 616-624 (a line it cannot break): reformatting
+  after a rename and back gives another layout.  find_interned's table
+  of names by address (AddressNames) is indexed by the text's address,
+  so how often a name interned at use takes the search of the buckets
+  goes by where the linker puts its text (callint: 627 instructions a
+  unit between two builds of one source but for one file); B7 removes
+  most such sites.  The table of a primitive's name facts is indexed by
+  a hash of the address of its name's text too (256 entries, probed
+  linearly, inlined in the bytecode's op_in_place): where the linker
+  puts a text in a taken bucket each lookup probes twice, 20
+  instructions a call, killall 338 a unit in this round's last three
+  builds and none in its first three.  `(symbol-plist 'parent-frame)'
+  has two elements in GNU and none in Emaxx, in the base as in the head
+  (the review's battery).  CI's macos-build stops at M5's errors on the
+  base as on the head, so no stage's Darwin criterion can be read off
+  that job until they are fixed.
 - **Found after the scope lock (round 481), outside the round.**  One
   line each, what the plan's stages B1 to B7 do not take (the plan's
   part 12 lists the rest with the stage that fixes each): the selected

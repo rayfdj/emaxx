@@ -245,7 +245,7 @@ impl CharTableRef {
     pub(crate) fn is_display_table(&self) -> bool {
         const DISP_TABLE_EXTRA_SLOTS: usize = 6;
         self.extra_count() == DISP_TABLE_EXTRA_SLOTS
-            && self.has_purpose(crate::lisp::cached_symbol!("display-table"))
+            && self.has_purpose(crate::lisp::symbol_key!("display-table"))
     }
 
     /// disptab.h:DISP_CHAR_VECTOR.  An ASCII character is answered by
@@ -274,7 +274,7 @@ impl CharTableRef {
     /// itself, as EQ with Qchar_code_property_table.
     pub(crate) fn is_uniprop(&self) -> bool {
         self.extra_count() == 5
-            && cached_symbol!("char-code-property-table")
+            && symbol_key!("char-code-property-table")
                 .with(|symbol| crate::lisp::types::eq(self.purpose(), Value::Symbol(*symbol)))
     }
 

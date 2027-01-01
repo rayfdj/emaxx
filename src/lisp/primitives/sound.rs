@@ -100,10 +100,10 @@ fn parse_sound(sound: Value) -> Result<Option<SoundAttributes>, LispError> {
     let get =
         |key: crate::lisp::types::symbols::SymbolKey| super::strings::lisp_plist_get(plist, key);
     let (file, data, device, volume) = (
-        get(cached_symbol!(":file")),
-        get(cached_symbol!(":data")),
-        get(cached_symbol!(":device")),
-        get(cached_symbol!(":volume")),
+        get(symbol_key!(":file")),
+        get(symbol_key!(":data")),
+        get(symbol_key!(":device")),
+        get(symbol_key!(":volume")),
     );
     if !file.is_string() && !data.is_string() {
         return Ok(None);

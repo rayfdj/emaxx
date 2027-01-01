@@ -12,7 +12,7 @@ fn max_standard_fringe_bitmaps() -> i64 {
 /// holds, when it is a standard bitmap's or one defined now; else none.
 fn lookup_fringe_bitmap(interp: &Interpreter, bitmap: &Value) -> Option<i64> {
     let number = interp
-        .get_property_of_symbol_value(*bitmap, cached_symbol!("fringe"))?
+        .get_property_of_symbol_value(*bitmap, symbol_key!("fringe"))?
         .integer_value()?;
     // max_used_fringe_bitmap: one past the highest number in use.
     let max_used = interp
@@ -86,9 +86,9 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
         align = head;
     }
     if !align.is_nil()
-        && !align.is_key(cached_symbol!("top"))
-        && !align.is_key(cached_symbol!("bottom"))
-        && !align.is_key(cached_symbol!("center"))
+        && !align.is_key(symbol_key!("top"))
+        && !align.is_key(symbol_key!("bottom"))
+        && !align.is_key(symbol_key!("center"))
     {
         return Err(LispError::Signal("Bad align argument".into()));
     }
@@ -116,7 +116,7 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
         if let Some(symbol) = symbol.symbol_cell() {
             interp.put_symbol_property_on(
                 &symbol,
-                cached_symbol!("fringe").symbol(),
+                symbol_key!("fringe").symbol(),
                 Value::Integer(bitmap_id),
             );
         }
@@ -172,7 +172,7 @@ fn destroy_fringe_bitmap(
     } else {
         interp.fringe_bitmap_states.remove(index);
         if let Some(symbol) = symbol.symbol_cell() {
-            interp.put_symbol_property_on(&symbol, cached_symbol!("fringe").symbol(), Value::Nil);
+            interp.put_symbol_property_on(&symbol, symbol_key!("fringe").symbol(), Value::Nil);
         }
         let bitmaps = interp
             .symbol_value_key(cached_symbol!("fringe-bitmaps"))
@@ -202,7 +202,7 @@ fn standard_oblookup(
     if args.get(1).is_some_and(|obarray| !obarray.is_nil()) {
         return None;
     }
-    let obarray = interp.forwarded_c_value_key(cached_symbol!("obarray"))?;
+    let obarray = interp.forwarded_c_value_key(symbol_key!("obarray"))?;
     if !crate::lisp::primitives::completion::is_initial_obarray(&obarray)
         || interp
             .symbol_value_key(cached_symbol!("read-symbol-shorthands"))
@@ -459,11 +459,11 @@ define_dispatch!(
                     .first()
                     .filter(|source| !source.is_nil())
                     .cloned()
-                    .or_else(|| interp.symbol_value_key(cached_symbol!("standard-input")))
+                    .or_else(|| interp.symbol_value_key(symbol_key!("standard-input")))
                     .unwrap_or(Value::Nil);
                 // lread.c:Fread and Fread_positioning_symbols share these
                 // defaults and resolve read-minibuffer through its cell.
-                if matches!(source.kind(), Kind::T) || source.is_key(cached_symbol!("read-char")) {
+                if matches!(source.kind(), Kind::T) || source.is_key(symbol_key!("read-char")) {
                     call_named_function(
                         interp,
                         "read-minibuffer",
@@ -574,7 +574,7 @@ define_dispatch!(
                 // In supported Emaxx use the Lisp runtime is owned by the batch
                 // process.  GNU uses safe_run_hooks in this mode: an ordinary
                 // hook error is reported but cannot cancel orderly shutdown.
-                safe_run_hooks(interp, &cached_symbol!("kill-emacs-hook").symbol(), env)?;
+                safe_run_hooks(interp, &symbol_key!("kill-emacs-hook").symbol(), env)?;
                 // shut_down_emacs (0, ...): no hook or sentinel runs from
                 // now on, the connections are deleted and the subprocesses
                 // hung up, each buffer is auto-saved and the files unlocked.
@@ -759,7 +759,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .forwarded_c_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(symbol_key!("obarray"))
                             .filter(|value| !value.is_nil())
                     })
                     .map(|obarray| coerce_legacy_vector_obarray(&obarray))
@@ -811,7 +811,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .forwarded_c_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(symbol_key!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 // lread.c:Fintern_soft: check_obarray before NAME is looked
@@ -878,7 +878,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .forwarded_c_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(symbol_key!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 match obarray {
@@ -967,7 +967,7 @@ define_dispatch!(
                 let symbol = checked_symbol_identity(interp, &args[0], env)?;
                 interp.default_value_symbol(&symbol)?.ok_or_else(|| {
                     LispError::SignalValue(Value::list([
-                        Value::Symbol(cached_symbol!("void-variable").symbol()),
+                        Value::Symbol(symbol_key!("void-variable").symbol()),
                         args[0],
                     ]))
                 })
@@ -982,7 +982,7 @@ define_dispatch!(
                     .default_toplevel_value_symbol(&symbol)?
                     .ok_or_else(|| {
                         LispError::SignalValue(Value::list([
-                            Value::Symbol(cached_symbol!("void-variable").symbol()),
+                            Value::Symbol(symbol_key!("void-variable").symbol()),
                             args[0],
                         ]))
                     })
@@ -1034,7 +1034,7 @@ define_dispatch!(
                         Kind::T => crate::lisp::types::SymbolName::t(),
                         _ => break,
                     };
-                    if let Some(form) = cached_symbol!("interactive-form")
+                    if let Some(form) = symbol_key!("interactive-form")
                         .with(|property| interp.get_symbol_property_of(&symbol, property))
                         && !matches!(form.kind(), Kind::Nil)
                     {
@@ -1649,7 +1649,7 @@ define_dispatch!(
                     .get(1)
                     .filter(|value| !value.is_nil())
                     .cloned()
-                    .or_else(|| interp.forwarded_c_value_key(cached_symbol!("obarray")))
+                    .or_else(|| interp.forwarded_c_value_key(symbol_key!("obarray")))
                     .unwrap_or(Value::Nil);
                 let obarray = coerce_legacy_vector_obarray(&obarray)?;
                 // lread.c:map_obarray: DOOBARRAY over the buckets as they
@@ -1960,7 +1960,7 @@ fn doc_reference_parts(
         (
             filename,
             interp
-                .symbol_value_key(cached_symbol!("lisp-directory"))
+                .symbol_value_key(symbol_key!("lisp-directory"))
                 .unwrap_or(Value::Nil),
             position,
         )
@@ -2148,7 +2148,7 @@ fn snarf_documentation(
         );
     }
     let delayed = interp
-        .symbol_value_key(cached_symbol!("custom-delayed-init-variables"))
+        .symbol_value_key(symbol_key!("custom-delayed-init-variables"))
         .and_then(|value| value.to_vec().ok())
         .unwrap_or_default();
     for entry in entries {
@@ -2179,7 +2179,7 @@ fn snarf_documentation(
             {
                 interp.put_symbol_property_on(
                     &symbol,
-                    cached_symbol!("variable-documentation").symbol(),
+                    symbol_key!("variable-documentation").symbol(),
                     Value::Integer(if entry.user_variable {
                         -entry.offset
                     } else {
@@ -2234,7 +2234,7 @@ fn documentation_property(
     // missing `variable-documentation' is looked for on the indirect
     // variable.
     let mut doc = super::call(interp, "get", &[args[0], args[1]], env)?;
-    if doc.is_nil() && args[1].is_key(cached_symbol!("variable-documentation")) {
+    if doc.is_nil() && args[1].is_key(symbol_key!("variable-documentation")) {
         let indirect = super::call(interp, "indirect-variable", &[args[0]], env)?;
         if !indirect.is_nil() {
             doc = super::call(interp, "get", &[indirect, args[1]], env)?;
@@ -2262,7 +2262,7 @@ fn documentation(
         && interp
             .get_symbol_property_of(
                 &symbol,
-                &cached_symbol!("function-documentation").with(Clone::clone),
+                &symbol_key!("function-documentation").with(Clone::clone),
             )
             .is_some_and(|value| !value.is_nil())
     {
@@ -2280,7 +2280,7 @@ fn documentation(
     let function = resolve_callable(interp, &args[0], env)?;
     // doc.c Fdocumentation: a macro's documentation lives on the function
     // inside its (macro . FUNCTION) cons, unwrapped before the dispatch.
-    let function = if matches!(function.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("macro")))
+    let function = if matches!(function.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(symbol_key!("macro")))
     {
         function.cdr()?
     } else {
@@ -2291,7 +2291,7 @@ fn documentation(
     // The native reading below serves only the bootstrap window before
     // simple.el defines the generic.
     let generic_available = interp
-        .lookup_function_key(cached_symbol!("function-documentation"), env)
+        .lookup_function_key(symbol_key!("function-documentation"), env)
         .is_ok();
     let module_function = matches!(function.kind(), Kind::ModuleFunction(_));
     let mut doc = if generic_available
@@ -2508,7 +2508,7 @@ pub(super) fn direct_symbol_value(
         // XSYMBOL unwraps a symbol-with-position.
         Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
             Err(LispError::SignalValue(Value::list([
-                Value::Symbol(cached_symbol!("void-variable").symbol()),
+                Value::Symbol(symbol_key!("void-variable").symbol()),
                 args[0],
             ])))
         }

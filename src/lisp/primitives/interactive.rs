@@ -906,7 +906,7 @@ pub(crate) fn function_documentation(
     if let Kind::Symbol(symbol) = value.kind()
         && let Some(documentation) = interp.get_symbol_property_of(
             &symbol,
-            &cached_symbol!("function-documentation").with(Clone::clone),
+            &symbol_key!("function-documentation").with(Clone::clone),
         )
     {
         return Some(documentation);
@@ -917,7 +917,7 @@ pub(crate) fn function_documentation(
     };
     // doc.c Fdocumentation: a macro's documentation lives on the function
     // inside its (macro . FUNCTION) cons.
-    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("macro")))
+    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(symbol_key!("macro")))
     {
         value.cdr_if_list()?
     } else {
@@ -926,7 +926,7 @@ pub(crate) fn function_documentation(
     // doc.c Fdocumentation: an autoload's documentation is the third
     // element of its (autoload FILE DOC INTERACTIVE TYPE) form, read
     // without resolving the autoload (GNU does not load the file here).
-    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("autoload")))
+    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(symbol_key!("autoload")))
     {
         let items = value.to_vec().ok()?;
         return items.get(2).filter(|doc| !doc.is_nil()).cloned();
@@ -1379,7 +1379,7 @@ pub(crate) fn parse_interactive_string(
             }
             Some('*') => {
                 if interp
-                    .symbol_value_key(cached_symbol!("buffer-read-only"))
+                    .symbol_value_key(symbol_key!("buffer-read-only"))
                     .is_some_and(|value| value.is_truthy())
                 {
                     if record_flag {
@@ -1488,7 +1488,7 @@ pub(crate) fn parse_interactive_string(
             'a' | 'C' => {
                 let message = formatted_prompt(interp, env, &visible)?;
                 let obarray = interp
-                    .forwarded_c_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(symbol_key!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate =
                     Value::Symbol(if code == 'a' { "fboundp" } else { "commandp" }.into());
@@ -1528,7 +1528,7 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::Symbol(cached_symbol!("face").symbol()),
+                        Value::Symbol(symbol_key!("face").symbol()),
                         Value::Symbol("minibuffer-prompt".into()),
                     ],
                 )
@@ -1552,15 +1552,15 @@ pub(crate) fn parse_interactive_string(
                 let (default, mustmatch, initial, predicate) = match code {
                     'D' => (
                         interp
-                            .symbol_value_key(cached_symbol!("default-directory"))
+                            .symbol_value_key(symbol_key!("default-directory"))
                             .unwrap_or(Value::Nil),
-                        Value::Symbol(cached_symbol!("lambda").symbol()),
+                        Value::Symbol(symbol_key!("lambda").symbol()),
                         Value::Nil,
                         Value::Symbol("file-directory-p".into()),
                     ),
                     'f' => (
                         Value::Nil,
-                        Value::Symbol(cached_symbol!("lambda").symbol()),
+                        Value::Symbol(symbol_key!("lambda").symbol()),
                         Value::Nil,
                         Value::Nil,
                     ),
@@ -1613,15 +1613,12 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::Symbol(cached_symbol!("face").symbol()),
+                        Value::Symbol(symbol_key!("face").symbol()),
                         Value::symbol("minibuffer-prompt"),
                     ],
                 )?;
-                let cursor = interp.bind_special_key(
-                    cached_symbol!("cursor-in-echo-area"),
-                    Value::T,
-                    env,
-                )?;
+                let cursor =
+                    interp.bind_special_key(symbol_key!("cursor-in-echo-area"), Value::T, env)?;
                 let keys = read_key_sequence_vs(
                     interp,
                     message,
@@ -1657,14 +1654,14 @@ pub(crate) fn parse_interactive_string(
                     && interp
                         .get_symbol_property_of(
                             &name,
-                            &cached_symbol!("event-symbol-elements").with(Clone::clone),
+                            &symbol_key!("event-symbol-elements").with(Clone::clone),
                         )
                         .and_then(|elements| elements.cdr().ok())
                         .and_then(|modifiers| modifiers.to_vec().ok())
                         .is_some_and(|modifiers| {
                             modifiers
                                 .iter()
-                                .any(|modifier| modifier.is_key(cached_symbol!("down")))
+                                .any(|modifier| modifier.is_key(symbol_key!("down")))
                         })
                 {
                     up_event = call1(interp, env, "read-event", &[])?;
@@ -1760,7 +1757,7 @@ pub(crate) fn parse_interactive_string(
                 let message = formatted_prompt(interp, env, &visible)?;
                 let variable = call1(interp, env, "read-variable", &[message])?;
                 seen = interp
-                    .symbol_value_key(cached_symbol!("minibuffer-history"))
+                    .symbol_value_key(symbol_key!("minibuffer-history"))
                     .and_then(|history| history.car_if_list())
                     .unwrap_or(Value::Nil);
                 values.push(variable);
@@ -1941,10 +1938,9 @@ pub(crate) enum KeyResolution {
 /// event need not have "mouse" in its name, including after translation.
 fn mouse_event_head(interp: &Interpreter, event: &Value) -> Option<Value> {
     let (head, tail) = event.cons_values()?;
-    let kind = interp.get_property_of_symbol_value(head, cached_symbol!("event-kind"))?;
+    let kind = interp.get_property_of_symbol_value(head, symbol_key!("event-kind"))?;
     if tail.car_if_list()?.is_cons()
-        && (kind.is_key(cached_symbol!("mouse-click"))
-            || kind.is_key(cached_symbol!("touchscreen")))
+        && (kind.is_key(symbol_key!("mouse-click")) || kind.is_key(symbol_key!("touchscreen")))
     {
         Some(head)
     } else {
@@ -2030,7 +2026,7 @@ pub(crate) fn tty_note_idle_start(interp: &mut Interpreter, env: &mut Env) {
     TTY_IDLE_START.with(|cell| cell.set(Some(now)));
     TTY_LAST_IDLE_START.set(Some(now));
     if interp
-        .lookup_function_key(cached_symbol!("internal-timer-start-idle"), env)
+        .lookup_function_key(symbol_key!("internal-timer-start-idle"), env)
         .is_ok()
     {
         let _ = interp.call_function_value(
@@ -2116,7 +2112,7 @@ fn timer_check(
     ran: &mut bool,
 ) -> Result<Option<std::time::Duration>, LispError> {
     if interp
-        .lookup_function_key(cached_symbol!("timer-event-handler"), env)
+        .lookup_function_key(symbol_key!("timer-event-handler"), env)
         .is_err()
     {
         return Ok(None);
@@ -2185,10 +2181,9 @@ fn timer_check(
         *ran = true;
         super::call(interp, "aset", &[timer, Value::Integer(0), Value::T], env)?;
         let old_deactivate_mark = interp
-            .symbol_value_key(cached_symbol!("deactivate-mark"))
+            .symbol_value_key(symbol_key!("deactivate-mark"))
             .unwrap_or(Value::Nil);
-        let inhibit_quit =
-            interp.bind_special_key(cached_symbol!("inhibit-quit"), Value::T, env)?;
+        let inhibit_quit = interp.bind_special_key(symbol_key!("inhibit-quit"), Value::T, env)?;
         let outcome = interp.call_function_value(
             Value::Symbol("timer-event-handler".into()),
             Some("timer-event-handler"),
@@ -2475,7 +2470,7 @@ fn read_command_event_1(
     // read_char: timer_start_idle, then kbd_buffer_get_event until an
     // event is in the keyboard buffer or `unread-command-events'.
     let cursor_in_echo_area = interp
-        .symbol_value_key(cached_symbol!("cursor-in-echo-area"))
+        .symbol_value_key(symbol_key!("cursor-in-echo-area"))
         .is_some_and(|value| value.is_truthy());
     // If redisplay was requested.
     if commandflag >= 0 {
@@ -2547,7 +2542,7 @@ fn read_command_event_1(
     // be reread.
     if echo_timer(interp, env, prev_event)?.is_some() {
         let timeout = interp
-            .symbol_value_key(cached_symbol!("echo-keystrokes"))
+            .symbol_value_key(symbol_key!("echo-keystrokes"))
             .unwrap_or(Value::Nil);
         if kbd_input::sit_for(interp, env, timeout, true, 1)? {
             echo_timer_expired(interp, env)?;
@@ -2572,9 +2567,9 @@ fn read_command_event_1(
         && interactive
         && !prev_event.is_nil()
         && has_parameters
-        && !head.is_key(cached_symbol!("menu-bar"))
-        && !head.is_key(cached_symbol!("tab-bar"))
-        && !head.is_key(cached_symbol!("tool-bar"))
+        && !head.is_key(symbol_key!("menu-bar"))
+        && !head.is_key(symbol_key!("tab-bar"))
+        && !head.is_key(symbol_key!("tool-bar"))
         // Don't bring up a menu if we already have another event.
         && !unread_pending
     {
@@ -2873,7 +2868,7 @@ fn wrong_number_of_args(name: &str, count: usize) -> LispError {
 /// keyboard's when none is there).  A one-element list (EVENT) from the
 /// input-method lists is EVENT (read_char_x_menu_prompt's unread keys).
 pub(crate) fn take_unread_command_event(interp: &mut Interpreter) -> Option<Value> {
-    let pop = |interp: &mut Interpreter, list: crate::lisp::types::symbols::SymbolKey| {
+    let pop = |interp: &mut Interpreter, list: crate::lisp::types::symbols::SlotKey| {
         let (event, tail) = interp.symbol_value_key(list)?.cons_values()?;
         interp.with_lisp_stack_roots(&event, |interp| {
             interp.set_symbol_value_key(list, tail);
@@ -2932,7 +2927,7 @@ fn take_from_unread_command_events(interp: &mut Interpreter) -> Option<(Value, b
         c = tail;
     } else {
         if let Some((head, tail)) = c.cons_values()
-            && head.is_key(cached_symbol!("no-record"))
+            && head.is_key(symbol_key!("no-record"))
         {
             c = tail;
             recorded = true;
@@ -2943,7 +2938,7 @@ fn take_from_unread_command_events(interp: &mut Interpreter) -> Option<(Value, b
     // keys returned by Fx_popup_menu.
     let mut was_disabled = false;
     if let Some((head, tail)) = c.cons_values()
-        && tail.is_key(cached_symbol!("disabled"))
+        && tail.is_key(symbol_key!("disabled"))
         && (head.is_symbol() || matches!(head.kind(), Kind::Integer(_)))
     {
         was_disabled = true;
@@ -2953,9 +2948,9 @@ fn take_from_unread_command_events(interp: &mut Interpreter) -> Option<(Value, b
     // used_mouse_menu accordingly.  Also check was_disabled so
     // last-nonmenu-event won't return a bad value when submenus are
     // involved.
-    if c.is_key(cached_symbol!("tool-bar"))
-        || c.is_key(cached_symbol!("tab-bar"))
-        || c.is_key(cached_symbol!("menu-bar"))
+    if c.is_key(symbol_key!("tool-bar"))
+        || c.is_key(symbol_key!("tab-bar"))
+        || c.is_key(symbol_key!("menu-bar"))
         || was_disabled
     {
         READ_USED_MOUSE_MENU.set(true);
@@ -3101,7 +3096,7 @@ pub(crate) fn minibuffer_message_timeout(
         crate::lisp::primitives::dispatch::display::message3(interp, Value::Nil, None, env)?;
         crate::lisp::primitives::safe_run_hooks(
             interp,
-            &cached_symbol!("echo-area-clear-hook").symbol(),
+            &symbol_key!("echo-area-clear-hook").symbol(),
             env,
         )
     })();
@@ -3144,16 +3139,16 @@ pub(crate) fn read_char_wipe_echo_area(
     env: &mut Env,
 ) -> Result<(), LispError> {
     if let Some((head, _)) = event.cons_values()
-        && (head.is_key(cached_symbol!("help-echo"))
-            || head.is_key(cached_symbol!("switch-frame"))
-            || head.is_key(cached_symbol!("select-window")))
+        && (head.is_key(symbol_key!("help-echo"))
+            || head.is_key(symbol_key!("switch-frame"))
+            || head.is_key(symbol_key!("select-window")))
     {
         return Ok(());
     }
     if crate::lisp::primitives::dispatch::display::echo_area_message_value().is_some() {
         crate::lisp::primitives::safe_run_hooks(
             interp,
-            &cached_symbol!("echo-area-clear-hook").symbol(),
+            &symbol_key!("echo-area-clear-hook").symbol(),
             env,
         )?;
         crate::lisp::primitives::dispatch::display::clear_message(interp, env, true, false)
@@ -3241,7 +3236,7 @@ pub(crate) fn read_char_input_method(
         if crate::lisp::primitives::dispatch::display::echo_area_message_value().is_some() {
             crate::lisp::primitives::safe_run_hooks(
                 interp,
-                &cached_symbol!("echo-area-clear-hook").symbol(),
+                &symbol_key!("echo-area-clear-hook").symbol(),
                 env,
             )?;
         }
@@ -3362,7 +3357,7 @@ pub(crate) fn read_tty_event_with_timeout(
             echo_before_wait(interp, env)?;
         }
         let cursor_in_echo_area = interp
-            .symbol_value_key(cached_symbol!("cursor-in-echo-area"))
+            .symbol_value_key(symbol_key!("cursor-in-echo-area"))
             .is_some_and(|value| value.is_truthy());
         if let Some(step) = poll_via_tty_event_poller(interp, cursor_in_echo_area, end_time) {
             match step {
@@ -3419,7 +3414,7 @@ pub(crate) fn run_post_command_hooks(
     if !interp.hooks_cleared {
         crate::lisp::primitives::safe_run_hooks_maybe_narrowed(
             interp,
-            &cached_symbol!("post-command-hook").symbol(),
+            &symbol_key!("post-command-hook").symbol(),
             env,
         )?;
     }
@@ -3434,7 +3429,7 @@ pub(crate) fn run_post_command_hooks(
     {
         crate::lisp::primitives::safe_run_hooks(
             interp,
-            &cached_symbol!("delayed-warnings-hook").symbol(),
+            &symbol_key!("delayed-warnings-hook").symbol(),
             env,
         )?;
     }
@@ -3462,7 +3457,7 @@ pub(crate) fn command_loop_entry(interp: &mut Interpreter, env: &mut Env) -> Res
         .symbol_value_key(cached_symbol!("this-command"))
         .unwrap_or(Value::Nil);
     let real_this_command = interp
-        .symbol_value_key(cached_symbol!("real-this-command"))
+        .symbol_value_key(symbol_key!("real-this-command"))
         .unwrap_or(Value::Nil);
     interp.set_symbol_value_key(cached_symbol!("last-command"), this_command);
     interp.set_symbol_value_key(cached_symbol!("real-last-command"), real_this_command);
@@ -3489,10 +3484,7 @@ fn error_data_has_condition(
         return false;
     };
     interp
-        .get_symbol_property_of(
-            &name,
-            &cached_symbol!("error-conditions").with(Clone::clone),
-        )
+        .get_symbol_property_of(&name, &symbol_key!("error-conditions").with(Clone::clone))
         .and_then(|conditions| conditions.to_vec().ok())
         .is_some_and(|conditions| {
             conditions
@@ -3521,7 +3513,7 @@ pub(crate) fn cmd_error(
     } else {
         String::new()
     };
-    if !error_data_has_condition(interp, &data, cached_symbol!("minibuffer-quit")) {
+    if !error_data_has_condition(interp, &data, symbol_key!("minibuffer-quit")) {
         interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), Value::Nil);
         interp.executing_kbd_macro = false;
     } else if interp
@@ -3568,8 +3560,8 @@ pub(crate) fn cmd_error_internal(
     // asynchronous (signal_quit_p).
     let quit = data.cons_ref().is_some_and(|cell| {
         let symbol = cell.car.get();
-        symbol.is_key(cached_symbol!("quit"))
-    }) || error_data_has_condition(interp, &data, cached_symbol!("quit"));
+        symbol.is_key(symbol_key!("quit"))
+    }) || error_data_has_condition(interp, &data, symbol_key!("quit"));
     if quit {
         interp.signaling_function = Value::Nil;
     }

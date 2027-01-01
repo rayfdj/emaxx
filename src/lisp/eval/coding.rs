@@ -104,16 +104,16 @@ pub(crate) const ISO_FLAG_FULL_SUPPORT: u32 = 0x100000;
 /// The coding types, in Fdefine_coding_system_internal's order of EQ
 /// tests.
 const CODING_TYPES: [crate::lisp::types::symbols::SymbolKey; 10] = [
-    cached_symbol!("charset"),
-    cached_symbol!("ccl"),
-    cached_symbol!("utf-16"),
-    cached_symbol!("iso-2022"),
-    cached_symbol!("emacs-mule"),
-    cached_symbol!("shift-jis"),
-    cached_symbol!("big5"),
-    cached_symbol!("raw-text"),
-    cached_symbol!("utf-8"),
-    cached_symbol!("undecided"),
+    symbol_key!("charset"),
+    symbol_key!("ccl"),
+    symbol_key!("utf-16"),
+    symbol_key!("iso-2022"),
+    symbol_key!("emacs-mule"),
+    symbol_key!("shift-jis"),
+    symbol_key!("big5"),
+    symbol_key!("raw-text"),
+    symbol_key!("utf-8"),
+    symbol_key!("undecided"),
 ];
 
 /// EQ (TYPE, Qcharset) and the others of setup_coding_system and
@@ -469,11 +469,11 @@ impl CodingSpec {
         if let Kind::Vector(_) = eol_type.kind() {
             return None;
         }
-        if eol_type.is_key(cached_symbol!("unix")) {
+        if eol_type.is_key(symbol_key!("unix")) {
             Some(0)
-        } else if eol_type.is_key(cached_symbol!("dos")) {
+        } else if eol_type.is_key(symbol_key!("dos")) {
             Some(1)
-        } else if eol_type.is_key(cached_symbol!("mac")) {
+        } else if eol_type.is_key(symbol_key!("mac")) {
             Some(2)
         } else {
             None
@@ -862,7 +862,7 @@ impl Interpreter {
     pub(crate) fn reset_coding_after_pdumper_load(&mut self) {
         for id in self.coding_category_representatives.iter().flatten() {
             let attrs = self.coding_spec_at(*id).attrs();
-            if attrs.type_is(cached_symbol!("iso-2022")) {
+            if attrs.type_is(symbol_key!("iso-2022")) {
                 crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
             }
         }
@@ -1386,7 +1386,7 @@ impl Interpreter {
                 // setup_coding_system (args[i], &coding_categories[category]):
                 // its id CODING's, and a full-support ISO-2022 coding's safe
                 // charsets made again (setup_iso_safe_charsets).
-                if attrs.type_is(cached_symbol!("iso-2022")) {
+                if attrs.type_is(symbol_key!("iso-2022")) {
                     crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
                 }
                 self.coding_category_representatives[category] = Some(spec);
@@ -1463,8 +1463,8 @@ impl Interpreter {
     pub fn effective_terminal_coding_system(&self) -> SymbolName {
         self.terminal_coding_system()
             .filter(|coding| {
-                !(self.coding_system_type_is(coding, cached_symbol!("raw-text"))
-                    || self.coding_system_type_is(coding, cached_symbol!("undecided")))
+                !(self.coding_system_type_is(coding, symbol_key!("raw-text"))
+                    || self.coding_system_type_is(coding, symbol_key!("undecided")))
             })
             .unwrap_or_else(|| {
                 self.safe_terminal_coding
