@@ -1428,12 +1428,24 @@ fn queue_order_writes_referents_after_their_referrer_and_each_object_once() {
         kinds.push(DumpType::from_u32(kind).expect("a known object type"));
     }
     // One vector, two conses and three strings, in the image's blocks,
-    // not among the starts: nothing twice.
+    // not among the starts: nothing twice.  (The strings are counted
+    // without the names of lispsym's entries that the image holds, which
+    // are no part of the root's graph.)
+    target.select_symbol_owner();
+    let names = (0..crate::lisp::alloc::LISPSYM_SIZE)
+        .filter(|&index| {
+            mapped_object(
+                crate::lisp::alloc::builtin_lisp_symbol(index)
+                    .lisp_name
+                    .get(),
+            )
+        })
+        .count() as u32;
     assert!(!kinds.contains(&DumpType::Vector));
     assert!(!kinds.contains(&DumpType::Cons));
     assert!(!kinds.contains(&DumpType::String));
     assert_eq!(header.cons_blocks.nr_entries, 2);
-    assert_eq!(header.string_blocks.nr_entries, 3);
+    assert_eq!(header.string_blocks.nr_entries - names, 3);
     assert_eq!(header.vector_blocks.nr_entries, 1);
     assert_eq!(header.large_vectors.nr_entries, 0);
     // The root vector starts its block, its size word the heap's.
@@ -1888,9 +1900,19 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
             .iter()
             .any(|symbol| symbol.name_text() == "zz-rec")
     );
-    assert_eq!(image.builtin_cells.len(), 2);
-    assert_eq!(image.builtin_cells[0].symbol.name_text(), "nil");
-    assert_eq!(image.builtin_cells[1].symbol.name_text(), "t");
+    // The image's cells of nil and t: the entries of lispsym the load
+    // left named and interned in the initial obarray, those two.
+    target.select_symbol_owner();
+    let cells = (0..crate::lisp::alloc::LISPSYM_SIZE)
+        .map(|index| SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index)))
+        .filter(|symbol| {
+            symbol.lisp_name().is_string()
+                && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cells.len(), 2);
+    assert_eq!(cells[0].name_text(), "nil");
+    assert_eq!(cells[1].name_text(), "t");
 }
 
 #[test]
