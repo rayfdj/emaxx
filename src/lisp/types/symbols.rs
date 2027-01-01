@@ -576,19 +576,23 @@ struct Symbols {
     /// is (Lisp_Boolfwd).
     symbols_with_pos_enabled: Cell<bool>,
     /// This editor's contents of lispsym's cells while another editor's
-    /// are installed there (`follow_active_editor'); none while its own
-    /// are, or before it was first active.
+    /// are installed there (`SymbolOwner::claim_lispsym',
+    /// `follow_active_editor'); none while its own are, and none ever
+    /// for an owner that is no editor's, which never has the cells.
     lispsym: RefCell<Option<crate::lisp::alloc::LispsymContents>>,
 }
 
 impl Default for Symbols {
-    /// lread.c's init_obarray_once: the initial obarray, with lispsym's
-    /// nil and t filed in it first (`define_lispsym').
+    /// lread.c's make_obarray (15) of init_obarray_once: the initial
+    /// obarray, empty.  An owner that is no editor's (a public entry's
+    /// scope before its editor is made, the host's) stays without
+    /// lispsym's symbols, as GNU's process is before init_obarray_once
+    /// or pdumper_load; an editor's construction defines them or takes
+    /// its image's (`SymbolOwner::init_obarray_once',
+    /// `define_loaded_symbol').
     fn default() -> Self {
-        let mut names = StandardBuckets::default();
-        define_lispsym(&mut names);
         Self {
-            names: RefCell::new(names),
+            names: RefCell::new(StandardBuckets::default()),
             by_address: RefCell::new(AddressNames::default()),
             keys: KeySlots {
                 defsyms: std::array::from_fn(|_| Cell::new(None)),
@@ -601,28 +605,54 @@ impl Default for Symbols {
     }
 }
 
-/// lread.c's define_symbol of Qnil and Qt (init_obarray_once's first
-/// interning, before any other symbol): intern_sym files lispsym's cells
-/// in a new initial obarray, whose buckets are empty, so each ends its
-/// chain, as `Buckets::insert' keeps it.  The cells are the process's:
-/// their names are made by the first obarray, and kept (every collection
-/// marks them); their values, constancy and specialness are lispsym's
-/// own (`alloc::LISPSYM').
-fn define_lispsym(names: &mut StandardBuckets) {
-    // An obarray is made by the thread that holds the runtime, as an
-    // editor is (`Interpreter::construct'): the cells are its.
-    crate::lisp::runtime::ensure_held();
-    for (symbol, name) in [(SymbolName::nil(), "nil"), (SymbolName::t(), "t")] {
-        if symbol.lisp_name().is_nil() {
-            symbol.cell().lisp_name.set(Value::string(name));
-        }
-        symbol
-            .cell()
-            .set_interned(crate::lisp::alloc::SymbolInterned::InInitialObarray);
-        // oblookup's bucket of define_symbol's C string.
-        let index = super::obarray::bucket_index(name.as_bytes(), names.size_bits());
-        names.insert(symbol, index);
+/// lread.c's define_symbol (4996-5010) of lispsym's INDEXth entry, whose
+/// cell holds SYMBOLS' editor's contents: the name made from the entry's
+/// C string (globals.h's defsym_name, `LISPSYM_NAMES'), init_symbol, and
+/// with INTERN intern_sym in the bucket of SYMBOLS' initial obarray that
+/// oblookup of the name ends at, which does not hold it yet (the
+/// eassert).  init_obarray_once interns every entry but Qunbound
+/// (5002-5004); an image's load the ones it dumped interned
+/// (`define_loaded_symbol').
+fn define_symbol(symbols: &Symbols, index: usize, intern: bool) {
+    let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+    let name = LISPSYM_NAMES[index];
+    symbol.cell().init_symbol(Value::string(name));
+    if intern {
+        let mut names = symbols.names.borrow_mut();
+        let (bytes, chars) = text_key(name);
+        let bucket = names
+            .lookup(bytes, chars)
+            .expect_err("define_symbol's name is not interned yet");
+        SymbolName::file_initial(&mut names, symbol, bucket);
     }
+}
+
+/// init_obarray_once's stores for Qnil and for Qt after the entries are
+/// defined (lread.c 5460-5468): SET_SYMBOL_VAL of the symbol itself,
+/// make_symbol_constant and declared_special.
+fn init_nil_or_t(symbol: SymbolName) {
+    let cell = symbol.cell();
+    cell.set_value(Value::Symbol(symbol));
+    cell.set_constant(true);
+    cell.flags
+        .set(cell.flags.get() | crate::lisp::eval::symbol_cell_flags::SPECIAL);
+}
+
+/// A step that ends when an image carries lispsym's cells whole (the
+/// mirrors plan's B3): a process made for an image has an empty initial
+/// obarray and the binary's unnamed cells until its load, and the
+/// image's record of nil or t (`Loader::load_builtin_cells', its one
+/// caller) carries the flags, function and plist alone.  So where the
+/// load reads that record it names the cell and, where the record holds
+/// it INTERNED, files it in the selected editor's initial obarray, by
+/// the define_symbol and the stores init_obarray_once runs for it; the
+/// cell is builtin, as an editor's construction marks the symbols it
+/// made.  INDEX is nil's or t's.
+pub(crate) fn define_loaded_symbol(index: usize, interned: bool) {
+    with_current(|symbols| define_symbol(symbols, index, interned));
+    let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+    init_nil_or_t(symbol);
+    symbol.cell().mark_builtin();
 }
 
 /// The obarray of internal heap operations that make no editor (editor
@@ -689,7 +719,7 @@ thread_local! {
 }
 
 /// Record ACTIVE's key slots and C flag after a store into ACTIVE, and
-/// install its editor's contents of lispsym's cells.
+/// install its editor's saved contents of lispsym's cells.
 fn set_active_keys(active: &Option<Rc<Symbols>>) {
     ACTIVE_KEYS.set(
         active
@@ -702,18 +732,23 @@ fn set_active_keys(active: &Option<Rc<Symbols>>) {
     follow_active_editor(active);
 }
 
-/// lispsym's cells hold the active editor's contents: nil's, t's and
-/// the unbound marker's flags, state, value, function and plist
-/// (`alloc::LispSym').  thread.c's unbind_for_thread_switch and
-/// rebind_for_thread_switch, at a switch of the running thread, take
-/// the old thread's state out of the process's symbols and put the new
-/// one's in; here, where the active editor changes to one whose
-/// contents the cells do not hold, the holder's are saved into its own
-/// state (`Symbols::lispsym'), when it lives, and the new editor's
-/// saved ones installed, or temacs's when it has none yet
-/// (`init_lispsym').  No editor sees what another put there, and
-/// nothing an editor put there outlives it (a dying holder resets the
-/// cells: `Drop for Symbols').
+/// lispsym's cells hold one editor's contents, each cell whole but its
+/// mark bit (`alloc::LispSym'): nil's, t's and the unbound marker's
+/// flags, state, name, value, function and plist, and their `interned'
+/// and `next', which are of the editor's own initial obarray.
+/// thread.c's unbind_for_thread_switch and rebind_for_thread_switch, at
+/// a switch of the running thread, take the old thread's state out of
+/// the process's symbols and put the new one's in; here an owner takes
+/// the cells in two cases only.  Its editor's construction claims them
+/// (`SymbolOwner::claim_lispsym').  And a store into ACTIVE of an owner
+/// that holds saved contents, an editor whose cells another took,
+/// installs them, the holder's being saved into its own state
+/// (`Symbols::lispsym') when it lives.  An owner that is no editor's
+/// never claims, so it is never the cells' owner and holds nothing
+/// saved, and no store of it into ACTIVE touches the cells: while one is
+/// active they hold the last editor's contents, or the binary's.  No
+/// editor sees what another put there, and nothing an editor put there
+/// outlives it (a dying holder resets the cells: `Drop for Symbols').
 ///
 /// The constraint: GNU has one editor a process, so the cells are its
 /// own; an Emaxx process can hold several at once (tests, the image
@@ -721,45 +756,60 @@ fn set_active_keys(active: &Option<Rc<Symbols>>) {
 /// editor (its NativeSharedState: thread cell and link table) and its
 /// units are closed when it is dropped, so a native function one editor
 /// put in t's cell must not be reachable from another, and an editor
-/// made beside another must not destroy the other's contents.  The
-/// cost: one comparison at each store into ACTIVE (an editor's
-/// construction, a public entry, a test's fixture boundary), none on
-/// any Lisp path; a process with one editor installs temacs's contents
-/// when its first obarray is active and switches no more.  Measured
-/// (callgrind, release build of 8f2ee52f): a batch start switches
-/// twice, at its entry's obarray and at its editor's construction, 49
-/// instructions each, and resets the cells once, when the entry's
-/// obarray is dropped; a collection's test of each table it marks for
-/// saved contents (`mark_names') costs lex-rec 1.7 instructions a
-/// unit, no other probe more than its runs' spread.
+/// made beside another must not destroy the other's contents, its
+/// obarray's chains through the cells among them.  The cost: one
+/// comparison at each store into ACTIVE (an editor's construction, a
+/// public entry, a test's fixture boundary), none on any Lisp path, and
+/// where the owner stored is not the cells' a call that finds it holds
+/// nothing saved and returns (`install_saved_lispsym': twice in a batch
+/// start, at the entry's scope and at the new owner's selection before
+/// its claim).  A process with one editor stores the owner once, at the
+/// claim, and saves, installs and resets nothing.
 #[inline]
 fn follow_active_editor(active: &Option<Rc<Symbols>>) {
-    if let Some(symbols) = active
-        && crate::lisp::alloc::lispsym_owner() != Rc::as_ptr(symbols).cast()
-    {
-        switch_lispsym_contents(symbols);
+    if let Some(symbols) = active {
+        follow_editor(symbols);
     }
 }
 
-/// `follow_active_editor''s switch from the cells' holder to SYMBOLS.
+/// `follow_active_editor' for SYMBOLS: its saved contents installed
+/// where the cells are not its own.
+#[inline]
+fn follow_editor(symbols: &Symbols) {
+    if crate::lisp::alloc::lispsym_owner() != std::ptr::from_ref(symbols).cast() {
+        install_saved_lispsym(symbols);
+    }
+}
+
+/// `follow_editor' of an owner the cells are not of: the contents
+/// SYMBOLS holds saved are installed, the holder's saved first; an owner
+/// that holds none (no editor's) leaves the cells as they are.
 #[cold]
 #[inline(never)]
-fn switch_lispsym_contents(symbols: &Symbols) {
+fn install_saved_lispsym(symbols: &Symbols) {
+    let Some(contents) = symbols.lispsym.borrow_mut().take() else {
+        return;
+    };
+    save_lispsym_holder();
+    contents.install(std::ptr::from_ref(symbols).cast());
+}
+
+/// The contents of lispsym's cells saved into the editor that has them,
+/// when one does, before another's replace them; whether one did.
+fn save_lispsym_holder() -> bool {
     let holder = crate::lisp::alloc::lispsym_owner().cast::<Symbols>();
-    if !holder.is_null() {
-        // SAFETY: a table being dropped clears the owner first (`Drop for
-        // Symbols'), so a non-null one names a live table, which another
-        // holder of the runtime may have selected (a lender's), reached
-        // under the runtime lock as HostSymbols is; its saved contents
-        // are borrowed only here and by a collection's marking.
-        let holder = unsafe { &*holder };
-        *holder.lispsym.borrow_mut() = Some(crate::lisp::alloc::LispsymContents::save());
+    if holder.is_null() {
+        return false;
     }
-    let owner = std::ptr::from_ref(symbols).cast();
-    match symbols.lispsym.borrow_mut().take() {
-        Some(contents) => contents.install(owner),
-        None => crate::lisp::alloc::start_lispsym_contents(owner),
-    }
+    // SAFETY: a table being dropped clears the owner first (`Drop for
+    // Symbols'), so a non-null one names a live table, which another
+    // holder of the runtime may have selected (a lender's), reached
+    // under the runtime lock as HostSymbols is; its saved contents are
+    // borrowed only by the stores into ACTIVE, a claim, a collection's
+    // marking and the test copier.
+    let holder = unsafe { &*holder };
+    *holder.lispsym.borrow_mut() = Some(crate::lisp::alloc::LispsymContents::save());
+    true
 }
 
 /// The runtime is this OS thread's again after it lent it
@@ -794,8 +844,9 @@ fn host_symbols_with_pos_enabled() -> bool {
 impl Drop for Symbols {
     fn drop(&mut self) {
         // An editor that dies while lispsym's cells hold its contents
-        // leaves them as temacs starts them: nothing it put there, nor its
-        // closed native code, is left for another.
+        // leaves them as the binary has them: nothing it put there, nor
+        // its closed native code, its names or its obarray's chains, is
+        // left for another.
         if crate::lisp::alloc::lispsym_owner() == std::ptr::from_ref::<Symbols>(self).cast() {
             crate::lisp::alloc::init_lispsym();
         }
@@ -859,6 +910,105 @@ impl SymbolOwner {
             *active = Some(Rc::clone(&self.0));
             set_active_keys(active);
         });
+    }
+
+    /// The obarray owner of a new editor, selected: the first step of
+    /// `Interpreter::construct', before any Lisp object is made.  The
+    /// editor takes lispsym's cells (`claim_lispsym') and, unless it is
+    /// made for an IMAGE, whose load fills them, defines their symbols in
+    /// its initial obarray (`init_obarray_once').  The tests of the
+    /// symbols' own storage, and one on a stack too small for an
+    /// editor's construction, make an editor's owner by this step alone.
+    pub(crate) fn for_new_editor(image: bool) -> Self {
+        let owner = Self::fresh();
+        owner.select();
+        owner.claim_lispsym();
+        if !image {
+            owner.init_obarray_once();
+        }
+        owner
+    }
+
+    /// The construction of this owner's editor takes lispsym's cells
+    /// (`for_new_editor' for both kinds of process, and the test copier
+    /// for its clone), the one way an owner that holds no saved
+    /// contents gets them: a live editor's contents are saved into its
+    /// own state and the cells reset to the binary's; with none, the
+    /// cells are the binary's already, a dead editor's reset among them
+    /// (`Drop for Symbols'), and the owner alone is stored.  The editor
+    /// then fills them: `init_obarray_once', its image's load, or the
+    /// copier's copies.
+    pub(crate) fn claim_lispsym(&self) {
+        // An editor is made by the thread that holds the runtime
+        // (`Interpreter::construct' takes it): the cells are its.
+        crate::lisp::runtime::ensure_held();
+        if save_lispsym_holder() {
+            crate::lisp::alloc::init_lispsym();
+        }
+        crate::lisp::alloc::set_lispsym_owner(Rc::as_ptr(&self.0).cast());
+    }
+
+    /// lread.c's init_obarray_once (5449-5474) for the editor of this
+    /// owner, which has claimed the cells and whose initial obarray is
+    /// empty (emacs.c 1971 runs it first in a process that loads no
+    /// image): define_symbol of every lispsym entry in index order,
+    /// Qunbound left uninterned, then the stores for Qnil and Qt.
+    fn init_obarray_once(&self) {
+        for index in 0..crate::lisp::alloc::LISPSYM_SIZE {
+            let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+            // BASE_EQ (sym, Qunbound), define_symbol's test.
+            let unbound = Value::Symbol(symbol).word() == Value::Unbound.word();
+            define_symbol(&self.0, index, !unbound);
+        }
+        init_nil_or_t(SymbolName::nil());
+        init_nil_or_t(SymbolName::t());
+    }
+
+    /// BODY with this owner's contents of lispsym's cells installed, for
+    /// a walk of its initial obarray by an editor that may not be the
+    /// active one (a dying editor's lookups, `Drop for
+    /// InterpreterState'): the chains run through the cells.  The cells
+    /// follow ACTIVE's owner again after it, as after the runtime was
+    /// lent (`follow_active_editor_after_lending').
+    pub(crate) fn with_lispsym_installed<R>(&self, body: impl FnOnce() -> R) -> R {
+        follow_editor(&self.0);
+        let result = body();
+        crate::lisp::runtime::release_local(&ACTIVE, |active| {
+            if let Ok(active) = active.try_borrow() {
+                follow_active_editor(&active);
+            }
+        });
+        result
+    }
+
+    /// BODY of the contents of lispsym's cells this owner holds saved,
+    /// for the test copier, which copies the template's after its clone
+    /// took the cells; None while the cells hold this owner's own.
+    #[cfg(test)]
+    pub(crate) fn saved_lispsym<R>(
+        &self,
+        body: impl FnOnce(&crate::lisp::alloc::LispsymContents) -> R,
+    ) -> Option<R> {
+        self.0.lispsym.borrow().as_ref().map(body)
+    }
+
+    /// lread.c's intern_sym of lispsym's cell SYMBOL in this owner's
+    /// initial obarray, in the bucket oblookup of its name ends at, for
+    /// the test copier: the clone's cell where the template's is
+    /// interned.  Err with the symbol that already has the name.
+    #[cfg(test)]
+    pub(crate) fn intern_lispsym(&self, symbol: SymbolName) -> Result<(), SymbolName> {
+        let mut names = self.0.names.borrow_mut();
+        match names
+            .lookup_name(symbol.lisp_name())
+            .expect("a string name")
+        {
+            Ok(existing) => Err(existing),
+            Err(bucket) => {
+                SymbolName::file_initial(&mut names, symbol, bucket);
+                Ok(())
+            }
+        }
     }
 
     /// This editor's C variable symbols_with_pos_enabled.
@@ -953,9 +1103,10 @@ impl SymbolOwner {
     }
 
     /// The initial obarray as pdumper.c's dumped one holds it: 2^BITS
-    /// buckets whose chains DOOBARRAY walks in ORDER.  A symbol the
-    /// buckets hold that ORDER does not list is filed after them, as
-    /// intern_sym files it.
+    /// buckets whose chains DOOBARRAY walks in ORDER, lispsym's cells in
+    /// their dumped places like any symbol.  A symbol the buckets hold
+    /// that ORDER does not list is filed after them, as intern_sym files
+    /// it.
     pub(crate) fn restore_dumped_order(&self, bits: u32, order: &[SymbolName]) {
         let mut names = self.0.names.borrow_mut();
         let present = names.symbols();
@@ -964,26 +1115,7 @@ impl SymbolOwner {
         names.set_dumped_bits(bits);
         names.set_count(0);
         let mut count = 0;
-        // lispsym's cells first, each to end its chain (`Buckets::insert').
-        let lispsym = |symbol: &&SymbolName| symbol.cell().is_c_symbol();
-        let mut first: Vec<SymbolName> = present
-            .iter()
-            .chain(order)
-            .filter(lispsym)
-            .copied()
-            .collect();
-        first.sort_by_key(SymbolName::identity_ptr);
-        first.dedup();
-        for &symbol in &first {
-            let index = super::obarray::name_bucket(symbol, bits);
-            names.insert(symbol, index);
-            count += 1;
-        }
-        for &symbol in order
-            .iter()
-            .rev()
-            .filter(|symbol| !symbol.cell().is_c_symbol())
-        {
+        for &symbol in order.iter().rev() {
             let index = super::obarray::name_bucket(symbol, bits);
             symbol.cell().next.set(names.head(index));
             names.set_head(index, Some(symbol));
@@ -991,7 +1123,7 @@ impl SymbolOwner {
         }
         names.set_count(count);
         for symbol in present {
-            if !listed.contains(&symbol) && !symbol.cell().is_c_symbol() {
+            if !listed.contains(&symbol) {
                 let index = super::obarray::name_bucket(symbol, names.size_bits());
                 names.insert(symbol, index);
             }
@@ -1495,8 +1627,10 @@ pub(crate) const KEYBOARD_VARIABLES: [&str; 14] = [
 fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
     // Vobarray, staticpro'd, marked as mark_object marks an obarray: its
     // bucket words, each symbol's mark following its chain.  lispsym's nil
-    // and t, whose words are immediates to the mark, end their chains and
-    // are marked as the roots they are (`mark_scope_roots').
+    // and t are immediates to the mark, which stops at one: the chain goes
+    // on from the cell's `next', marked with the cells as the roots they
+    // are (`mark_scope_roots') while they hold this editor's contents,
+    // and with its saved contents below otherwise.
     symbols
         .names
         .borrow()
@@ -1516,7 +1650,8 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
     }
     symbols.hash_tests.borrow().mark_roots(mark);
     // The editor's contents of lispsym's cells while another's are
-    // installed (`follow_active_editor').
+    // installed (`follow_active_editor'), its names and the `next' of
+    // its obarray's chains among them.
     if let Some(contents) = &*symbols.lispsym.borrow() {
         contents.mark(mark);
     }
@@ -1524,8 +1659,8 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
 }
 
 pub(super) fn mark_scope_roots(mark: &mut dyn FnMut(&Value)) {
-    // The host obarray made by this first use files lispsym's cells by the
-    // bytes of their names, which it reads before anything is marked.
+    // The host obarray, which this first use makes, before anything is
+    // marked.
     let host = host_symbols();
     crate::lisp::alloc::mark_lispsym_roots(mark);
     mark_names(&host, mark);
@@ -1559,6 +1694,7 @@ mod tests {
         // GNU's keyboard variable references belong to its editor. Embedding
         // successive editors must not reuse an earlier editor's symbol ids.
         let _outer = EditorSymbolScope::enter();
+        let _outer_editor = crate::lisp::eval::Interpreter::new();
         let outer = SymbolName::intern_str("last-command");
         assert!(crate::lisp::eval::Interpreter::is_keyboard_variable(&outer));
         let private = SymbolName::make_symbol(super::Value::string("last-command"));
@@ -1567,6 +1703,7 @@ mod tests {
         ));
         {
             let _inner = EditorSymbolScope::enter();
+            let _inner_editor = crate::lisp::eval::Interpreter::new();
             let inner = SymbolName::intern_str("last-command");
             assert_ne!(outer, inner);
             assert!(crate::lisp::eval::Interpreter::is_keyboard_variable(&inner));
@@ -1580,12 +1717,14 @@ mod tests {
     #[test]
     fn nested_editors_keep_same_named_symbols_distinct_and_restore_the_caller() {
         let _outer = EditorSymbolScope::enter();
+        let _outer_editor = crate::lisp::eval::Interpreter::new();
         for text in ["owner-field", "owner-hook", "owner-λ"] {
             let outer = SymbolName::intern_str(text);
             let mut values = HashMap::from([(outer, 17)]);
             let mut ordered = BTreeSet::from([outer]);
             {
                 let _inner = EditorSymbolScope::enter();
+                let _inner_editor = crate::lisp::eval::Interpreter::new();
                 let inner = SymbolName::intern_str(text);
                 assert_ne!(outer, inner);
                 assert_eq!(inner, SymbolName::intern_str(text));
@@ -1630,7 +1769,8 @@ mod tests {
         // lread.c:intern_sym makes a keyword of the initial obarray by the
         // first byte of SYMBOL_NAME, and the first symbols named nil and t
         // are Qnil and Qt: the bytes read are the Lisp name's.
-        let _editor = EditorSymbolScope::enter();
+        let _scope = EditorSymbolScope::enter();
+        let _editor = crate::lisp::eval::Interpreter::new();
         let nil = SymbolName::intern_name(super::Value::string("nil"));
         assert_eq!(SymbolName::nil(), nil);
         assert!(nil.cell().is_constant());

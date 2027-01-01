@@ -26649,6 +26649,8 @@ fn native_network_lookup_uses_platform_address_vectors_and_gnu_validation() {
 
 #[test]
 fn native_network_lookup_delegates_numeric_syntax_to_the_host_resolver() {
+    // An editor, in whose obarray the symbols below are interned.
+    let _editor = crate::lisp::eval::Interpreter::new();
     let program = r#"(let ((addresses
                             '("localhost" "343.1.2.3" "1.2.3.4.5"
                               "127.0.0.1" "127.0.1" "127.1" "127" "1" "0"
@@ -26786,6 +26788,8 @@ fn http_retrieval_program(port: u16) -> String {
 
 #[test]
 fn url_retrieve_synchronously_matches_gnu_over_a_real_local_http_connection() {
+    // An editor, in whose obarray the symbols below are interned.
+    let _editor = crate::lisp::eval::Interpreter::new();
     let (oracle_port, oracle_request_rx, oracle_server) = one_shot_http_fixture();
     let oracle_program = http_retrieval_program(oracle_port);
     let oracle = upstream_oracle_stdout(&format!("(prin1 {oracle_program})"));

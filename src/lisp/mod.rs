@@ -1724,6 +1724,8 @@ mod tests {
 
     #[test]
     fn closure_reader_materialization_never_evaluates_slot_data() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let callable_looking_data = super::types::Value::list([
             super::types::Value::symbol("reader-data-must-not-be-called"),
             super::types::Value::symbol("payload"),

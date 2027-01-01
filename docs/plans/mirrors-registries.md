@@ -2001,6 +2001,79 @@ this round.
   reached 845 of the library's 3,923 tests in about 45 minutes at
   two test threads with cli_parity beside it, and cli_parity's 328
   took 28 minutes.
+  *As built (round 483).*  Where this text and §5 are not what was
+  built.  (1) *The test copier's clone claims before its copy*, not
+  after the walk and the copy: deep_clone_image selects the template and
+  takes its names (the one walk of its obarray, with its contents
+  installed), then the clone claims, and the copier copies lispsym's
+  cells from the template's saved contents and files them first, before
+  any other symbol, as init_obarray_once defines them first in `new`.
+  Claiming after the copy left every clone, by the rule's two facts, a
+  bare owner of about 3,655 names for the whole copy, with no nil or t
+  in its obarray (the counter's first run).  (2) *A lispsym cell's
+  `next` is not copied through the map*: the clone's obarray is filled
+  by intern_sym in the order of the walk, so its chains are its own, and
+  its lispsym cells are filed by intern_sym too; a copied `next` would
+  name the wrong neighbour.  (A clone's mapatoms order was never its
+  template's: the base's copier filled it the same way.)  (3) *The
+  image's record of nil and t is read from the cell*, by its index,
+  where the dumper found a symbol by the name: after `(unintern "t"
+  obarray)` the base dumped the function and plist of whatever symbol
+  "t" then named.  GNU dumps the cells themselves (pdumper.c 3392-3432),
+  and a cli_parity test holds a dump and a load to its answer, `(t nil
+  "t" car 7 t)`, where the base answered `(t nil "t" nil nil t)`.  The
+  three by-name readers the dumper alone used are the tests' now.  *What
+  the step that ends at B3 left in the code*: define_symbol takes
+  whether to intern, its caller making lread.c 5004's test, since the
+  load's step (define_loaded_symbol) files a cell by the record's
+  `interned`; when B3 deletes the step the test goes back into
+  define_symbol.  Qunbound is named "unbound" in an editor that ran
+  init_obarray_once and is unnamed in one made for an image until B3
+  copies the cell.  SymbolOwner::for_new_editor is the construction's
+  first step (a fresh owner selected, the claim, and init_obarray_once
+  where no image will be loaded), which the fixture of
+  eval/symbol_cells.rs's eight tests calls in place of a whole editor,
+  those tests asserting the table's counts with nil and t as its two
+  names.  *The criterion's three exceptions.*  66 tests were converted,
+  55 by one line; three keep a bare owner that holds a name, the host
+  obarray being their subject: types::ownership_tests'
+  host_symbols_move_with_the_runtime and types::tests'
+  symbol_ids_resolve_across_serialized_host_threads (two threads find
+  one symbol of the host's; with an editor each would find its own) and
+  runtime::tests' a_thread_without_the_runtime_waits_at_its_first_intern
+  (an editor made first would take the runtime before the intern the
+  test watches).  Each files one probe name that is no entry of lispsym,
+  and they go when the host obarray does (T6).  The counter over the
+  whole library and cli_parity found no other bare owner holding a name.
+  *The image's format* has no new layout and nothing is bumped: a load
+  checks the executable's fingerprint, and each of the base and the head
+  refuses the other's image.  *What a Lisp program sees of B2* beyond
+  the tests above (the review's F2): after `-Q --batch`,
+  `strings-consed` is one more and `string-chars-consed` seven (the name
+  "unbound" the dumping process's define_symbol makes), and
+  `(garbage-collect)` answers (strings 32 1719 408) and (string-bytes 1
+  48174) where the base answered (strings 32 1721 406) and (string-bytes
+  1 48178), nil's and t's names being made at the load; a grown
+  obarray's chains are GNU's, nil and t filed like any symbol.  No Lisp
+  form reads Qt's `interned` rightly in the base or the head (with
+  print-gensym an uninterned Qt prints `t`, GNU's `#:t`; found outside),
+  so the library's test reads the cell.  *Cost.*  A batch start makes
+  one claim and saves, installs and resets nothing; its two stores of an
+  owner that is not the cells' each call install_saved_lispsym, which
+  finds nothing saved and returns (78 instructions, where the base's two
+  switches took 98), so "one comparison and one store of the owner"
+  above is short by those two calls.  Startup is 490,021 instructions
+  lower, 535,724 of them pdumper_load's, the dumped order being restored
+  in one pass with no list of lispsym's cells sorted and filed first.
+  *The guard of `next`* (the review's F1): no editor of a library test
+  had a symbol after nil or t in a chain until a test grew an obarray
+  past 32,768 names; types::ownership_tests has that test now (an
+  inactive editor's chain past nil and t, read after another editor's
+  collections), and B4's 1,735 cells make the case common.  *The
+  criterion's run*: the library under the counter took 2 h 7 min in 27
+  processes of 150 tests one after another; one process of all its tests
+  slows as its heap grows and was stopped at 1,315 tests after 2 h 10
+  min.
 - **B3. lispsym's cells are dumped whole and copied in** (about
   400; three entries still).  Scope: §6's reference, cells and load
   for nil, t and unbound: in_emacs_image true of a c_symbol

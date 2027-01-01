@@ -2369,6 +2369,8 @@ mod tests {
     /// after it read back through the gap, wherever the gap was left.
     #[test]
     fn edits_shift_the_intervals_after_them_through_the_gap() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut intervals = Intervals::root(1, 2_001);
         let mut starts = vec![1_usize];
         let mut end = 2_001_usize;
@@ -2440,6 +2442,8 @@ mod tests {
 
     #[test]
     fn concat_of_many_intervals_splits_from_the_last_back() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // concat's intervals come from text_property_list's list, the last
         // first: each split is next to the one before it.
         let mut intervals = Intervals::root(0, 4_000);
@@ -2467,6 +2471,8 @@ mod tests {
 
     #[test]
     fn adding_properties_splits_and_never_merges() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut intervals = Intervals::root(0, 4);
         let face = plist(&[("face", 1)]);
         assert!(
@@ -2517,6 +2523,8 @@ mod tests {
 
     #[test]
     fn set_text_properties_merges_only_its_range() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut intervals = Intervals::root(0, 6);
         for start in 0..6 {
             add_text_properties_range(
@@ -2545,6 +2553,8 @@ mod tests {
 
     #[test]
     fn removing_properties_leaves_empty_intervals() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut intervals = Intervals::root(1, 7);
         add_text_properties_range(
             &mut intervals,
@@ -2589,6 +2599,8 @@ mod tests {
 
     #[test]
     fn deletion_drops_emptied_intervals_without_merging() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut intervals = Intervals::from_items(
             vec![
                 Interval {
@@ -2622,6 +2634,8 @@ mod tests {
 
     #[test]
     fn deletions_of_single_characters_leave_what_each_deletion_leaves() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let make = || {
             Intervals::from_items(
                 [1, 2, 4, 5, 9, 10, 12]
@@ -2655,6 +2669,8 @@ mod tests {
 
     #[test]
     fn copies_keep_every_interval() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let intervals = Intervals::from_items(
             vec![
                 Interval {
@@ -2685,6 +2701,8 @@ mod tests {
 
     #[test]
     fn intervals_equal_ignores_order() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert!(intervals_equal(
             plist(&[("a", 1), ("b", 2)]),
             plist(&[("b", 2), ("a", 1)])

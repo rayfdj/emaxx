@@ -24025,3 +24025,122 @@ fn the_names_the_key_list_alone_interned_stay_interned() {
     let found = NAMES.map(|name| format!("({name:?} {name})\n")).concat();
     assert_eq!(actual.0, found);
 }
+
+#[test]
+fn lispsym_s_t_uninterned_before_a_dump_is_uninterned_after_the_load() {
+    // lread.c's Funintern unlinks Qt from the initial obarray and sets
+    // SYMBOL_UNINTERNED in its cell (5141); pdumper.c copies lispsym's
+    // cells into the dump and back (RELOC_EMACS_COPY_FROM_DUMP), so the
+    // loaded process has Qt uninterned, and the `t' its own reading
+    // interns (startup.el's, whose variable is void: both editors say so
+    // on stderr) is another symbol.  GNU answers (t nil "t").
+    let corpus = Corpus::new();
+    let probe = r#"(prin1 (list (intern-soft "t") (eq (intern "t") (eq 1 1)) (symbol-name (eq 1 1))))
+(terpri)
+"#;
+    let run = |binary: &Path, name: &str| {
+        dump_and_probe(&corpus, binary, name, r#"(unintern "t" obarray)"#, probe)
+    };
+    let expected = run(&oracle(), "gnu-no-t");
+    assert_eq!(
+        run(emaxx(), "emaxx-no-t"),
+        expected,
+        "Emaxx (left) and GNU (right) differ after a dump without t"
+    );
+    assert_eq!(expected.0, "(t nil \"t\")\n");
+}
+
+#[test]
+fn lispsym_s_t_uninterned_before_a_dump_keeps_its_function_and_plist() {
+    // pdumper.c dumps lispsym's cells themselves (dump_drain_copied_objects
+    // 3392-3432 by dump_symbol), whatever symbol the obarray holds under
+    // their names: Qt, uninterned and then given a function and a
+    // property, has both after the load, and its value.  GNU answers
+    // (t nil "t" car 7 t).
+    let corpus = Corpus::new();
+    let probe = r#"(prin1 (list (intern-soft "t") (eq (intern "t") (eq 1 1)) (symbol-name (eq 1 1))
+             (symbol-function (eq 1 1)) (get (eq 1 1) 'zz-r483) (symbol-value (eq 1 1))))
+(terpri)
+"#;
+    let run = |binary: &Path, name: &str| {
+        dump_and_probe(
+            &corpus,
+            binary,
+            name,
+            r#"(unintern "t" obarray)
+(fset (eq 1 1) 'car)
+(put (eq 1 1) 'zz-r483 7)"#,
+            probe,
+        )
+    };
+    let expected = run(&oracle(), "gnu-t-cells");
+    assert_eq!(
+        run(emaxx(), "emaxx-t-cells"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for t's cell after a dump without t"
+    );
+    assert_eq!(expected.0, "(t nil \"t\" car 7 t)\n");
+}
+
+#[test]
+fn lispsym_s_nil_and_t_are_named_and_interned_after_a_load() {
+    // A loaded process takes lispsym's cells from its dump: nil's name,
+    // and nil and t in the initial obarray, found by Fintern of their
+    // names.  GNU answers ("nil" t t).
+    let corpus = Corpus::new();
+    let probe = r#"(prin1 (list (symbol-name nil) (eq (intern "nil") nil) (eq (intern "t") t)))
+(terpri)
+"#;
+    let run = |binary: &Path, name: &str| {
+        dump_and_probe(&corpus, binary, name, "(setq zz-r483-dumped 1)", probe)
+    };
+    let expected = run(&oracle(), "gnu-nil-t");
+    assert_eq!(
+        run(emaxx(), "emaxx-nil-t"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for nil and t after a load"
+    );
+    assert_eq!(expected.0, "(\"nil\" t t)\n");
+}
+
+#[test]
+fn grow_obarray_files_nil_and_t_like_any_symbol() {
+    // lread.c's grow_obarray (5300) files every symbol of the old buckets
+    // again, in bucket and chain order, each first in its new bucket
+    // (5330-5331), lispsym's cells like any other: Qnil, defined first
+    // (init_obarray_once) and so last in its old chain, is filed last and
+    // stands before the symbol interned after it that shares its bucket.
+    // `r483-0-12810' has nil's bucket among 2^16 and `r483-1-27397' t's
+    // (found with GNU's own `internal--obarray-buckets' of an obarray of
+    // 2^16 buckets); 16,000 more names grow the initial obarray from 2^15
+    // buckets to 2^16 in either editor.  GNU answers
+    // (65536 ((nil r483-0-12810) (t r483-1-27397))) in the session and
+    // after its dump and load, whose obarray is the dumped one.
+    const GROW: &str = r#"(intern "r483-0-12810")
+(intern "r483-1-27397")
+(dotimes (i 16000) (intern (format "r483-fill-%d" i)))"#;
+    const PROBE: &str = r#"(let ((buckets (internal--obarray-buckets obarray)) rows)
+  (dolist (bucket buckets)
+    (when (or (memq nil bucket) (memq t bucket))
+      (push bucket rows)))
+  (prin1 (list (length buckets) (nreverse rows))))
+(terpri)
+"#;
+    const ANSWER: &str = "(65536 ((nil r483-0-12810) (t r483-1-27397)))\n";
+    let corpus = Corpus::new();
+    let session = corpus.write("grow-obarray.el", &format!("{GROW}\n{PROBE}"));
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &session]);
+    assert_eq!(
+        actual, expected,
+        "Emaxx (left) and GNU (right) differ after the obarray grew"
+    );
+    assert_eq!(expected.0, ANSWER);
+    let run = |binary: &Path, name: &str| dump_and_probe(&corpus, binary, name, GROW, PROBE);
+    let expected = run(&oracle(), "gnu-grown");
+    assert_eq!(
+        run(emaxx(), "emaxx-grown"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the grown obarray after a load"
+    );
+    assert_eq!(expected.0, ANSWER);
+}

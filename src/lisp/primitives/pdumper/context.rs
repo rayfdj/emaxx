@@ -1118,18 +1118,20 @@ impl DumpContext {
         Ok(())
     }
 
-    /// The function cell and plist of `nil' or `t'.
+    /// The flags, function cell and plist of lispsym's INDEXth cell,
+    /// nil's or t's: the cell's own, whatever symbol the obarray holds
+    /// under its name (Funintern leaves Qt the cell).
     fn dump_builtin_symbol_cells(
         &mut self,
         interp: &Interpreter,
-        name: &str,
+        index: usize,
     ) -> Result<u32, DumpError> {
-        let symbol = SymbolName::intern_str(name);
+        let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
         let cell = interp.dump_symbol_cell(&symbol);
         let function = interp
-            .raw_function_binding(name, &crate::lisp::types::Env::new())
+            .raw_function_binding_symbol(&symbol, &crate::lisp::types::Env::new())
             .unwrap_or(Value::Nil);
-        let plist = interp.symbol_plist(name);
+        let plist = interp.symbol_plist_symbol(&symbol);
         let start = self.object_start()?;
         let mut words = vec![
             symbol_flags_word(&symbol, &cell, symbol.cell().is_trapped_write(), false),
@@ -1185,8 +1187,8 @@ impl DumpContext {
     fn scan_builtin_symbol_cells(&mut self, interp: &Interpreter) -> Result<(), DumpError> {
         let old_flags = self.flags;
         self.flags.dump_object_contents = false;
-        for name in ["nil", "t"] {
-            self.dump_builtin_symbol_cells(interp, name)?;
+        for index in 0..2 {
+            self.dump_builtin_symbol_cells(interp, index)?;
         }
         self.flags = old_flags;
         Ok(())
@@ -1201,8 +1203,8 @@ impl DumpContext {
         &mut self,
         interp: &Interpreter,
     ) -> Result<(), DumpError> {
-        for (index, name) in ["nil", "t"].into_iter().enumerate() {
-            let offset = self.dump_builtin_symbol_cells(interp, name)?;
+        for index in 0..2 {
+            let offset = self.dump_builtin_symbol_cells(interp, index)?;
             if self.flags.dump_object_contents {
                 self.emacs_relocs.push(EmacsReloc {
                     target: EmacsTarget::Lispsym(

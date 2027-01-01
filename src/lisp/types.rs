@@ -4192,6 +4192,8 @@ pub(crate) mod tests {
 
     #[test]
     fn environment_frames_are_the_alist_head_flet_conses() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // Flet: `lexenv = Fcons (Fcons (var, tem), lexenv)' in varlist
         // order, so the last binding is the first entry and a repeated
         // name resolves to its later binding (the oracle's `(let ((x 1)
@@ -4572,6 +4574,8 @@ pub(crate) mod tests {
 
     #[test]
     fn interned_symbol_names_reuse_one_text_allocation() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let first = SymbolName::from("emaxx-compact-symbol-test");
         let second = SymbolName::from("emaxx-compact-symbol-test");
 
@@ -4611,6 +4615,9 @@ pub(crate) mod tests {
 
     #[test]
     fn make_symbol_names_the_symbol_by_the_string_itself() {
+        // An editor, in whose obarray the name below is looked up (the
+        // symbols made here are interned in none).
+        let _editor = crate::lisp::eval::Interpreter::new();
         // alloc.c:Fmake_symbol and init_symbol: the symbol is named by the
         // string itself, SYMBOL_UNINTERNED, and each call makes a symbol
         // of its own, which no obarray holds whatever its name.
@@ -4808,6 +4815,8 @@ pub(crate) mod tests {
 
     #[test]
     fn is_keyword_reads_the_name_and_the_interned_field() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // data.c:Fkeywordp of a symbol: the first byte of its name a colon
         // (SREF (SYMBOL_NAME (object), 0)), then
         // SYMBOL_INTERNED_IN_INITIAL_OBARRAY_P, the `interned' field;
@@ -4929,10 +4938,12 @@ pub(crate) mod tests {
     fn nil_and_t_count_as_symbols() {
         assert!(Value::Nil.is_symbol());
         assert!(Value::T.is_symbol());
-        // lispsym's cells, named by the initial obarray that files them
-        // (init_obarray_once), by the thread that holds the runtime.
+        // lispsym's cells, named by the editor whose initial obarray
+        // files them (init_obarray_once), by the thread that holds the
+        // runtime.
         crate::lisp::runtime::ensure_held();
         let _obarray = crate::lisp::types::symbols::EditorSymbolScope::enter();
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             Value::Nil
                 .as_symbol_object()
@@ -4951,6 +4962,8 @@ pub(crate) mod tests {
 
     #[test]
     fn cloning_lambda_shares_argument_and_body_lists() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let lambda = Value::lambda(vec!["value".into()], Vec::new(), Value::Nil);
         let clone = lambda;
 
@@ -4980,6 +4993,8 @@ pub(crate) mod tests {
 
     #[test]
     fn consp_and_xcons_read_the_cons_tag_alone() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // lisp.h's CONSP is TAGGEDP (x, Lisp_Cons), true of a cons alone
         // whatever the other tags, XCONS the word less the tag, and LISTP
         // NILP or CONSP: one value of each tag (symbols, both fixnum
@@ -5084,6 +5099,8 @@ pub(crate) mod tests {
 
     #[test]
     fn cons_mutation_snapshot_ignores_unrelated_cells_and_tracks_dependencies() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let source = Value::list([Value::symbol("+"), Value::Integer(1)]);
         let unrelated = Value::list([Value::symbol("data"), Value::Integer(2)]);
         let snapshot = ConsMutationSnapshot::list_spine(&source);
@@ -5153,6 +5170,8 @@ pub(crate) mod tests {
 
     #[test]
     fn tree_mutation_snapshot_tracks_nested_cons_fields() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let nested = Value::list([Value::symbol("inner"), Value::Integer(1)]);
         let source = Value::list([Value::symbol("outer"), nested]);
         let spine_snapshot = ConsMutationSnapshot::list_spine(&source);
@@ -5167,6 +5186,8 @@ pub(crate) mod tests {
 
     #[test]
     fn void_function_errors_print_function_symbols_readably() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             LispError::VoidFunction(Value::symbol("not-defined")).to_string(),
             "Symbol's function definition is void: not-defined"
@@ -5179,6 +5200,8 @@ pub(crate) mod tests {
 
     #[test]
     fn signaled_string_messages_print_without_lisp_quotes() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             LispError::SignalValue(Value::list([
                 Value::Symbol("error".into()),

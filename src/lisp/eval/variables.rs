@@ -1266,6 +1266,7 @@ impl Interpreter {
         self.globals.unintern_name(name, only).is_some()
     }
 
+    #[cfg(test)]
     pub fn symbol_plist(&self, name: &str) -> Value {
         self.globals.plist_by_name(name)
     }
@@ -5481,6 +5482,8 @@ mod forwarded_eval_cell_tests {
 
     #[test]
     fn every_forwarded_eval_cell_is_recognized_by_name_and_object() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         for (name, symbol) in forwarded_eval_names().zip(forwarded_eval_symbols()) {
             assert!(is_forwarded_eval_cell(&symbol), "{name}");
         }

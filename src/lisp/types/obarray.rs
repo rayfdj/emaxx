@@ -217,16 +217,11 @@ pub(crate) trait Buckets {
     }
 
     /// intern_sym's filing: SYMBOL first in bucket INDEX, and the buckets
-    /// doubled once there are more symbols than buckets.  lispsym's nil
-    /// and t are filed in an empty bucket (`symbols::define_lispsym'), and
-    /// `grow' and the image's order file them first again, so each ends
-    /// its chain in every initial obarray of the process, of which an
-    /// editor has one each: its `next' is the same, none, in all of them.
+    /// doubled once there are more symbols than buckets.  A lispsym cell
+    /// is filed like any symbol: its `next' is its editor's, whose
+    /// contents the cells hold while its initial obarray is changed or
+    /// walked (`symbols::follow_active_editor').
     fn insert(&mut self, symbol: SymbolName, index: usize) {
-        debug_assert!(
-            !symbol.cell().is_c_symbol() || self.head(index).is_none(),
-            "a lispsym cell ends its chain"
-        );
         symbol.cell().next.set(self.head(index));
         self.set_head(index, Some(symbol));
         let count = self.count() + 1;
@@ -237,13 +232,12 @@ pub(crate) trait Buckets {
     }
 
     /// grow_obarray: twice the buckets, every symbol filed again by its
-    /// current name, in bucket and chain order; lispsym's cells first, so
-    /// that each ends its chain still (`insert').
+    /// current name, in bucket and chain order, each first in its new
+    /// bucket.
     fn grow(&mut self) {
         let bits = self.size_bits() + 1;
         assert!(bits <= MAX_BITS, "Obarray too big");
-        let mut symbols = self.symbols();
-        symbols.sort_by_key(|symbol| !symbol.cell().is_c_symbol());
+        let symbols = self.symbols();
         self.reset(bits);
         for symbol in symbols {
             let index = name_bucket(symbol, bits);
@@ -291,8 +285,9 @@ pub(crate) trait Buckets {
 
     /// alloc.c:mark_object's PVEC_OBARRAY (7330): BODY of each bucket's
     /// first symbol, as mark_stack_push_values pushes the bucket words; the
-    /// mark of a symbol follows its `next' to the rest of the chain (7440).
-    /// A lispsym cell ends its chain (`insert', `grow').
+    /// mark of a symbol follows its `next' to the rest of the chain (7441);
+    /// past a lispsym cell, an immediate to the mark, the chain is marked
+    /// from the cell's `next' (`alloc::mark_lispsym_roots').
     fn for_each_head(&self, mut body: impl FnMut(SymbolName)) {
         for index in 0..self.size() {
             if let Some(head) = self.head(index) {

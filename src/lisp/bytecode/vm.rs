@@ -6146,6 +6146,8 @@ mod tests {
 
     #[test]
     fn executes_rest_args_fixture() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // (defun emaxx-fx-rest (head &rest tail) (cons head (length tail)))
         let value = run(
             "emaxx-fx-rest",
@@ -6512,6 +6514,8 @@ mod phase_c_tests {
 
     #[test]
     fn executes_unwind_protect_through_throw() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // The handler must run while the throw unwinds to the catch.
         let value = run2("emaxx-fx2-unwind-throw", &[Value::symbol("tag")]).unwrap();
         assert_eq!(format!("{value}"), "(cleaned)");

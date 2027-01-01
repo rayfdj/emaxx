@@ -4859,8 +4859,9 @@ impl ImageGraphCopier {
     }
 
     fn copy_symbol(&mut self, symbol: SymbolName) -> SymbolName {
-        // lispsym's nil and t are the process's, which the copy's obarray
-        // files as its own (`symbols::define_lispsym').
+        // A lispsym cell is the same cell in the copy, whose contents of
+        // it are copied when its editor takes the cells
+        // (`copy_lispsym_cells').
         if symbol.cell().is_c_symbol() {
             return symbol;
         }
@@ -4885,38 +4886,66 @@ impl ImageGraphCopier {
         // Record the object before following its name: a name's properties
         // can point back to this symbol, or share any other copied object.
         self.symbols.insert(symbol.identity_ptr(), copied);
-        copied.install_copied_name(self.copy(&symbol.lisp_name()));
-        if let Some(alias) = symbol.cell().alias() {
+        self.copy_symbol_fields(symbol.cell(), copied);
+        copied
+    }
+
+    /// What the cell FROM holds, copied into the symbol COPIED: its name,
+    /// its alias, forward or value, its flags, function and plist.
+    /// `copy_symbol' calls it for a symbol of the heap, and
+    /// `copy_lispsym_cells' for a lispsym cell.
+    fn copy_symbol_fields(&mut self, from: &crate::lisp::alloc::SymbolCell, copied: SymbolName) {
+        copied.install_copied_name(self.copy(&from.lisp_name.get()));
+        if let Some(alias) = from.alias() {
             copied.cell().set_alias(self.copy_symbol(alias));
-        } else if let Some(fwd @ crate::lisp::alloc::LispFwd::Counter(_)) = symbol.cell().forward()
-        {
+        } else if let Some(fwd @ crate::lisp::alloc::LispFwd::Counter(_)) = from.forward() {
             // The copy forwards to the same process-wide word; copying its
             // current integer would freeze the counter in the new editor.
             // An editor's own C variables are the copy's: its forwards are
             // made with them (`connect_forwarded_eval_cells').
             copied.cell().forward_to(fwd);
-        } else if let Some(value) = symbol.cell().value() {
+        } else if let Some(value) = from.value() {
             copied.cell().set_value(self.copy(&value));
         }
-        copied.cell().flags.set(symbol.cell().flags.get());
-        copied.cell().set_constant(symbol.cell().is_constant());
-        copied
-            .cell()
-            .set_trapped_write(symbol.cell().is_trapped_write());
-        copied.cell().set_c_slot(symbol.cell().has_c_slot());
-        copied.cell().set_plain_store(symbol.cell().plain_store());
-        if symbol.cell().is_builtin() {
+        copied.cell().flags.set(from.flags.get());
+        copied.cell().set_constant(from.is_constant());
+        copied.cell().set_trapped_write(from.is_trapped_write());
+        copied.cell().set_c_slot(from.has_c_slot());
+        copied.cell().set_plain_store(from.plain_store());
+        if from.is_builtin() {
             copied.cell().mark_builtin();
         }
-        copied
-            .cell()
-            .function
-            .set(self.copy(&symbol.cell().function.get()));
-        copied
-            .cell()
-            .plist
-            .set(self.copy(&symbol.cell().plist.get()));
-        copied
+        copied.cell().function.set(self.copy(&from.function.get()));
+        copied.cell().plist.set(self.copy(&from.plist.get()));
+    }
+
+    /// The clone's contents of lispsym's cells, which its editor has just
+    /// taken (`SymbolOwner::claim_lispsym', so the cells are the binary's
+    /// and the template's contents are saved in TEMPLATE, its owner):
+    /// each cell is given the copies of what the template's holds, and
+    /// is filed in the clone's initial obarray, OWNER's, where the
+    /// template's is in its own, by intern_sym as the clone's other
+    /// symbols are (`copy_symbol').  `Interpreter::deep_clone_image'
+    /// calls it before it copies any other symbol.
+    fn copy_lispsym_cells(
+        &mut self,
+        template: &crate::lisp::types::symbols::SymbolOwner,
+        owner: &crate::lisp::types::symbols::SymbolOwner,
+    ) {
+        template
+            .saved_lispsym(|saved| {
+                for (index, from) in saved.cells().iter().enumerate() {
+                    let copied =
+                        SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+                    self.copy_symbol_fields(from, copied);
+                    if from.interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray {
+                        owner
+                            .intern_lispsym(copied)
+                            .expect("the clone's obarray holds no symbol of a lispsym cell's name");
+                    }
+                }
+            })
+            .expect("the template's contents are saved when its clone takes the cells");
     }
 
     fn copy(&mut self, value: &Value) -> Value {
@@ -6641,14 +6670,6 @@ impl Interpreter {
             marked.mark(self, value);
         };
         self.globals.mark_symbol_roots(&mut mark);
-        // The test image template's copy of nil's and t's cells.
-        #[cfg(test)]
-        if let Some(kept) = &self.kept_lispsym {
-            for cells in kept {
-                mark(&cells.function);
-                mark(&cells.plist);
-            }
-        }
         crate::lisp::primitives::profiler::mark_profiler(&mut mark);
         crate::lisp::primitives::atimer::mark_atimers(&mut mark);
         // The obarray's entries are the process's interned symbols, a root
@@ -7074,12 +7095,20 @@ impl Interpreter {
                 .all(|terminal| terminal.borrow().device.is_none()),
             "cannot clone an interpreter with live terminal devices"
         );
+        // The template's contents of lispsym's cells are installed for
+        // the walk of its obarray, whose chains run through them.
+        self.select_symbol_owner();
+        let names = self.globals.symbol_owner().names();
         let symbol_owner = crate::lisp::types::symbols::SymbolOwner::fresh();
         // The copy's own C flag, as the image holds the variable's value.
         symbol_owner
             .symbols_with_pos_enabled()
             .set(self.symbols_with_positions_enabled());
-        let symbol_scope = symbol_owner.enter();
+        symbol_owner.select();
+        // The copy's editor takes lispsym's cells before anything is
+        // filed in its obarray, as an editor's construction does; the
+        // template's contents are saved into the template.
+        symbol_owner.claim_lispsym();
         let mut clone = self.clone();
         clone.finalizers = crate::lisp::alloc::FinalizerList::default();
         clone.doomed_finalizers = crate::lisp::alloc::FinalizerList::default();
@@ -7087,13 +7116,18 @@ impl Interpreter {
         let mut copier = ImageGraphCopier::new();
         {
             let c = &mut copier;
+            // lispsym's cells first, as init_obarray_once defines them
+            // before any other symbol: the copy's contents of them are
+            // the copies of the template's, as a load installs what an
+            // image carries of them.
+            c.copy_lispsym_cells(&self.globals.symbol_owner(), &symbol_owner);
             // Include canonical symbols without fields.
-            for symbol in self.globals.symbol_owner().names() {
+            for symbol in names {
                 c.copy_symbol(symbol);
             }
             clone
                 .globals
-                .map_symbols(symbol_owner, |symbol| c.copy_symbol(symbol));
+                .map_symbols(symbol_owner.clone(), |symbol| c.copy_symbol(symbol));
             let Kind::Buffer(buffer) = c.copy(&Value::Buffer(self.buffer)).kind() else {
                 unreachable!("a buffer copy has buffer storage")
             };
@@ -7410,19 +7444,6 @@ impl Interpreter {
                 }
             }
             clone.process_alist = c.copy(&clone.process_alist);
-            // The template's nil and t as it kept them, copies of what they
-            // held installed in lispsym's cells, as a load installs what
-            // an image carries of them.
-            clone.kept_lispsym = None;
-            if let Some(kept) = self.kept_lispsym {
-                for cells in kept {
-                    clone.install_lispsym_cells(&image_install::LispsymCells {
-                        function: c.copy(&cells.function),
-                        plist: c.copy(&cells.plist),
-                        ..cells
-                    });
-                }
-            }
         }
 
         // Identity-keyed caches: the copied cells have fresh identities, so
@@ -7468,9 +7489,6 @@ impl Interpreter {
         clone.select_current_kboard();
         clone.connect_forwarded_eval_cells();
         clone.connect_kboard_variables();
-
-        drop(symbol_scope);
-        clone.select_symbol_owner();
         clone
     }
 
@@ -7665,8 +7683,12 @@ impl Drop for InterpreterState {
         // terminated and reaped, their descriptors closed.
         self.release_process_hosts(false);
         // Its C variables go with it; a symbol forwarded to one, which a
-        // later reader can still name, keeps the value in its cell.
-        self.disconnect_forwarded_eval_cells();
+        // later reader can still name, keeps the value in its cell.  The
+        // symbols are looked up in its own initial obarray, whose chains
+        // run through lispsym's cells: its contents are installed for
+        // the lookups where another editor's are.
+        self.globals
+            .with_lispsym_installed(|| self.disconnect_forwarded_eval_cells());
         crate::lisp::alloc::unregister_state(std::ptr::from_mut::<InterpreterState>(self) as usize);
     }
 }
@@ -7719,11 +7741,6 @@ pub struct InterpreterState {
     /// counter that keeps template use single-threaded.
     #[allow(dead_code)]
     pub(crate) image_template_token: Option<std::sync::Arc<ImageTemplateToken>>,
-    /// The test image template's nil and t as it was made, which each of
-    /// its clones installs in lispsym's cells (`keep_lispsym_cells'), as
-    /// a load installs an image's (pdumper's RELOC_EMACS_COPY_FROM_DUMP).
-    #[cfg(test)]
-    pub(crate) kept_lispsym: Option<[image_install::LispsymCells; 2]>,
     /// The symbols' value cells, alias redirects and `declared_special' /
     /// `SYMBOL_LOCALIZED' flags, indexed by symbol id (data.c's
     /// `Lisp_Symbol' fields, per interpreter).  Bound values enumerate in
@@ -8349,11 +8366,13 @@ impl Interpreter {
         // Each editor owns the symbols whose fields it will initialize.
         // Select once before constructing any Lisp object; the public entry
         // scope restores its caller on exit. Lisp thread state transfers do
-        // not construct a new editor or change this owner.  The selection
-        // saves the editor active before, whose contents lispsym's nil and
-        // t hold, into its own state, and starts this one's as temacs
-        // starts them (an image's load installs its own over them).
-        crate::lisp::types::symbols::SymbolOwner::fresh().select();
+        // not construct a new editor or change this owner.  The editor
+        // takes lispsym's cells (the contents of one that lives are saved
+        // into its own state), and defines their symbols in its initial
+        // obarray as emacs.c:main's init_obarray_once does (1971), first
+        // of all; one made for an image leaves the binary's cells and an
+        // empty obarray to its load.
+        crate::lisp::types::symbols::SymbolOwner::for_new_editor(image);
         primitives::install_user_signal_handlers();
         // thread.c's main_thread, a struct thread_state of its own.
         let main_thread = ThreadRef::allocate(threads::ThreadState::new(Value::Nil, Value::Nil, 0));
@@ -8377,8 +8396,6 @@ impl Interpreter {
             .collect();
         let state = InterpreterState {
             image_template_token: None,
-            #[cfg(test)]
-            kept_lispsym: None,
             detached_forwarded_variables: HashMap::default(),
             pending_thread_events: Vec::new(),
             pending_funcalls: Vec::new(),

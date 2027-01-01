@@ -5478,6 +5478,8 @@ mod tests {
 
     #[test]
     fn buffer_string_and_substring() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // editfns-tests--buffer-string-compare-substrings
         let mut buf = Buffer::from_text("test", "abc");
         assert_eq!(buf.buffer_string(), "abc");
@@ -5494,6 +5496,8 @@ mod tests {
 
     #[test]
     fn sparse_text_property_lookup_respects_span_boundaries() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut buf = Buffer::from_text("properties", &"x".repeat(400));
         for index in 0..64 {
             let start = 2 + index * 5;
@@ -5756,6 +5760,8 @@ mod tests {
 
     #[test]
     fn inherited_text_properties_obey_directional_stickiness() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut prompt = Buffer::from_text("prompt", "p");
         prompt.set_text_properties(
             1,
@@ -6017,6 +6023,8 @@ mod tests {
 
     #[test]
     fn deletion_record_keeps_text_properties() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut buf = Buffer::from_text("test", "abc");
         buf.add_text_properties(
             2,

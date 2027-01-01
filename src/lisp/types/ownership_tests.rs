@@ -198,8 +198,8 @@ fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
 #[test]
 fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
     // The test harness's image template is the process's image: each
-    // clone starts nil's and t's cells as the template kept them when it
-    // was made (`keep_lispsym_cells'), as a load installs a dump's
+    // clone starts nil's and t's cells with copies of what the
+    // template's hold (`deep_clone_image'), as a load installs a dump's
     // (pdumper.c's RELOC_EMACS_COPY_FROM_DUMP), never as the clone before
     // it left them; what that clone put there is then garbage.
     with_runtime(|| {
@@ -208,7 +208,6 @@ fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
             &mut template,
             "(progn (put nil t (list 'r445-kept (make-string 2 ?k))) (fset t 'car))",
         );
-        template.keep_lispsym_cells();
         let witnesses = first_editor_fills_nil_and_t(|| template.deep_clone_image());
         crate::lisp::alloc::clobber_stack();
         let mut second = template.deep_clone_image();
@@ -384,5 +383,225 @@ fn an_editor_made_beside_a_loaded_one_leaves_the_loaded_one_s_t_plist() {
         let after = printed(&mut first, after);
         drop(second);
         assert_eq!(after, "(built-in-class 8)", "the loaded editor's t");
+    });
+}
+
+#[test]
+fn each_editor_of_a_process_has_its_own_nil_and_t_whole() {
+    // Each editor of a process is a process of GNU's, and a lispsym cell
+    // is a process's own whole: its plist and function, and what lread.c
+    // keeps in it of the obarray, `interned', which Funintern clears in
+    // Qt's cell (5141).  One editor puts a property on nil and on t and a
+    // function in t and uninterns t; the other, made before that, puts
+    // its own.  After a switch each way, with collections in both, each
+    // reads what it put, the first's t uninterned and the second's
+    // interned in its initial obarray, and the first's symbols, which
+    // only nil's and t's cells name, are alive (its weak table counts
+    // both).  The answers are GNU's to the same forms, each editor alone
+    // in a process.  After the unintern the first editor's forms say
+    // `(eq 1 1)' for Qt: a `t' they read would be a new symbol.
+    use crate::lisp::alloc::SymbolInterned;
+    with_runtime(|| {
+        let mut first = crate::lisp::eval::Interpreter::new();
+        let mut second = crate::lisp::eval::Interpreter::new();
+        let uninterned = eval_in(
+            &mut first,
+            "(progn (setq r483-w (make-hash-table :test 'eq :weakness 'key))
+               (setq r483-n (symbol-name nil))
+               (let ((u (make-symbol \"r483-u\")) (f (make-symbol \"r483-f\")))
+                 (puthash u 1 r483-w) (puthash f 2 r483-w)
+                 (put nil 'r483-p (list u (make-string 2 ?a)))
+                 (put t 'r483-q (vector 1.5 f))
+                 (fset t (list 'lambda '(x) (list 'list 'x (list 'quote u)))))
+               (unintern \"t\" obarray))",
+        );
+        assert_eq!(printed(&mut first, uninterned), "t");
+        assert_eq!(
+            SymbolName::t().cell().interned(),
+            SymbolInterned::Uninterned
+        );
+        let answer = eval_in(
+            &mut second,
+            "(progn (put nil 'r483-p 'second) (fset t 'car) (garbage-collect)
+               (make-list 3000 (make-string 3 ?y)) (garbage-collect)
+               (list (get nil 'r483-p) (get t 'r483-q) (symbol-function t) (intern-soft \"t\")
+                     (funcall t '(5 6))))",
+        );
+        assert_eq!(printed(&mut second, answer), "(second nil car t 5)");
+        assert_eq!(
+            SymbolName::t().cell().interned(),
+            SymbolInterned::InInitialObarray,
+            "the second editor's t is in its initial obarray"
+        );
+        let answer = eval_in(
+            &mut first,
+            "(progn (garbage-collect) (make-list 3000 (make-string 3 ?q)) (garbage-collect)
+               (list (get nil 'r483-p) (get (eq 1 1) 'r483-q) (symbol-function (eq 1 1))
+                     (intern-soft \"t\") (eq r483-n (symbol-name nil)) (symbol-name (eq 1 1))
+                     (hash-table-count r483-w) (funcall (eq 1 1) 4)))",
+        );
+        assert_eq!(
+            printed(&mut first, answer),
+            r#"((r483-u "aa") [1.5 r483-f] (lambda (x) (list x 'r483-u)) nil t "t" 2 (4 r483-u))"#,
+            "the first editor's nil and t, as it left them"
+        );
+        assert_eq!(
+            SymbolName::t().cell().interned(),
+            SymbolInterned::Uninterned,
+            "the first editor's t is uninterned still"
+        );
+        let answer = eval_in(
+            &mut second,
+            "(list (get nil 'r483-p) (get t 'r483-q) (symbol-function t) (intern-soft \"t\")
+                   (eq (intern \"t\") t) (symbol-name nil))",
+        );
+        assert_eq!(
+            printed(&mut second, answer),
+            r#"(second nil car t t "nil")"#,
+            "the second editor's nil and t, as it left them"
+        );
+        assert_eq!(
+            SymbolName::t().cell().interned(),
+            SymbolInterned::InInitialObarray
+        );
+    });
+}
+
+#[test]
+fn a_bare_scope_inside_an_editor_leaves_the_editor_s_nil_and_t_in_the_cells() {
+    // An obarray owner that is no editor's (a public entry's scope before
+    // its editor is made) holds no symbol of lispsym and never takes the
+    // cells: it is an empty obarray, as GNU's process is before
+    // init_obarray_once (emacs.c 1971) or pdumper_load.  Entered and left
+    // inside an editor, it leaves in the cells what the editor put there:
+    // read through the cells while the scope is entered, and by the
+    // editor after, whose answer is GNU's to the same forms.
+    with_runtime(|| {
+        let mut editor = crate::lisp::eval::Interpreter::new();
+        eval_in(
+            &mut editor,
+            "(progn (put nil 'r483-b (list 1 2)) (fset t 'cdr))",
+        );
+        let plist = SymbolName::nil().cell().plist.get();
+        let function = SymbolName::t().cell().function.get();
+        assert!(plist.is_cons(), "the editor's plist of nil");
+        assert_eq!(printed(&mut editor, function), "cdr");
+        {
+            let _scope = symbols::EditorSymbolScope::enter();
+            assert!(
+                SymbolName::find("nil").is_none() && SymbolName::find("t").is_none(),
+                "a bare obarray holds no symbol of lispsym"
+            );
+            assert!(
+                eq(SymbolName::nil().cell().plist.get(), plist),
+                "nil's cell holds the editor's plist while the scope is entered"
+            );
+            assert!(
+                eq(SymbolName::t().cell().function.get(), function),
+                "t's cell holds the editor's function while the scope is entered"
+            );
+            assert_eq!(SymbolName::nil().name_text(), "nil");
+        }
+        let answer = eval_in(
+            &mut editor,
+            "(list (get nil 'r483-b) (symbol-function t) (eq (intern \"nil\") nil)
+                   (symbol-name nil))",
+        );
+        assert_eq!(printed(&mut editor, answer), r#"((1 2) cdr t "nil")"#);
+    });
+}
+
+/// The names of the symbols SYMBOL's chain holds after it, by its `next'.
+fn chain_after(symbol: SymbolName) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut next = symbol.cell().next.get();
+    while let Some(symbol) = next {
+        names.push(symbol.name_text());
+        next = symbol.cell().next.get();
+    }
+    names
+}
+
+/// The buckets that hold nil or t, with the obarray's size.
+const NIL_AND_T_BUCKETS: &str = "(let ((buckets (internal--obarray-buckets obarray)) rows)
+  (while buckets
+    (if (or (memq nil (car buckets)) (memq t (car buckets)))
+        (setq rows (cons (car buckets) rows)))
+    (setq buckets (cdr buckets)))
+  (list (length (internal--obarray-buckets obarray)) (nreverse rows)))";
+
+const MAPATOMS_COUNT: &str = "(let ((n 0)) (mapatoms (function (lambda (s) (setq n (1+ n))))) n)";
+
+#[test]
+fn an_inactive_editor_s_chain_past_nil_and_t_outlives_another_editor_s_collections() {
+    // lread.c's intern_sym and grow_obarray: a symbol's `next' is the
+    // rest of its bucket's chain, and once an obarray has grown past
+    // 32,768 names nil and t stand before other symbols in theirs (the
+    // two names below have nil's and t's buckets of 65,536, as
+    // cli_parity's grow_obarray_files_nil_and_t_like_any_symbol shows
+    // against GNU).  Those symbols are reached through the cell's `next'
+    // alone, which is the editor's content: saved with the cell while
+    // another editor has the cells, and marked from the saved cell by
+    // that editor's collections.  With `next' left out of the saved
+    // contents the first editor finds neither symbol again; with its
+    // mark left out the process dies reading one.
+    with_runtime(|| {
+        let mut first = crate::lisp::eval::Interpreter::new();
+        eval_in(
+            &mut first,
+            "(progn
+               (put (intern \"r483-0-12810\") 'k (list 1 (make-string 3 ?a)))
+               (put (intern \"r483-1-27397\") 'k (vector 2.5))
+               (let ((i 0)) (while (< i 40000) (intern (format \"r483-fill-%d\" i)) (setq i (1+ i))))
+               7)",
+        );
+        let rows = eval_in(&mut first, NIL_AND_T_BUCKETS);
+        let rows_before = printed(&mut first, rows);
+        let count = eval_in(&mut first, MAPATOMS_COUNT);
+        let count_before = printed(&mut first, count);
+        let after_nil = chain_after(SymbolName::nil());
+        let after_t = chain_after(SymbolName::t());
+        assert!(
+            after_nil.iter().any(|name| name == "r483-0-12810"),
+            "the case: a symbol after nil in its chain, {after_nil:?}"
+        );
+        assert!(
+            after_t.iter().any(|name| name == "r483-1-27397"),
+            "the case: a symbol after t in its chain, {after_t:?}"
+        );
+        let mut second = crate::lisp::eval::Interpreter::new();
+        let done = eval_in(
+            &mut second,
+            "(progn (garbage-collect)
+               (let ((i 0)) (while (< i 60000) (make-symbol \"zz\") (make-string 8 ?z) (cons i i) (setq i (1+ i))))
+               (garbage-collect)
+               (let ((i 0)) (while (< i 60000) (intern (format \"r483-second-%d\" i)) (setq i (1+ i))))
+               (garbage-collect)
+               (list (intern-soft \"r483-0-12810\") (symbol-name nil)))",
+        );
+        assert_eq!(printed(&mut second, done), "(nil \"nil\")");
+        assert!(
+            chain_after(SymbolName::nil())
+                .iter()
+                .all(|name| name != "r483-0-12810"),
+            "the second editor's chain is its own"
+        );
+        let answer = eval_in(
+            &mut first,
+            "(progn (garbage-collect)
+               (list (get (intern-soft \"r483-0-12810\") 'k) (get (intern-soft \"r483-1-27397\") 'k)
+                     (symbol-name nil) (eq (intern \"nil\") nil) (intern-soft \"r483-second-5\")))",
+        );
+        assert_eq!(
+            printed(&mut first, answer),
+            r#"((1 "aaa") [2.5] "nil" t nil)"#,
+            "the first editor's symbols after nil and t, and their plists"
+        );
+        assert_eq!(chain_after(SymbolName::nil()), after_nil);
+        assert_eq!(chain_after(SymbolName::t()), after_t);
+        let rows = eval_in(&mut first, NIL_AND_T_BUCKETS);
+        assert_eq!(printed(&mut first, rows), rows_before);
+        let count = eval_in(&mut first, MAPATOMS_COUNT);
+        assert_eq!(printed(&mut first, count), count_before);
     });
 }
