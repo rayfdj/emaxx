@@ -587,9 +587,9 @@ impl Default for Symbols {
     /// obarray, empty.  An owner that is no editor's (a public entry's
     /// scope before its editor is made, the host's) stays without
     /// lispsym's symbols, as GNU's process is before init_obarray_once
-    /// or pdumper_load; an editor's construction defines them or takes
-    /// its image's (`SymbolOwner::init_obarray_once',
-    /// `define_loaded_symbol').
+    /// or pdumper_load; an editor's construction defines them
+    /// (`SymbolOwner::init_obarray_once') or its image's load copies
+    /// their cells in and files them (pdumper's `Loader::copy_from_dump').
     fn default() -> Self {
         Self {
             names: RefCell::new(StandardBuckets::default()),
@@ -608,16 +608,17 @@ impl Default for Symbols {
 /// lread.c's define_symbol (4996-5010) of lispsym's INDEXth entry, whose
 /// cell holds SYMBOLS' editor's contents: the name made from the entry's
 /// C string (globals.h's defsym_name, `LISPSYM_NAMES'), init_symbol, and
-/// with INTERN intern_sym in the bucket of SYMBOLS' initial obarray that
-/// oblookup of the name ends at, which does not hold it yet (the
-/// eassert).  init_obarray_once interns every entry but Qunbound
-/// (5002-5004); an image's load the ones it dumped interned
-/// (`define_loaded_symbol').
-fn define_symbol(symbols: &Symbols, index: usize, intern: bool) {
+/// for every entry but Qunbound (5002-5004) intern_sym in the bucket of
+/// SYMBOLS' initial obarray that oblookup of the name ends at, which
+/// does not hold it yet (the eassert).  `SymbolOwner::init_obarray_once'
+/// calls it for each entry.
+fn define_symbol(symbols: &Symbols, index: usize) {
     let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
     let name = LISPSYM_NAMES[index];
     symbol.cell().init_symbol(Value::string(name));
-    if intern {
+    // "Qunbound is uninterned, so that it's not confused with any symbol
+    // 'unbound' created by a Lisp program": ! BASE_EQ (sym, Qunbound).
+    if Value::Symbol(symbol).word() != Value::Unbound.word() {
         let mut names = symbols.names.borrow_mut();
         let (bytes, chars) = text_key(name);
         let bucket = names
@@ -636,23 +637,6 @@ fn init_nil_or_t(symbol: SymbolName) {
     cell.set_constant(true);
     cell.flags
         .set(cell.flags.get() | crate::lisp::eval::symbol_cell_flags::SPECIAL);
-}
-
-/// A step that ends when an image carries lispsym's cells whole (the
-/// mirrors plan's B3): a process made for an image has an empty initial
-/// obarray and the binary's unnamed cells until its load, and the
-/// image's record of nil or t (`Loader::load_builtin_cells', its one
-/// caller) carries the flags, function and plist alone.  So where the
-/// load reads that record it names the cell and, where the record holds
-/// it INTERNED, files it in the selected editor's initial obarray, by
-/// the define_symbol and the stores init_obarray_once runs for it; the
-/// cell is builtin, as an editor's construction marks the symbols it
-/// made.  INDEX is nil's or t's.
-pub(crate) fn define_loaded_symbol(index: usize, interned: bool) {
-    with_current(|symbols| define_symbol(symbols, index, interned));
-    let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
-    init_nil_or_t(symbol);
-    symbol.cell().mark_builtin();
 }
 
 /// The obarray of internal heap operations that make no editor (editor
@@ -955,10 +939,7 @@ impl SymbolOwner {
     /// Qunbound left uninterned, then the stores for Qnil and Qt.
     fn init_obarray_once(&self) {
         for index in 0..crate::lisp::alloc::LISPSYM_SIZE {
-            let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
-            // BASE_EQ (sym, Qunbound), define_symbol's test.
-            let unbound = Value::Symbol(symbol).word() == Value::Unbound.word();
-            define_symbol(&self.0, index, !unbound);
+            define_symbol(&self.0, index);
         }
         init_nil_or_t(SymbolName::nil());
         init_nil_or_t(SymbolName::t());

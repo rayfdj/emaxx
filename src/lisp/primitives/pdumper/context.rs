@@ -96,7 +96,11 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::BuiltinFunc(name) => ObjectKey::Subr(name.id()),
         Kind::NativeFunction(function) => ObjectKey::NativeFunction(function.identity()),
         Kind::NativeCompUnit(unit) => ObjectKey::NativeCompUnit(unit.identity()),
-        Kind::Nil | Kind::T | Kind::Unbound => return None,
+        // lispsym's nil, t and Qunbound, which have kinds of their own:
+        // symbols by their cells, as any other.
+        Kind::Nil | Kind::T | Kind::Unbound => {
+            ObjectKey::Symbol(value.tagged_symbol()?.identity_ptr())
+        }
         // dump_object_needs_dumping_p: everything but a fixnum is queued,
         // and dump_object refuses what it cannot write.
         Kind::Closure(lambda) => ObjectKey::Lambda(lambda.identity()),
@@ -155,12 +159,16 @@ pub(crate) fn self_representing_word(value: &Value) -> Option<u64> {
 /// its header says SYMBOL_INTERNED_IN_INITIAL_OBARRAY, the initial
 /// obarray holds under its name (the loader files it there).  An
 /// uninterned symbol and a private obarray's are mapped as pdumper.c's
-/// dump_symbol writes them, their `interned' in the header.
+/// dump_symbol writes them, their `interned' in the header.  (A lispsym
+/// entry is neither: `dump_symbol' writes its cell to be copied.)
 fn mapped_symbol_state(
     interp: &Interpreter,
     symbol: &crate::lisp::types::SymbolName,
 ) -> Option<u16> {
-    let state = symbol.cell().image_state()?;
+    if symbol.cell().is_builtin() {
+        return None;
+    }
+    let state = symbol.cell().image_state();
     let name = symbol.lisp_name();
     let Kind::StringObject(string) = name.kind() else {
         return None;
@@ -244,9 +252,12 @@ enum ColdOp {
 enum EmacsRelocPayload {
     Immediate(u64),
     Object(Value),
-    /// RELOC_EMACS_COPY_FROM_DUMP of a copied record dumped outside the
-    /// object queue (a lispsym entry's cells), by offset.
-    Copy(u32),
+    /// RELOC_EMACS_COPY_FROM_DUMP: LENGTH bytes of the dump at OFFSET,
+    /// lispsym's cells as `drain_copied_objects' wrote them.
+    Copy {
+        offset: u32,
+        length: u32,
+    },
 }
 
 /// What an Emacs relocation sets: a root slot, the lispsym entry at an
@@ -618,15 +629,15 @@ impl DumpContext {
         }
     }
 
-    /// dump_object_emacs_ptr: objects that live in the Emacs image rather
-    /// than the Lisp heap: a built-in function and the main thread.  A
-    /// symbol is not one (all of Emaxx's symbols are heap objects
-    /// addressed by name).
+    /// dump_object_emacs_ptr (pdumper.c 930-943): objects that live in
+    /// the Emacs image rather than the Lisp heap: a built-in function, a
+    /// symbol whose cell is lispsym's (dump_builtin_symbol_p) and the
+    /// main thread.
     fn in_emacs_image(&self, value: &Value) -> bool {
         match value.kind() {
             Kind::BuiltinFunc(_) => true,
             Kind::Thread(thread) => thread == self.main_thread,
-            _ => false,
+            _ => builtin_symbol(value).is_some(),
         }
     }
 
@@ -1066,6 +1077,7 @@ impl DumpContext {
         interp
             .dump_transient_roots_check()
             .map_err(|message| DumpError::Lisp(LispError::Signal(message)))?;
+        self.dump_lispsym_roots();
         self.set_referrer(Value::string("emacs root"));
         if let Some(value) = interp.modules.global_root() {
             // GNU's global-reference table contains PVEC_OTHER handles,
@@ -1081,9 +1093,26 @@ impl DumpContext {
             EmacsTarget::Root(RootSlot::Obarray as u32),
             &interp.standard_obarray_value(),
         );
-        self.scan_builtin_symbol_cells(interp)?;
         self.clear_referrer();
         self.dump_finalizer_list_heads(interp)
+    }
+
+    /// alloc.c's visit_static_gc_roots over lispsym (6381-6385), its
+    /// first roots after the buffers' two, as pdumper.c's
+    /// dump_root_visitor takes a GC_ROOT_C_SYMBOL (1702-1716): every
+    /// entry is enqueued, to be dumped with the other objects that are
+    /// copied into Emacs (`dump_object' defers it to the copied queue).
+    /// `dump_roots' and `dump_explicit_roots' call it before their other
+    /// roots.
+    fn dump_lispsym_roots(&mut self) {
+        if self.tracking_referrers() {
+            self.current_referrer = Some(Value::string("built-in symbol list"));
+        }
+        for index in 0..crate::lisp::alloc::LISPSYM_SIZE {
+            let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+            self.enqueue_object(&Value::Symbol(symbol), WEIGHT_NONE);
+        }
+        self.clear_referrer();
     }
 
     /// dump_finalizer_list_head_ptr for `finalizers.prev', `.next' and
@@ -1115,44 +1144,15 @@ impl DumpContext {
         Ok(())
     }
 
-    /// The flags, function cell and plist of lispsym's INDEXth cell,
-    /// nil's or t's: the cell's own, whatever symbol the obarray holds
-    /// under its name (Funintern leaves Qt the cell).
-    fn dump_builtin_symbol_cells(
-        &mut self,
-        interp: &Interpreter,
-        index: usize,
-    ) -> Result<u32, DumpError> {
-        let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
-        let cell = interp.dump_symbol_cell(&symbol);
-        let function = interp
-            .raw_function_binding_symbol(&symbol, &crate::lisp::types::Env::new())
-            .unwrap_or(Value::Nil);
-        let plist = interp.symbol_plist_symbol(&symbol);
-        let start = self.object_start()?;
-        let mut words = vec![
-            symbol_flags_word(&symbol, &cell, symbol.cell().is_trapped_write(), false),
-            0,
-            0,
-        ];
-        self.field_lv(start, &mut words, 1, &function, WEIGHT_NORMAL);
-        self.field_lv(start, &mut words, 2, &plist, WEIGHT_NORMAL);
-        let offset = self.object_finish(&words)?;
-        if self.flags.dump_object_contents && self.flags.record_object_starts {
-            self.object_starts
-                .push((offset, DumpType::BuiltinSymbolCells));
-        }
-        Ok(offset)
-    }
-
     /// dump_roots for an explicit root list (the round-trip controls): the
-    /// given slots, plus the built-in symbols' cells as always.
+    /// given slots, after lispsym's entries as always.
     #[cfg(test)]
     pub(crate) fn dump_explicit_roots(
         &mut self,
         interp: &Interpreter,
         roots: &[(RootSlot, Value)],
     ) -> Result<(), DumpError> {
+        self.dump_lispsym_roots();
         self.set_referrer(Value::string("emacs root"));
         for (slot, value) in roots {
             self.emacs_reloc_to_lv(EmacsTarget::Root(*slot as u32), value);
@@ -1173,45 +1173,8 @@ impl DumpContext {
                 });
             }
         }
-        self.scan_builtin_symbol_cells(interp)?;
         self.clear_referrer();
         self.dump_finalizer_list_heads(interp)
-    }
-
-    /// The built-in symbols are copied objects in GNU: dump_roots scans
-    /// them (enqueuing what they refer to) and their hot parts are written
-    /// after the queue drains.  Scan the cells of `nil' and `t' here.
-    fn scan_builtin_symbol_cells(&mut self, interp: &Interpreter) -> Result<(), DumpError> {
-        let old_flags = self.flags;
-        self.flags.dump_object_contents = false;
-        for index in 0..2 {
-            self.dump_builtin_symbol_cells(interp, index)?;
-        }
-        self.flags = old_flags;
-        Ok(())
-    }
-
-    /// dump_drain_copied_objects: the cells of `nil' and `t', lispsym's
-    /// entries 0 and 1, written once everything they refer to has been
-    /// dumped, each with the copy relocation that puts it in its entry
-    /// (dump_emacs_reloc_copy_from_dump); references to them are
-    /// self-representing words.
-    pub(crate) fn dump_builtin_symbol_roots(
-        &mut self,
-        interp: &Interpreter,
-    ) -> Result<(), DumpError> {
-        for index in 0..2 {
-            let offset = self.dump_builtin_symbol_cells(interp, index)?;
-            if self.flags.dump_object_contents {
-                self.emacs_relocs.push(EmacsReloc {
-                    target: EmacsTarget::Lispsym(
-                        (index * crate::lisp::alloc::SYMBOL_CELL_BYTES) as u32,
-                    ),
-                    payload: EmacsRelocPayload::Copy(offset),
-                });
-            }
-        }
-        Ok(())
     }
 
     // ----- dump_object and the per-type writers -----
@@ -1274,7 +1237,10 @@ impl DumpContext {
         let (offset, kind) = match object.kind() {
             Kind::StringObject(_) => self.dump_string(interp, object)?,
             Kind::Vector(vector) => self.dump_vector(&vector)?,
-            Kind::Symbol(_) => (self.dump_symbol(interp, object)?, DumpType::Symbol),
+            // A symbol, lispsym's nil, t and Qunbound among them.
+            Kind::Symbol(_) | Kind::Nil | Kind::T | Kind::Unbound => {
+                (self.dump_symbol(interp, object)?, DumpType::Symbol)
+            }
             Kind::Cons(cell) => (self.dump_cons(&cell)?, DumpType::Cons),
             Kind::Float(_) => unreachable!("a float is written with the float blocks"),
             Kind::BigInteger(_) | Kind::Integer(_) => (self.dump_bignum(object)?, DumpType::Bignum),
@@ -1301,9 +1267,6 @@ impl DumpContext {
                 )
             }
             Kind::BoolVector(vector) => (self.dump_bool_vector(vector)?, DumpType::BoolVector),
-            Kind::Nil | Kind::T | Kind::Unbound => {
-                unreachable!("self-representing objects are never dumped")
-            }
             Kind::Buffer(buffer) => (
                 self.dump_buffer(interp, buffer.id, object)?,
                 DumpType::Buffer,
@@ -1541,11 +1504,6 @@ impl DumpContext {
                 *offset = placed(*offset);
             }
         }
-        for reloc in &mut self.emacs_relocs {
-            if let EmacsRelocPayload::Copy(offset) = &mut reloc.payload {
-                *offset = placed(*offset);
-            }
-        }
         // The hash tables' list, a vector, was dumped before the blocks.
         self.header.hash_list = placed(self.header.hash_list);
         Ok(())
@@ -1645,11 +1603,15 @@ impl DumpContext {
     /// `next' is a private obarray's chain (its buckets are its record's
     /// slots); the initial obarray's buckets are filled again as the
     /// loader files its symbols, and an uninterned symbol chains none.
+    /// A lispsym entry (`dump_object' brings it from the copied queue)
+    /// and a symbol the image maps are written as cells
+    /// (`dump_symbol_cell'), any other as a record.
     fn dump_symbol(&mut self, interp: &Interpreter, object: &Value) -> Result<u32, DumpError> {
-        let Kind::Symbol(symbol) = object.kind() else {
-            unreachable!()
-        };
+        let symbol = object.tagged_symbol().expect("dump_symbol of a symbol");
         self.dump_fwd_value(interp, &symbol);
+        if symbol.cell().is_c_symbol() {
+            return self.dump_symbol_cell(interp, &symbol, symbol.cell().image_state());
+        }
         if let Some(state) = mapped_symbol_state(interp, &symbol) {
             return self.dump_symbol_cell(interp, &symbol, state);
         }
@@ -1713,12 +1675,17 @@ impl DumpContext {
         self.object_finish(&words)
     }
 
-    /// A symbol the image maps in place (`mapped_symbol_state'): the next
-    /// cell of the image's symbol blocks, its name, function, plist, value
-    /// or alias and next words as `alloc::image_cell_words' lays them out,
-    /// waiting in `symbol_cells' until the blocks are written after the
-    /// other hot objects; until then its offset is provisional (see
-    /// `SYMBOL_PROVISIONAL').
+    /// pdumper.c's dump_symbol of a symbol whose cell the image holds
+    /// whole, with STATE for its state: its name, function, plist, value
+    /// or alias and next words as `alloc::image_cell_words' lays them out.
+    /// A symbol the image maps in place (`mapped_symbol_state') is the
+    /// next cell of the image's symbol blocks, waiting in `symbol_cells'
+    /// until the blocks are written after the other hot objects; until
+    /// then its offset is provisional (see `SYMBOL_PROVISIONAL').  A
+    /// lispsym entry's cell is an object of the Emacs image
+    /// (dump_object_emacs_ptr): it is written where the output stands,
+    /// which is the discardable section when `drain_copied_objects' dumps
+    /// it, and the load copies it into lispsym.
     fn dump_symbol_cell(
         &mut self,
         interp: &Interpreter,
@@ -1726,17 +1693,22 @@ impl DumpContext {
         state: u16,
     ) -> Result<u32, DumpError> {
         assert_eq!(self.obj_offset, 0, "nested dump_object_start");
-        assert!(
-            self.symbol_blocks.is_none() || !self.flags.dump_object_contents,
-            "a symbol dumped after the symbol blocks were written"
-        );
-        let start = SYMBOL_PROVISIONAL
-            + u32::try_from(crate::lisp::alloc::image_symbol_offset(
-                self.symbol_cells.len(),
-            ))
-            .ok()
-            .filter(|offset| *offset < STRING_PROVISIONAL - SYMBOL_PROVISIONAL)
-            .ok_or_else(|| LispError::Signal("dump file too large".into()))?;
+        let copied = symbol.cell().is_c_symbol();
+        let start = if copied {
+            self.object_start()?
+        } else {
+            assert!(
+                self.symbol_blocks.is_none() || !self.flags.dump_object_contents,
+                "a symbol dumped after the symbol blocks were written"
+            );
+            SYMBOL_PROVISIONAL
+                + u32::try_from(crate::lisp::alloc::image_symbol_offset(
+                    self.symbol_cells.len(),
+                ))
+                .ok()
+                .filter(|offset| *offset < STRING_PROVISIONAL - SYMBOL_PROVISIONAL)
+                .ok_or_else(|| LispError::Signal("dump file too large".into()))?
+        };
         let cell = interp.dump_symbol_cell(symbol);
         let function = interp
             .raw_function_binding_symbol(symbol, &crate::lisp::types::Env::new())
@@ -1775,7 +1747,6 @@ impl DumpContext {
         {
             self.field_lv_rawptr_symbol(start, &mut words, 5, &Value::Symbol(next), WEIGHT_STRONG);
         }
-        self.obj_offset = 0;
         if self.flags.dump_object_contents {
             // The words after the header, a self-representing one the
             // heap's own.
@@ -1799,13 +1770,21 @@ impl DumpContext {
                 }
                 None => {}
             }
-            self.symbol_cells.push(crate::lisp::alloc::image_cell_words(
+            words = crate::lisp::alloc::image_cell_words(
                 lisp,
                 cell.flags,
                 interned,
                 forward_bits,
                 state,
-            ));
+                !copied,
+            );
+        }
+        if copied {
+            return self.object_finish(&words);
+        }
+        self.obj_offset = 0;
+        if self.flags.dump_object_contents {
+            self.symbol_cells.push(words);
         }
         Ok(start)
     }
@@ -2563,14 +2542,17 @@ impl DumpContext {
     }
 
     /// dump_sort_copied_objects: by the address in the Emacs image; here
-    /// by the built-in's name, the identity a subr has.
+    /// the main thread and the built-in functions by the built-in's name,
+    /// the identity a subr has, then lispsym's cells by their offset from
+    /// lispsym, so that the copies of adjacent cells stand together in
+    /// the dump and merge (`emit_emacs_relocs').
     pub(crate) fn sort_copied_objects(&mut self) {
         self.copied_queue.sort_by(|a, b| {
-            let name = |value: &Value| match value.kind() {
-                Kind::BuiltinFunc(name) => name.as_str().to_owned(),
-                _ => String::new(),
+            let key = |value: &Value| match value.kind() {
+                Kind::BuiltinFunc(name) => (None, name.as_str().to_owned()),
+                _ => (builtin_symbol(value).map(|_| value.word()), String::new()),
             };
-            name(a).cmp(&name(b))
+            key(a).cmp(&key(b))
         });
     }
 
@@ -2582,10 +2564,37 @@ impl DumpContext {
         self.flags.defer_copied_objects = false;
         self.flags.record_object_starts = false;
         for copied in copied_queue {
-            self.dump_object(interp, &copied)?;
+            let state = self.dump_object(interp, &copied)?;
+            // "Dump the objects and generate a copy relocation for each":
+            // of a lispsym entry's cell, from its start, beyond any
+            // padding, to the output's end.  A built-in function and the
+            // main thread are the loading process's own, found through
+            // their records; nothing is copied into them.
+            if builtin_symbol(&copied).is_some() {
+                let ObjectState::Dumped(start) = state else {
+                    panic!("a copied object was dumped");
+                };
+                self.emacs_reloc_copy_from_dump(start, copied.word() as u32, self.offset - start);
+            }
         }
         self.flags = old_flags;
         Ok(())
+    }
+
+    /// dump_emacs_reloc_copy_from_dump (pdumper.c 1510-1528): at the
+    /// load, SIZE bytes of the dump at DUMP_OFFSET are copied into
+    /// lispsym at EMACS_OFFSET bytes from it.
+    fn emacs_reloc_copy_from_dump(&mut self, dump_offset: u32, emacs_offset: u32, size: u32) {
+        if !self.flags.dump_object_contents || size == 0 {
+            return;
+        }
+        self.emacs_relocs.push(EmacsReloc {
+            target: EmacsTarget::Lispsym(emacs_offset),
+            payload: EmacsRelocPayload::Copy {
+                offset: dump_offset,
+                length: size,
+            },
+        });
     }
 
     /// dump_drain_cold_data.
@@ -2890,10 +2899,39 @@ impl DumpContext {
         Ok(())
     }
 
-    /// drain_reloc_list for the Emacs relocations, by root slot.
+    /// drain_reloc_list for the Emacs relocations, sorted by what they
+    /// set (lispsym's cells, then the root slots, then the C variables),
+    /// with dump_merge_emacs_relocs (pdumper.c 3885-3924): two copies
+    /// from adjacent chunks of the dump to adjacent chunks of lispsym
+    /// become one.
     pub(crate) fn emit_emacs_relocs(&mut self) -> Result<(), DumpError> {
-        let mut relocs = std::mem::take(&mut self.emacs_relocs);
-        relocs.sort_by_key(|reloc| reloc.target);
+        let mut sorted = std::mem::take(&mut self.emacs_relocs);
+        sorted.sort_by_key(|reloc| reloc.target);
+        let mut relocs: Vec<EmacsReloc> = Vec::with_capacity(sorted.len());
+        for reloc in sorted {
+            if let (
+                Some(EmacsReloc {
+                    target: EmacsTarget::Lispsym(emacs_a),
+                    payload:
+                        EmacsRelocPayload::Copy {
+                            offset: dump_a,
+                            length,
+                        },
+                }),
+                EmacsTarget::Lispsym(emacs_b),
+                EmacsRelocPayload::Copy {
+                    offset: dump_b,
+                    length: length_b,
+                },
+            ) = (relocs.last_mut(), reloc.target, &reloc.payload)
+                && *emacs_a + *length == emacs_b
+                && *dump_a + *length == *dump_b
+            {
+                *length += length_b;
+                continue;
+            }
+            relocs.push(reloc);
+        }
         self.align_output(8)?;
         let locator_offset = self.offset;
         for reloc in &relocs {
@@ -2911,9 +2949,11 @@ impl DumpContext {
                     };
                     (kind, u64::from(target))
                 }
-                EmacsRelocPayload::Copy(offset) => {
-                    (EmacsRelocKind::CopyFromDump, u64::from(*offset))
-                }
+                // The dump offset, and GNU's `length' above it.
+                EmacsRelocPayload::Copy { offset, length } => (
+                    EmacsRelocKind::CopyFromDump,
+                    u64::from(*offset) | u64::from(*length) << 32,
+                ),
             };
             // A C variable's relocation names its basis in the kind word
             // and its offset as the target.

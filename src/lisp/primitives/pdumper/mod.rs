@@ -314,10 +314,12 @@ pub(crate) fn write_image(
     assert!(ctx.queue_is_empty() && ctx.deferred_hash_tables_is_empty());
 
     ctx.sort_copied_objects();
-    // dump_hot_parts_of_discardable_objects: the built-in symbols' hot
-    // parts.  Emaxx's symbols are heap objects already written above,
-    // except `nil' and `t', whose cells are written here.
-    ctx.dump_builtin_symbol_roots(interp)?;
+    // dump_hot_parts_of_discardable_objects writes here what a copied
+    // symbol keeps in the dump at run time, a localized one's blv and a
+    // forwarded one's fwd (dump_pre_dump_symbol).  Nothing is written
+    // for a lispsym entry here: a forward is the cell's own word,
+    // relocated in the copy (`DumpContext::dump_symbol_cell'), and a
+    // buffer's local values are dumped with the buffer (`dump_buffer').
     // The conses and strings, as the allocator's blocks the loader maps in
     // place: the last of the hot objects, every cons and string having
     // been dumped.

@@ -52,8 +52,6 @@ pub(crate) struct LoadedImage {
     pub(crate) obarray: Vec<SymbolName>,
     /// The initial obarray's size_bits; 0 for an image without it.
     pub(crate) obarray_size_bits: u32,
-    /// The cells of `nil' and `t'.
-    pub(crate) builtin_cells: Vec<LoadedSymbol>,
     /// The emacs relocations of the C variables: each variable of this
     /// process its image word names, and the value it takes.
     pub(crate) variables: Vec<(crate::lisp::eval::CPlace, Value)>,
@@ -261,7 +259,8 @@ impl PermanentImage {
         // SAFETY: the bytes are never released.  The load writes them,
         // through pointers made from `at' or the image's address: the
         // relocated words of the cons, vector and symbol blocks it adopts
-        // where they lie, the symbol cells' names, the hash tables it
+        // where they lie, the symbol cells' names, the relocated words of
+        // the cells it copies into lispsym, the hash tables it
         // thaws in place and the Cell fields of objects of those blocks;
         // after the load Lisp's stores and the collector write those
         // blocks, and `aset' and its kin a string's data.  This slice, and
@@ -1099,6 +1098,7 @@ impl Loader<'_> {
         self.relocate_conses()?;
         self.relocate_vectors()?;
         self.relocate_symbols()?;
+        let copies = self.relocate_copied_cells(&header)?;
         self.relocate_obarrays(&header)?;
         let native_units = self.native_units()?;
         let native_functions = self.native_subrs(&header)?;
@@ -1237,7 +1237,6 @@ impl Loader<'_> {
 
         // Phase 6: the Emacs relocations, the root slots.
         let mut roots = Vec::new();
-        let mut builtin_cells = Vec::new();
         let mut variables = Vec::new();
         for index in 0..header.emacs_relocs.nr_entries {
             let at = header.emacs_relocs.offset + index * EMACS_RELOC_LEN as u32;
@@ -1254,8 +1253,12 @@ impl Loader<'_> {
             }
             let value = match kind {
                 EmacsRelocKind::CopyFromDump => {
-                    let entry = self.reader.u32(at + 4)?;
-                    builtin_cells.push(self.load_builtin_cells(payload as u32, entry)?);
+                    if index >= copies {
+                        return Err(LoadError::Error(format!(
+                            "the copy relocation at {at} follows another kind's"
+                        )));
+                    }
+                    self.copy_from_dump(self.reader.u32(at + 4)?, payload)?;
                     continue;
                 }
                 EmacsRelocKind::Immediate => immediate_value(payload)?,
@@ -1309,7 +1312,6 @@ impl Loader<'_> {
             symbols,
             obarray,
             obarray_size_bits,
-            builtin_cells,
             variables,
             native_units,
             native_functions,
@@ -2840,39 +2842,136 @@ impl Loader<'_> {
         }
     }
 
-    /// The copied cells record of lispsym's entry at ENTRY bytes from it,
-    /// nil's or t's: flags, function, plist (RELOC_EMACS_COPY_FROM_DUMP;
-    /// the entry's value is the binary's cell's).  The cell is named
-    /// here, and filed in the initial obarray where the record holds it
-    /// SYMBOL_INTERNED_IN_INITIAL_OBARRAY
-    /// (`symbols::define_loaded_symbol').
-    fn load_builtin_cells(&mut self, offset: u32, entry: u32) -> Result<LoadedSymbol, LoadError> {
-        let index = entry as usize / crate::lisp::alloc::SYMBOL_CELL_BYTES;
-        let symbol = match entry as usize {
-            0 => SymbolName::nil(),
-            entry if entry == crate::lisp::alloc::SYMBOL_CELL_BYTES => SymbolName::t(),
-            _ => {
+    /// The dump's relocations of the cells RELOC_EMACS_COPY_FROM_DUMP
+    /// copies into lispsym, applied where the dump holds the cells, with
+    /// the other dump relocations and before the Emacs ones, as
+    /// pdumper_load runs dump_do_all_dump_reloc_for_phase before
+    /// dump_do_all_emacs_relocations (pdumper.c 5766-5767): each cell's
+    /// name, value (or alias, or forward), function, plist and next
+    /// words are this process's when `copy_from_dump' copies the cell.
+    /// The copies are the first of the Emacs relocations, which the
+    /// dumper sorts by what they set, lispsym's cells first; their
+    /// number.  Each is of whole cells, inside lispsym and inside the
+    /// discardable section.
+    #[inline(never)]
+    fn relocate_copied_cells(&mut self, header: &DumpHeader) -> Result<u32, LoadError> {
+        let cell = crate::lisp::alloc::SYMBOL_CELL_BYTES;
+        let end = match header.cold_start as usize {
+            0 => self.image.len,
+            cold => cold.min(self.image.len),
+        };
+        let mut copies = 0;
+        while copies < header.emacs_relocs.nr_entries {
+            let at = header.emacs_relocs.offset + copies * EMACS_RELOC_LEN as u32;
+            if self.reader.u32(at)? != EmacsRelocKind::CopyFromDump.to_u32() {
+                break;
+            }
+            let entry = self.reader.u32(at + 4)? as usize;
+            let payload = self.reader.word(at + 8)?;
+            let (start, length) = (payload as u32 as usize, (payload >> 32) as usize);
+            if length == 0
+                || !length.is_multiple_of(cell)
+                || !entry.is_multiple_of(cell)
+                || entry + length > cell * crate::lisp::alloc::LISPSYM_SIZE
+                || !start.is_multiple_of(DUMP_ALIGNMENT)
+                || start < header.discardable_start as usize
+                || start + length > end
+            {
                 return Err(LoadError::Error(format!(
-                    "no lispsym entry of the image at {entry}"
+                    "the copy relocation at {at} is not of cells of lispsym in the discardable section"
                 )));
             }
+            let first = self.relocs.rank_from(0, start as u32);
+            let last = self.relocs.rank_from(first, (start + length) as u32);
+            let entries = self.relocs.entries;
+            for entry in &entries[first..last] {
+                let field = entry_offset(entry);
+                let word = (field as usize - start) % cell;
+                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                self.relocate_copied_word(field, entry_code(entry), slot, word)?;
+            }
+            copies += 1;
+        }
+        self.reloc_last = u32::MAX;
+        Ok(copies)
+    }
+
+    /// One relocation of `relocate_copied_cells', of type CODE: the word
+    /// at FIELD, which SLOT points at, WORD bytes into its cell, made
+    /// this process's as `relocate_symbols' makes a mapped cell's words
+    /// (whose names `adopt_symbol_blocks' has made before it).
+    fn relocate_copied_word(
+        &mut self,
+        field: u32,
+        code: u32,
+        slot: *mut u64,
+        word: usize,
+    ) -> Result<(), LoadError> {
+        if word == SYMBOL_CELL_NEXT {
+            return self.relocate_next_symbol(field, code, slot);
+        }
+        if !(SYMBOL_CELL_NAME..=SYMBOL_CELL_PLIST).contains(&word) {
+            return Err(LoadError::Error(format!(
+                "relocation at {field} is not a word of a symbol"
+            )));
+        }
+        // SAFETY: a word of a copied cell, inside the image by
+        // `relocate_copied_cells'' check of its copy, read where it is.
+        let value = unsafe { slot.read() };
+        let relocated = if matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW)
+            && word == SYMBOL_CELL_VALUE
+        {
+            // SAFETY: the cell's header word, before its value word.
+            let header = unsafe { slot.sub(SYMBOL_CELL_VALUE / 8).read() };
+            if code == EMACS_PTR_RAW && crate::lisp::alloc::image_header_forwards(header) {
+                self.mapped_forward(field, header, value)?
+            } else {
+                // val.alias, a raw pointer to the target's cell.
+                self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
+            }
+        } else {
+            self.reloc_value(field, code, value)?.word() as u64
         };
-        let flags = self.reader.word(offset)?;
-        crate::lisp::types::symbols::define_loaded_symbol(
-            index,
-            (flags >> SYMBOL_INTERNED_SHIFT) & 3 == SYMBOL_INTERNED_IN_INITIAL_OBARRAY,
-        );
-        let function = self.value_at(offset + 8)?;
-        let plist = self.value_at(offset + 16)?;
-        Ok(LoadedSymbol {
-            symbol,
-            flags,
-            value: None,
-            alias: None,
-            function,
-            plist,
-            forward: None,
-        })
+        // SAFETY: as above; nothing reads the word before the copy.
+        unsafe { slot.write(relocated) };
+        Ok(())
+    }
+
+    /// RELOC_EMACS_COPY_FROM_DUMP (pdumper.c's dump_do_emacs_relocation,
+    /// 5544-5549) of the relocation whose slot field is ENTRY and whose
+    /// payload is PAYLOAD: the cells of the dump at the offset its low
+    /// half holds, as many bytes as its high half says, copied into
+    /// lispsym at ENTRY bytes from it.  `relocate_copied_cells' checked
+    /// the relocation and relocated the cells' words.  Until an image
+    /// carries the initial obarray's buckets the loader files the image's
+    /// symbols: each copied cell whose header says
+    /// SYMBOL_INTERNED_IN_INITIAL_OBARRAY is filed under its name, as
+    /// `adopt_symbol_blocks' files a mapped one.
+    fn copy_from_dump(&mut self, entry: u32, payload: u64) -> Result<(), LoadError> {
+        let cell = crate::lisp::alloc::SYMBOL_CELL_BYTES;
+        let (start, length) = (payload as u32 as usize, (payload >> 32) as usize);
+        let (first, count) = (entry as usize / cell, length / cell);
+        let from = self
+            .image
+            .at(start)
+            .as_ptr()
+            .cast::<crate::lisp::alloc::SymbolCell>();
+        // SAFETY: COUNT cells of the image, by `relocate_copied_cells''
+        // check, as the dumper laid them out (`image_cell_words') and
+        // relocated; the image stays for the life of the process.
+        unsafe { crate::lisp::alloc::copy_lispsym_from_dump(first, from, count) };
+        for index in first..first + count {
+            let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
+            if symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
+                && let Err(existing) = SymbolName::file_image(symbol)
+            {
+                return Err(LoadError::Error(format!(
+                    "image symbol `{}' is already a symbol of this process",
+                    existing.name_text()
+                )));
+            }
+        }
+        Ok(())
     }
 }
 

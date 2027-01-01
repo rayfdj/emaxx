@@ -1,10 +1,10 @@
 //! pdumper.c:pdumper_load's point of no return, on the interpreter side
 //! (D12): the objects the loader rebuilt are installed as this process's
-//! state -- the symbols in the initial obarray's order, the cells of
-//! `nil' and `t', the staticpro'd root slots -- and the load is recorded
-//! for `pdumper-stats'.  The heap objects, records, buffers, markers,
-//! finalizers and root groups were installed by the loader as it read
-//! them; this is the symbol table and the static roots.
+//! state -- the symbols in the initial obarray's order, the staticpro'd
+//! root slots -- and the load is recorded for `pdumper-stats'.  The heap
+//! objects, records, buffers, markers, finalizers and root groups were
+//! installed by the loader as it read them, and lispsym's cells copied
+//! from the dump by it; this is the symbol table and the static roots.
 
 use super::*;
 use crate::lisp::primitives::pdumper::context::FLAG_TRAPPED_WRITE;
@@ -21,29 +21,7 @@ pub(crate) struct PdumperLoadRecord {
     pub(crate) dump_size: u64,
 }
 
-/// One of lispsym's nil and t as an image carries it, pdumper's copied
-/// record of the entry (dump_drain_copied_objects): its function, its
-/// plist and its trapped_write; its value is the binary's cell's, and
-/// the load that read the record named and filed the cell
-/// (`symbols::define_loaded_symbol').
-#[derive(Clone, Copy)]
-pub(crate) struct LispsymCells {
-    pub(crate) symbol: SymbolName,
-    pub(crate) function: Value,
-    pub(crate) plist: Value,
-    pub(crate) trapped_write: bool,
-}
-
 impl Interpreter {
-    /// RELOC_EMACS_COPY_FROM_DUMP of a lispsym entry: what an image
-    /// carries of nil or t, installed in the cell, which holds this
-    /// editor's contents.
-    pub(crate) fn install_lispsym_cells(&mut self, cells: &LispsymCells) {
-        self.install_function_cell(&cells.symbol, &cells.function);
-        self.install_plist(&cells.symbol, &cells.plist);
-        cells.symbol.cell().set_trapped_write(cells.trapped_write);
-    }
-
     /// charset.c:init_charset's `charset-map-path': the "charsets"
     /// directory under `data-directory'.
     pub(crate) fn charset_map_path(&mut self) -> Result<Value, LispError> {
@@ -111,14 +89,6 @@ impl Interpreter {
                 self.intern_symbol_name(&symbol.symbol.name_text());
             }
             self.install_symbol(symbol);
-        }
-        for cells in &image.builtin_cells {
-            self.install_lispsym_cells(&LispsymCells {
-                symbol: cells.symbol,
-                function: cells.function,
-                plist: cells.plist,
-                trapped_write: cells.flags & FLAG_TRAPPED_WRITE != 0,
-            });
         }
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
@@ -408,8 +378,8 @@ impl Interpreter {
     }
 
     /// The inverse of `dump_root_values' for the single slots; the
-    /// obarray, the built-in cells, the finalizer heads and the groups
-    /// are installed elsewhere.
+    /// obarray, the finalizer heads and the groups are installed
+    /// elsewhere.
     fn install_root_slot(&mut self, slot: RootSlot, value: &Value) {
         match slot {
             RootSlot::LoadsInProgress => self.loads_in_progress = *value,

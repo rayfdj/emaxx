@@ -931,18 +931,19 @@ impl SymbolCell {
         self.state.get() & BUILTIN != 0
     }
 
-    /// The state an image keeps for a symbol it maps in place, or None for
-    /// a builtin one (`nil' and `t' among them), which exists before the
-    /// image loads.  A watched symbol's TRAPPED_WRITE is a header bit, as
-    /// pdumper.c's dump_symbol copies trapped_write, and its watchers are
-    /// its `watchers' property; an uninterned symbol's `interned' is its
-    /// header's too; a C variable's slot, store and forward bits are its
-    /// header's, its forward's kind or kboard offset its bits', and its
-    /// forward the word the image relocates (dump_field_emacs_ptr).  A
-    /// learned plain store is learned again.
-    pub(crate) fn image_state(&self) -> Option<u16> {
-        let state = self.state.get();
-        (state & BUILTIN == 0).then_some(state & !PLAIN_STORE)
+    /// The state an image keeps in the cell of a symbol it maps in place
+    /// or, for a lispsym entry, copies into lispsym
+    /// (`image_cell_words').  A watched symbol's TRAPPED_WRITE is a header
+    /// bit, as pdumper.c's dump_symbol copies trapped_write, and its
+    /// watchers are its `watchers' property; an uninterned symbol's
+    /// `interned' is its header's too; a C variable's slot, store and
+    /// forward bits are its header's, its forward's kind or kboard offset
+    /// its bits', and its forward the word the image relocates
+    /// (dump_field_emacs_ptr).  A learned plain store is learned again.
+    /// (A builtin symbol that is no lispsym entry has no cell in an
+    /// image: the dumper writes it as a record.)
+    pub(crate) fn image_state(&self) -> u16 {
+        self.state.get() & !PLAIN_STORE
     }
 
     /// The forward's kind or kboard offset among the bits, as an image's
@@ -988,25 +989,29 @@ const _: () = {
     assert!(std::mem::size_of::<SymbolCell>() == 48);
 };
 
-/// The words of a symbol cell an image maps: the flags, the bits with
-/// the mapped flag (no sweep reads a mapped cell, and its mark is the
-/// dump's, never its gcmarkbit), INTERNED, as pdumper.c's dump_symbol
-/// copies `interned', and FORWARD_BITS (`SymbolCell::forward_bits'),
-/// and STATE; then WORDS, the name, value (a forward's word for a C
-/// variable, which the image relocates), function,
-/// plist and next words (the next symbol a private obarray's chain, 0
-/// for the others: the loader files a symbol of the initial obarray, and
-/// an uninterned one chains none).  The words are the image's, made the
-/// process's by relocations.
+/// The words of a symbol cell in an image: the flags, the bits, with
+/// the mapped flag when the image maps the cell where it holds it
+/// (MAPPED: no sweep reads a mapped cell, and its mark is the dump's,
+/// never its gcmarkbit) and without it for a lispsym entry's cell, which
+/// the load copies into lispsym, its gcmarkbit clear either way;
+/// INTERNED, as pdumper.c's dump_symbol copies `interned', and
+/// FORWARD_BITS (`SymbolCell::forward_bits'), and STATE; then WORDS, the
+/// name, value (a forward's word for a C variable, which the image
+/// relocates), function, plist and next words (the next symbol a private
+/// obarray's chain, 0 for the others: the loader files a symbol of the
+/// initial obarray, and an uninterned one chains none).  The words are
+/// the image's, made the process's by relocations.
 pub(crate) fn image_cell_words(
     words: [u64; 5],
     flags: u8,
     interned: SymbolInterned,
     forward_bits: u8,
     state: u16,
+    mapped: bool,
 ) -> [u64; 6] {
-    let bits =
-        DUMPED_CELL | (interned as u8) << INTERNED_SHIFT | (forward_bits & KBOARD_OFFSET_BITS);
+    let bits = if mapped { DUMPED_CELL } else { 0 }
+        | (interned as u8) << INTERNED_SHIFT
+        | (forward_bits & KBOARD_OFFSET_BITS);
     [
         u64::from(flags) | u64::from(bits) << 8 | u64::from(state) << 16,
         words[0],
@@ -1109,8 +1114,8 @@ impl Frontier {
 /// cell adds it back (XBARE_SYMBOL).  The cells' storage is the
 /// process's: an editor that loads no image defines their symbols in its
 /// initial obarray (`types::symbols' init_obarray_once), an image's load
-/// installs what it dumped of them, and every collection marks them
-/// (`mark_lispsym_roots').
+/// copies in the cells it dumped (`copy_lispsym_from_dump'), and every
+/// collection marks them (`mark_lispsym_roots').
 ///
 /// What the cells hold is one editor's, each cell whole but its mark bit
 /// (`copy_lispsym_contents'): GNU has one editor a process, and an Emaxx
@@ -1152,10 +1157,9 @@ unsafe impl Sync for LispSym {}
 
 /// A cell as the binary has it, before an editor's init_obarray_once or
 /// an image's load fills it: nil and t their own values (SET_SYMBOL_VAL),
-/// constant (make_symbol_constant) and special (declared_special), which
-/// an image does not carry; the unbound marker void.  Each is unnamed,
-/// uninterned and chains no symbol, as GNU's lispsym is before
-/// init_obarray_once.
+/// constant (make_symbol_constant) and special (declared_special); the
+/// unbound marker void.  Each is unnamed, uninterned and chains no
+/// symbol, as GNU's lispsym is before init_obarray_once.
 const fn lispsym_cell(value: Value, flags: u8, state: u16) -> SymbolCell {
     SymbolCell {
         flags: Cell::new(flags),
@@ -1222,6 +1226,31 @@ pub(crate) fn init_lispsym() {
         copy_lispsym_contents(initial, cell);
     }
     LISPSYM.owner.set(std::ptr::null());
+}
+
+/// pdumper.c's RELOC_EMACS_COPY_FROM_DUMP of lispsym's cells
+/// (dump_do_emacs_relocation, 5544-5549): COUNT cells of a loaded dump
+/// at FROM, whole cells as `image_cell_words' lays a lispsym entry's
+/// out, copied into lispsym from its FIRSTth cell on by
+/// `copy_lispsym_contents', each whole but its mark bit.  GNU's is a
+/// memcpy of the cells, whose gcmarkbits are clear in the dump and
+/// outside a collection; this one copies the fields, a memcpy of a cell
+/// writing also the four padding bytes of its first word, which are no
+/// Cell's and so not to be written in a static that is not `mut'.  The
+/// loading editor has the cells (`types::symbols'
+/// SymbolOwner::claim_lispsym), and these are its contents of them from
+/// now on.  `Loader::copy_from_dump' of pdumper's loader is its caller.
+///
+/// # Safety
+/// FROM, aligned to a word, is COUNT cells of that layout whose words
+/// the dump's relocations have made this process's, and stays readable
+/// for the call.
+pub(crate) unsafe fn copy_lispsym_from_dump(first: usize, from: *const SymbolCell, count: usize) {
+    crate::lisp::runtime::ensure_held();
+    for (index, cell) in LISPSYM.cells[first..first + count].iter().enumerate() {
+        // SAFETY: the caller's contract: the INDEXth of COUNT cells.
+        copy_lispsym_contents(unsafe { &*from.add(index) }, cell);
+    }
 }
 
 /// Whether WORD is the word of a symbol whose cell is lispsym's, the

@@ -323,9 +323,9 @@ pub(crate) enum DumpType {
     NativeCompUnit = 17,
     /// A bool-vector: bits in the cold section.
     BoolVector = 18,
-    /// The value cells of `nil' and `t', whose references are
-    /// self-representing words.
-    BuiltinSymbolCells = 19,
+    // Former type 19, the record of nil's and t's flags, function and
+    // plist, is unsupported: lispsym's cells are copied from the dump
+    // whole (`EmacsRelocKind::CopyFromDump'), with no object start.
     /// The main thread: an object of the running process (copied record).
     MainThread = 20,
     /// A hash table, frozen: its record, count, weakness, test and
@@ -387,7 +387,6 @@ impl DumpType {
             15 => Self::Font,
             17 => Self::NativeCompUnit,
             18 => Self::BoolVector,
-            19 => Self::BuiltinSymbolCells,
             20 => Self::MainThread,
             21 => Self::HashTable,
             22 => Self::Buffer,
@@ -515,9 +514,12 @@ pub(crate) enum EmacsRelocKind {
     /// The slot holds an object of the Emacs image (through its copied
     /// record at the dump offset).
     EmacsLv(DumpType),
-    /// RELOC_EMACS_COPY_FROM_DUMP: the copied record at the dump offset
-    /// goes into the lispsym entry at the offset the slot field holds
-    /// (nil's and t's cells, dump_drain_copied_objects).
+    /// RELOC_EMACS_COPY_FROM_DUMP: the bytes of the dump at the offset
+    /// the payload's low half holds, as many as its high half says
+    /// (GNU's `length'), go into lispsym at the offset the slot field
+    /// holds: lispsym's cells, whole, which dump_drain_copied_objects
+    /// writes in the discardable section, the copies of adjacent cells
+    /// merged into one (dump_merge_emacs_relocs).
     CopyFromDump,
 }
 
