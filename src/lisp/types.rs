@@ -4615,7 +4615,8 @@ pub(crate) mod tests {
 
     #[test]
     fn make_symbol_names_the_symbol_by_the_string_itself() {
-        // An editor, in whose obarray the symbols below are interned.
+        // An editor, in whose obarray the name below is looked up (the
+        // symbols made here are interned in none).
         let _editor = crate::lisp::eval::Interpreter::new();
         // alloc.c:Fmake_symbol and init_symbol: the symbol is named by the
         // string itself, SYMBOL_UNINTERNED, and each call makes a symbol

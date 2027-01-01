@@ -759,9 +759,12 @@ fn set_active_keys(active: &Option<Rc<Symbols>>) {
 /// made beside another must not destroy the other's contents, its
 /// obarray's chains through the cells among them.  The cost: one
 /// comparison at each store into ACTIVE (an editor's construction, a
-/// public entry, a test's fixture boundary), none on any Lisp path; a
-/// process with one editor stores the owner once, at the claim, and
-/// saves, installs and resets nothing.
+/// public entry, a test's fixture boundary), none on any Lisp path, and
+/// where the owner stored is not the cells' a call that finds it holds
+/// nothing saved and returns (`install_saved_lispsym': twice in a batch
+/// start, at the entry's scope and at the new owner's selection before
+/// its claim).  A process with one editor stores the owner once, at the
+/// claim, and saves, installs and resets nothing.
 #[inline]
 fn follow_active_editor(active: &Option<Rc<Symbols>>) {
     if let Some(symbols) = active {
