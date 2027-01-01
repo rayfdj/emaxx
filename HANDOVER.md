@@ -495,6 +495,13 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   compile time against the target's table; both kinds are still slots.
   The Darwin table is unconfirmed until its check runs on a Mac.  B2 is
   next.
+  Round 483: B2, only an editor holds lispsym's symbols:
+  `Symbols::default' files nothing, `new' runs init_obarray_once, an
+  editor's contents of the cells are the whole cell but the mark bit, a
+  construction claims the cells and a store into ACTIVE installs only
+  saved contents, and nil and t are filed like any symbol; three entries
+  still.  Three tests of the host obarray keep a bare owner holding a
+  name.  B3 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -29940,6 +29947,184 @@ setup_process_coding_systems's check now refuses). A 13-form
   target), the generator and the object lists, src/anti_cheat.rs for the
   new check, and six `unwrap_or' lines moved by the renames.  Sixteen
   commits and this entry's, all the owner's; nothing under .github.
+- **Round 483: the mirrors stage R17a7 under option B, stage B2: only an
+  editor holds lispsym's symbols, and its contents are the whole cell
+  (M2, A4.1 and A4.2; not closed).**  **What**: `Symbols::default' files
+  nothing and define_lispsym is gone.  An obarray owner that is no
+  editor's (the entry's scope, the host's, a test's fresh one) is an
+  empty obarray and never has lispsym's cells, as GNU's process is
+  before init_obarray_once or pdumper_load.  *The construction*
+  (cfc689d2): `new''s construct makes its owner by
+  SymbolOwner::for_new_editor, which selects the fresh owner, claims the
+  cells and, where no image will be loaded, runs init_obarray_once:
+  lread.c 4996's define_symbol of the three entries in index order
+  (alloc.c's init_symbol of the cell, then intern_sym in the bucket
+  oblookup ends at; Qunbound uninterned, 5004), then lread.c 5460-5468's
+  stores for nil and t.  *The contents* are the whole cell but its mark
+  bit: copy_lispsym_contents carries the flags, bits, state, name,
+  value, function, plist and `next', and the save, the install and the
+  reset to the binary's cells use it.  The installed cells and the saved
+  ones are marked by one function, name, value, function, plist and
+  `next': the word naming a lispsym cell is an immediate to the mark, so
+  the chain past one is reached from the cell's `next' as a root.  *Who
+  takes the cells*, with no state added: an editor's construction claims
+  them (a live holder's contents saved into the holder and the cells
+  reset to the binary's, then the owner stored), and a store into ACTIVE
+  of an owner that holds saved contents installs them, saving the
+  holder's; a bare owner's store finds nothing saved and touches
+  nothing.  A dying editor installs its own contents for the lookup of
+  its forwarded variables, and the cells follow ACTIVE's owner again
+  after it.  *The rule that a lispsym cell ends its chain is gone* from
+  Buckets::insert, Buckets::grow, the restoring of the dumped order and
+  the mark: intern_sym and grow_obarray file nil and t like any symbol.
+  *The load's step, which B3 deletes*: where the load reads the image's
+  record of nil or t it names the cell and files it where the record
+  holds it interned (define_loaded_symbol).  Three entries still; the
+  1,735 come in B4.  **Tests first** (a8912eba; each with GNU's answer
+  and the base's in its comment).  Library, types::ownership_tests:
+  each_editor_of_a_process_has_its_own_nil_and_t_whole (two editors, the
+  first uninterning t: the base read the second's t Uninterned, the
+  field being the process's) and the bare scope's test beside it (a bare
+  scope entered and left inside an editor leaves the editor's nil and t
+  in the cells; the base's scope held nil and t).  cli_parity: the
+  plan's two guards, which pass on the base, (t nil "t") after a session
+  that uninterned t is dumped and loaded and ("nil" t t) after a load;
+  lispsym_s_t_uninterned_before_a_dump_keeps_its_function_and_plist, GNU
+  (t nil "t" car 7 t) and the base (t nil "t" nil nil t);
+  grow_obarray_files_nil_and_t_like_any_symbol, GNU (65536 ((nil
+  r483-0-12810) (t r483-1-27397))) in the session and after a dump and a
+  load, the base each pair the other way round.  **Built otherwise than
+  designed** (the plan's B2 carries an "As built (round 483)" note,
+  e70d2bfa).  The test copier's clone claims before its copy, after the
+  one walk of the template's names, and files its lispsym cells first
+  (72cad68a): claiming after the copy, as B2's text had it, left every
+  clone a bare owner of about 3,655 names with no nil or t for the whole
+  copy, which the counter's first run showed.  A cell's `next' is not
+  copied through the copier's map: the clone's obarray is filled by
+  intern_sym in the order of the walk, so its chains are its own.  The
+  image's record of nil and t is read from the cell by its index, where
+  the base's dumper found a symbol by the name and so dumped, after an
+  unintern, the function and plist of another symbol; GNU dumps the
+  cells themselves (pdumper.c 3392-3432).  define_symbol takes whether
+  to intern, its caller making lread.c 5004's test, for the load's step;
+  the test goes back into it with B3.  The image's format has no new
+  layout and nothing is bumped: a load checks the executable's
+  fingerprint, and the base and the head each refuse the other's image.
+  **The conversions** (eadd1809, 6d5d886d): 66 tests that held no editor
+  make one, 55 of them by one line before their first symbol, every
+  assertion kept; the fixture of eval/symbol_cells.rs's eight tests
+  calls for_new_editor, those tests asserting the table's counts with
+  nil and t as its two names.  *Three tests stay as they are, the
+  criterion's exceptions, decided here*: types::ownership_tests'
+  host_symbols_move_with_the_runtime, types::tests'
+  symbol_ids_resolve_across_serialized_host_threads and runtime::tests'
+  a_thread_without_the_runtime_waits_at_its_first_intern.  The host
+  obarray is their subject (two threads find one symbol of the host's; a
+  thread's first intern takes the runtime), an editor made first would
+  empty their assertions, and each files one probe name that is no entry
+  of lispsym.  They go when the host obarray does (T6).  **The
+  criterion**: `git grep -n define_lispsym src' finds nothing.  The
+  counter, a scratch patch never committed, logs each owner made and
+  dropped, each claim, install and marked table, and each name filed in
+  a bare owner.  `emaxx -Q --batch --eval nil': one claim with no live
+  holder, no save, no install.  cli_parity whole (973 child processes):
+  974 claims, none saving, no install; 974 bare owners dropped, none
+  holding a name.  The library whole, in 27 processes of 150 tests one
+  after another (2 h 7 min; one process of all its tests slows as its
+  heap grows and was stopped at 1,315 tests after 2 h 10 min): 6,417
+  claims, 2,438 of them saving a live holder's contents, and 4,848
+  installs; every owner dropped holding a name was an editor's; a bare
+  table held one or two names in three processes, the three tests'
+  above.  **What a Lisp program sees**: a grown obarray's chains are
+  GNU's, and an uninterned t keeps its function and plist through a dump
+  as GNU's does (the tests above).  After `-Q --batch', `strings-consed'
+  is one more and `string-chars-consed' seven (the name "unbound" the
+  dumping process's define_symbol makes), and `(garbage-collect)'
+  answers (strings 32 1719 408) and (string-bytes 1 48174) where the
+  base answered (strings 32 1721 406) and (string-bytes 1 48178), nil's
+  and t's names being made at the load (the review's F2).  Nothing else
+  of the review's battery differs between the base and the head:
+  intern-soft, the plist, function, name and value of nil and t, put,
+  fset and funcall on them, unintern by symbol and by name, mapatoms'
+  17,833 names with nil the 3,185th and t the 10,491st, nil's and t's
+  buckets.  **Cost** (releases built in one tree, h482f and h483a;
+  instructions a unit): startup 111,470,294 to 110,972,826, by function
+  490,021 lower, pdumper_load 535,724 of it (the dumped order restored
+  in one pass, no list of lispsym's cells sorted and filed first) and
+  mem_find 68,865 higher (the scan); a batch start makes one claim and
+  two calls of install_saved_lispsym that find nothing saved, 78
+  instructions where the base's two switches took 98 (the review's F4;
+  the plan's "one comparison and one store" was short by those calls).
+  One collection 4,726 lower.  Thirteen probes within 1.6; callint
+  -511.2, killall -340.2, callint-p -18.3, string-match -4.1.  Above the
+  condition by the probes' run, and settled by function in two
+  environments: replace-match +28.2 (+37.3 and +20.7), of which
+  op_in_place is +20.0 in both, the same 2,837 instructions and 6,046
+  calls in both releases, round 482's layout-sensitive place, which
+  gives killall its 340 back here; mapcar-bc +4.5 (+3.2 and +1.1), the
+  movers startup's two functions that differ with the process's random
+  seed.  *lex-rec, decided here: layout.*  The probes' run read +50.8,
+  the session's spread; by function it is +3.0 in one environment and
+  +0.1 in the other.  The movers are the conservative scan's functions
+  (mem_find +7.3 and +8.3, conservative_values' closure +6.9 and +7.7,
+  DumpPrivate::marked_last +1.7 and +1.5, live_small_vector_holding
+  -14.0 and -17.6) and, by under one each, four of the collector's
+  (mark_stack, LispReachability::mark, trace_pending, collect_active);
+  the review's disassembly finds each the same instructions in the two
+  releases, and collect_below_stack_top, which holds the roots the round
+  changed, falls.  The review's own runs in another directory gave
+  mem_find fewer calls at the head (14,639 to 13,855) where the log's
+  gave more (15,423 to 15,815): what the scanned stack words name
+  differs with where the heap's blocks stand, the head making nil's and
+  t's names at the load.  The round's own cost in a collection is the
+  mark of three cells' `next', 93 instructions (the review's F3 corrects
+  the log's "the scan's functions alone" so).  **Review** (one reviewer,
+  at 6d5d886d; m2/r483-review.md in the notes): no high finding, one
+  medium and three low.  *F1, medium*: no committed test guarded `next'
+  as a content, neither its save and install nor its mark; no editor of
+  a library test had a symbol after nil or t in a chain, which only a
+  growth past 32,768 names gives.  ef56bac0 adds the test: one editor's
+  obarray grown so that nil and t each stand before a symbol nothing
+  else names, three collections and a growth in a second editor, then
+  the first's plists, chains, buckets and mapatoms count as they were;
+  with `next' left out of the copy it fails at the plists and with the
+  mark of `next' taken out the process dies with SIGSEGV.  *F2*: the
+  counts above, in the plan's note.  *F3*: above.  *F4*: two comments,
+  corrected by 3fcb7a50 (what a store into ACTIVE costs; a test that
+  interns none), and eadd1809's message, which says "three more" tests
+  of symbol_cells where two more use the fixture and "eleven" of
+  types::tests where ten take the one line; not amendable.  The review
+  undid each part of the change in a scratch copy (the whole-cell save,
+  the claim, the install's rule, the chain-end rule, the mark of the
+  saved cells) and found a committed test failing each time but for
+  `next'; found no state added, no walk of an inactive owner beyond part
+  5's, no special case of nil or t left in the obarray's code, the head
+  equal to GNU in nine dumped sessions, and the three changes of B2's
+  text right against GNU and the rule.  **Checks**: rustfmt and clippy
+  (all targets, all features, -D warnings) clean.  The non-root gate
+  passed on its first run (r483a, on e70d2bfa): library 3,925 passed, 0
+  failed, 2 ignored; integration 398; binaries 63; doctests 9 and 31
+  compile-fail; the three library tests and the four of cli_parity above
+  are what it has over round 482's.  The implementer's own runs, as
+  root: the library in 27 processes, 3,920 passed, 4 failed, 2 ignored,
+  the four failing on the base too (three that root's permissions fail,
+  and
+  dump_emacs_portable_restores_context_and_reports_native_image_limit,
+  which fails run alone, as the notes record for earlier bases, and
+  passes in its group); cli_parity 333; the six other integration
+  targets.  The new tests pass plain and under EMAXX_GC_VERIFY=1.
+  **Evidence limits**: the counter's figures for the library are the
+  implementer's logs, read by the review and not run again.  The release
+  measured is eadd1809's; the commits after it change tests, two
+  comments and the plan.  Nothing of the round is under `cfg' for a
+  target, and both targets' tables begin nil, t, unbound; the Darwin
+  build stands as round 482's entry says.  **Audit**: `python3
+  tools/round_audit.py --base 98b53a78' at e70d2bfa reports no hard
+  finding: 1,221 changed lines, tests +7/-0, assertions +34/-2.  The two
+  assertions it lists as removed (R8) are the chain-end rule's
+  debug_asserts, in mark_lispsym_roots and Buckets::insert, which go
+  with the rule the plan removes.  Eight commits, the CI note of round
+  482 and this entry's, all the owner's; nothing under .github.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -35173,6 +35358,32 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 483), outside the round.**  With
+  print-gensym an uninterned Qt prints `t' where GNU prints `#:t', in
+  the base as in the head; no Lisp form reads Qt's `interned' rightly.
+  nil's plist after `-Q' is nil where GNU's holds three event
+  properties, (event-symbol-element-mask (nil 0) event-symbol-elements
+  (nil) modifier-cache ((0))).  `(aset (symbol-name nil) 0 ?N)' stores
+  into Qnil's name (a `nil' read after is a new, void symbol); GNU dies
+  with SIGSEGV there.  mapatoms visits 17,833 names after `-Q' and GNU's
+  18,156.  eval/coding.rs 253-254 and primitives/fontset.rs 510 intern
+  "nil" and "t" by name, so in an editor whose Qt is uninterned they
+  answer another symbol than Qt.  lisp::primitives::tests'
+  dump_emacs_portable_restores_context_and_reports_native_image_limit
+  fails when it is run alone (iso-2022-7bit's charset list in
+  CodingSystemHashTable is in another order after the load than before
+  the dump) and passes in the gate's group; earlier notes record the
+  same.  Three library tests fail for root, which writes where they
+  forbid it (byte_compile_file_reports_an_unwritable_target_like_gnu,
+  file_writable_p_is_nil_for_missing_files_in_unwritable_directories,
+  save_buffer_skips_unmodified_and_unchanged_files); the gate does not
+  run as root.  One process of the whole library slows as its heap
+  grows: a test of lisp::eval::tests that takes 1.7 s alone took about
+  15 s after 1,300 others.  A panicking library test poisons the runtime
+  for the tests after it in its process, so one failure in a process
+  shows as many.  The gate's clone prints git's "Could not read" lines
+  at each start (sixteen in this round's log, two in round 482's; the
+  cause is not traced) and checks out the right head, clean.
 - **Found after the scope lock (round 482), outside the round.**  The
   round audit's H2 cannot tell a GNU name from an ERT test called after
   it: compat/oracle_tests_all.txt lists `print-integers-as-characters',
