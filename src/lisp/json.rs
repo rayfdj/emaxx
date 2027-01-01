@@ -1418,6 +1418,8 @@ mod tests {
 
     #[test]
     fn parser_reports_the_positions_point_moves() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let options = JsonParseOptions {
             object_type: JsonObjectType::HashTable,
             array_type: JsonArrayType::Vector,

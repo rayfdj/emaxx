@@ -1691,6 +1691,7 @@ mod tests {
         // GNU's keyboard variable references belong to its editor. Embedding
         // successive editors must not reuse an earlier editor's symbol ids.
         let _outer = EditorSymbolScope::enter();
+        let _outer_editor = crate::lisp::eval::Interpreter::new();
         let outer = SymbolName::intern_str("last-command");
         assert!(crate::lisp::eval::Interpreter::is_keyboard_variable(&outer));
         let private = SymbolName::make_symbol(super::Value::string("last-command"));
@@ -1699,6 +1700,7 @@ mod tests {
         ));
         {
             let _inner = EditorSymbolScope::enter();
+            let _inner_editor = crate::lisp::eval::Interpreter::new();
             let inner = SymbolName::intern_str("last-command");
             assert_ne!(outer, inner);
             assert!(crate::lisp::eval::Interpreter::is_keyboard_variable(&inner));
@@ -1712,12 +1714,14 @@ mod tests {
     #[test]
     fn nested_editors_keep_same_named_symbols_distinct_and_restore_the_caller() {
         let _outer = EditorSymbolScope::enter();
+        let _outer_editor = crate::lisp::eval::Interpreter::new();
         for text in ["owner-field", "owner-hook", "owner-λ"] {
             let outer = SymbolName::intern_str(text);
             let mut values = HashMap::from([(outer, 17)]);
             let mut ordered = BTreeSet::from([outer]);
             {
                 let _inner = EditorSymbolScope::enter();
+                let _inner_editor = crate::lisp::eval::Interpreter::new();
                 let inner = SymbolName::intern_str(text);
                 assert_ne!(outer, inner);
                 assert_eq!(inner, SymbolName::intern_str(text));
@@ -1762,7 +1766,8 @@ mod tests {
         // lread.c:intern_sym makes a keyword of the initial obarray by the
         // first byte of SYMBOL_NAME, and the first symbols named nil and t
         // are Qnil and Qt: the bytes read are the Lisp name's.
-        let _editor = EditorSymbolScope::enter();
+        let _scope = EditorSymbolScope::enter();
+        let _editor = crate::lisp::eval::Interpreter::new();
         let nil = SymbolName::intern_name(super::Value::string("nil"));
         assert_eq!(SymbolName::nil(), nil);
         assert!(nil.cell().is_constant());

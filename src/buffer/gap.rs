@@ -962,6 +962,8 @@ mod tests {
 
     #[test]
     fn a_gap_reserved_past_buf_bytes_max_answers_buffer_overflow_s_error() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // insert_1_both's make_gap (insdel.c 903) as hash_insert.rs's
         // insertions reserve it before they insert: make_gap_larger
         // (458-469) signals buffer_overflow when BUF_BYTES_MAX -
@@ -980,6 +982,8 @@ mod tests {
 
     #[test]
     fn an_insertion_past_buf_bytes_max_answers_buffer_overflow_s_error() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // insert_1_both's, insert_from_string_1's, replace_range's and
         // replace_range_2's make_gap (insdel.c 903, 1028, 1503, 1649):
         // `insert_with''s make_gap, which every insertion into a buffer's

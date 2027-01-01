@@ -2,6 +2,8 @@ use super::*;
 
 #[test]
 fn marked_cons_edges_to_positioned_symbols_are_checked() {
+    // An editor, in whose obarray the symbols below are interned.
+    let _editor = crate::lisp::eval::Interpreter::new();
     let object = Value::positioned_symbol(Value::symbol("verifier-child"), Value::Integer(17));
     let parent = Value::cons(object, Value::Nil);
     let Kind::Cons(cell) = parent.kind() else {

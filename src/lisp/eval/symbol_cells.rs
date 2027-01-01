@@ -393,12 +393,17 @@ impl<'a> IntoIterator for &'a SymbolCells {
 mod tests {
     use super::*;
 
-    /// nil and t, lispsym's, which every initial obarray holds, bound to
-    /// themselves (lread.c's init_obarray_once), and these cells count.
+    /// nil and t, lispsym's, which an editor's initial obarray holds,
+    /// bound to themselves (lread.c's init_obarray_once), and these cells
+    /// count.
     const NIL_AND_T: usize = 2;
 
+    /// The cells of a new editor's obarray owner, made by the first
+    /// step of `Interpreter::construct' for a process that loads no
+    /// image: selected, lispsym's cells taken for it, and nil and t
+    /// defined in its initial obarray by init_obarray_once.
     fn fresh_cells() -> SymbolCells {
-        crate::lisp::types::symbols::SymbolOwner::fresh().select();
+        crate::lisp::types::symbols::SymbolOwner::for_new_editor(false);
         SymbolCells::default()
     }
 

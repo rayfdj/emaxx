@@ -9034,6 +9034,8 @@ mod tests {
 
     #[test]
     fn same_condition_takes_a_new_predicate_list_only_where_gnu_makes_one() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let symbol = Value::symbol;
         let datum = Value::Integer(5);
         let condition =
@@ -16111,6 +16113,8 @@ mod tests {
 
     #[test]
     fn native_symbols_and_immediates_share_the_interpreter_word_across_heaps() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // lisp.h:EQ compares the one word naming the object. Crossing a
         // native boundary or creating another runtime cannot change it.
         let mut second = NativeHeap::new();
@@ -20384,6 +20388,8 @@ mod tests {
 
     #[test]
     fn live_symbol_access_follows_xsymbol_without_reverse_lookup() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut heap = NativeHeap::new();
         let symbol = SymbolName::from("direct-symbol-cell-access");
         let value = Value::Symbol(symbol);
@@ -20399,6 +20405,8 @@ mod tests {
 
     #[test]
     fn native_handle_cache_keys_use_gnu_object_identity_words() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut heap = NativeHeap::new();
         let symbol = Value::symbol("identity");
         let builtin = Value::BuiltinFunc("identity".into());

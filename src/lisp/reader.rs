@@ -3055,6 +3055,8 @@ mod tests {
 
     #[test]
     fn atoms() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(read_one("42"), Value::Integer(42));
         assert_eq!(read_one("-7"), Value::Integer(-7));
         assert_eq!(read_one("nil"), Value::Nil);
@@ -3069,6 +3071,8 @@ mod tests {
 
     #[test]
     fn uninterned_symbols() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let value = read_one("#:a");
         let Kind::Symbol(symbol) = value.kind() else {
             panic!("expected symbol");
@@ -3128,6 +3132,8 @@ mod tests {
 
     #[test]
     fn nested_lists() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let val = read_one("(+ 1 (+ 2 3))");
         let items = val.to_vec().unwrap();
         assert_eq!(items[0], Value::Symbol("+".into()));
@@ -3145,6 +3151,10 @@ mod tests {
         std::thread::Builder::new()
             .stack_size(256 * 1024)
             .spawn(|| {
+                // An editor's obarray owner, in which the symbols read are
+                // interned: the whole editor's construction is not made
+                // on this stack.
+                crate::lisp::types::symbols::SymbolOwner::for_new_editor(false);
                 let depth = 200_000;
                 let text = format!("{}x{}", "([`,".repeat(depth), "])".repeat(depth));
                 let mut value = read_one(&text);
@@ -3180,6 +3190,8 @@ mod tests {
 
     #[test]
     fn quoted() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let val = read_one("'foo");
         let items = val.to_vec().unwrap();
         assert_eq!(items[0], Value::Symbol("quote".into()));
@@ -3225,6 +3237,8 @@ mod tests {
 
     #[test]
     fn hash_dispatch_edge_cases() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert!(Reader::new("#").read().is_err());
         assert_eq!(read_one("#_"), Value::Symbol(String::new().into()));
         assert_eq!(read_one("#@00 ignored"), Value::Nil);
@@ -3256,6 +3270,8 @@ mod tests {
 
     #[test]
     fn nonbreaking_space_counts_as_whitespace_after_dot() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             read_one("(a .\u{00A0}b)"),
             Value::cons(Value::Symbol("a".into()), Value::Symbol("b".into()))
@@ -3359,6 +3375,8 @@ mod tests {
 
     #[test]
     fn form_feed_is_treated_as_whitespace() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let forms = Reader::new("foo\x0Cbar").read_all().unwrap();
         assert_eq!(
             forms,
@@ -3368,6 +3386,8 @@ mod tests {
 
     #[test]
     fn dotted_pair() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let val = read_one("(a . b)");
         assert_eq!(val.car().unwrap(), Value::Symbol("a".into()));
         assert_eq!(val.cdr().unwrap(), Value::Symbol("b".into()));
@@ -3390,6 +3410,8 @@ mod tests {
 
     #[test]
     fn backquote_dot_comma_reads_as_dotted_comma_tail() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             read_one("`(t .,t)"),
             Value::list([
@@ -3407,6 +3429,8 @@ mod tests {
 
     #[test]
     fn bare_vector_syntax() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         assert_eq!(
             read_one("[1 2 foo]"),
             Value::vector([
@@ -3419,6 +3443,8 @@ mod tests {
 
     #[test]
     fn reads_strings_with_text_properties_from_hash_syntax() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let Kind::StringObject(state) = read_one(r#"#("abc" 0 1 (face bold))"#).kind() else {
             panic!("expected a string object");
         };
@@ -3458,6 +3484,8 @@ mod tests {
 
     #[test]
     fn bare_radix_shaped_tokens_remain_symbols() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // GNU only recognizes radix integers after the `#' dispatch
         // character.  Tokens such as Artist's local variable `2rx2' are
         // ordinary symbols, even when the prefix before `r' is numeric.
@@ -3528,6 +3556,8 @@ mod tests {
 
     #[test]
     fn reads_labels_as_the_objects_they_name() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // read0's placeholder becomes the labelled cons itself.
         let value = read_one("'#1=((a . 1) . #1#)");
         let items = value.to_vec().expect("quote form");
@@ -3560,6 +3590,8 @@ mod tests {
 
     #[test]
     fn circular_label_numbers_can_be_reused_within_one_top_level_form() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let resolved = read_one("(#1=(a #1#) #1=(b #1#))");
         let objects = resolved.to_vec().expect("outer list");
         assert_eq!(objects.len(), 2);
@@ -3590,6 +3622,8 @@ mod tests {
 
     #[test]
     fn labels_belong_to_one_top_level_read() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         // readevalloop and read_internal_start empty the maps around each
         // top-level read, so a later form cannot name an earlier label.
         let mut reader = Reader::new("#1=(a) #1#");
@@ -3649,6 +3683,8 @@ mod tests {
 
     #[test]
     fn expands_symbol_shorthands_while_reading_atoms() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut reader = Reader::with_symbol_shorthands(
             "(ft--helper 'ft-hash-table-weakness /= - #_ft-raw #_123)",
             vec![("ft-".into(), "fns-tests-".into())],
@@ -3671,6 +3707,8 @@ mod tests {
 
     #[test]
     fn symbol_shorthands_preserve_punctuation_only_symbols() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let mut reader = Reader::with_symbol_shorthands(
             "(/= 42 (-foo 42))",
             vec![("-".into(), "fooey-".into())],
@@ -3695,6 +3733,8 @@ mod tests {
 
     #[test]
     fn ert_deftest_structure() {
+        // An editor, in whose obarray the symbols below are interned.
+        let _editor = crate::lisp::eval::Interpreter::new();
         let src = r#"
         (ert-deftest my-test ()
           (with-temp-buffer
