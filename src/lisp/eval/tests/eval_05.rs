@@ -59,7 +59,13 @@ fn mapcan_mutates_mapped_lists_destructively() {
 
 #[test]
 fn copyright_update_updates_last_notice_when_searching_from_end() {
+    // The year the update adds is the current one: copyright.el 184
+    // reads it by `format-time-string' of "%Y", the local year, and
+    // copyright-tests.el 65-75 expects that year.  It is read here from
+    // the host's clock, not by the Lisp under test.
+    use chrono::Datelike;
     run_with_large_stack(|| {
+        let year = chrono::Local::now().year();
         assert_eq!(
             eval_str_with_upstream_batch(
                 r#"(progn
@@ -72,9 +78,9 @@ fn copyright_update_updates_last_notice_when_searching_from_end() {
                          (copyright-update))
                        (buffer-string)))"#
             ),
-            Value::String(SharedText::from_host_str(
-                "Copyright 2021 FSF\nCopyright 2021, 2026 FSF\n"
-            ))
+            Value::String(SharedText::from_host_str(&format!(
+                "Copyright 2021 FSF\nCopyright 2021, {year} FSF\n"
+            )))
         );
     });
 }
