@@ -909,9 +909,26 @@ impl SymbolOwner {
         });
     }
 
+    /// The obarray owner of a new editor, selected: the first step of
+    /// `Interpreter::construct', before any Lisp object is made.  The
+    /// editor takes lispsym's cells (`claim_lispsym') and, unless it is
+    /// made for an IMAGE, whose load fills them, defines their symbols in
+    /// its initial obarray (`init_obarray_once').  The tests of the
+    /// symbols' own storage, and one on a stack too small for an
+    /// editor's construction, make an editor's owner by this step alone.
+    pub(crate) fn for_new_editor(image: bool) -> Self {
+        let owner = Self::fresh();
+        owner.select();
+        owner.claim_lispsym();
+        if !image {
+            owner.init_obarray_once();
+        }
+        owner
+    }
+
     /// The construction of this owner's editor takes lispsym's cells
-    /// (`Interpreter::construct' for both kinds of process, and the test
-    /// copier for its clone), the one way an owner that holds no saved
+    /// (`for_new_editor' for both kinds of process, and the test copier
+    /// for its clone), the one way an owner that holds no saved
     /// contents gets them: a live editor's contents are saved into its
     /// own state and the cells reset to the binary's; with none, the
     /// cells are the binary's already, a dead editor's reset among them
@@ -920,7 +937,7 @@ impl SymbolOwner {
     /// copier's copies.
     pub(crate) fn claim_lispsym(&self) {
         // An editor is made by the thread that holds the runtime
-        // (`Interpreter::construct'): the cells are its.
+        // (`Interpreter::construct' takes it): the cells are its.
         crate::lisp::runtime::ensure_held();
         if save_lispsym_holder() {
             crate::lisp::alloc::init_lispsym();
@@ -933,7 +950,7 @@ impl SymbolOwner {
     /// empty (emacs.c 1971 runs it first in a process that loads no
     /// image): define_symbol of every lispsym entry in index order,
     /// Qunbound left uninterned, then the stores for Qnil and Qt.
-    pub(crate) fn init_obarray_once(&self) {
+    fn init_obarray_once(&self) {
         for index in 0..crate::lisp::alloc::LISPSYM_SIZE {
             let symbol = SymbolName::from_ref(crate::lisp::alloc::builtin_lisp_symbol(index));
             // BASE_EQ (sym, Qunbound), define_symbol's test.
