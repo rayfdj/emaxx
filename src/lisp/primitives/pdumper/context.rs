@@ -629,7 +629,7 @@ impl DumpContext {
         }
     }
 
-    /// dump_object_emacs_ptr (pdumper.c 930-943): objects that live in
+    /// dump_object_emacs_ptr (pdumper.c 931-943): objects that live in
     /// the Emacs image rather than the Lisp heap: a built-in function, a
     /// symbol whose cell is lispsym's (dump_builtin_symbol_p) and the
     /// main thread.

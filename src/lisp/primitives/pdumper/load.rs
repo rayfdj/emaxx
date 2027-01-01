@@ -559,7 +559,7 @@ struct Loader<'a> {
     /// The object-start table: an object's number is its entry's index.
     starts: StartTable<'a>,
     /// The reconstructed objects by number; `nil' for an entry that stands
-    /// for no Lisp object (text properties, built-in cells).
+    /// for no Lisp object (text properties).
     objects: Vec<Value>,
     relocs: RelocTable<'a>,
     /// The relocations' cursor: the number of entries at or before the
@@ -2850,9 +2850,10 @@ impl Loader<'_> {
     /// name, value (or alias, or forward), function, plist and next
     /// words are this process's when `copy_from_dump' copies the cell.
     /// The copies are the first of the Emacs relocations, which the
-    /// dumper sorts by what they set, lispsym's cells first; their
-    /// number.  Each is of whole cells, inside lispsym and inside the
-    /// discardable section.
+    /// dumper sorts by what they set, lispsym's cells first, and each
+    /// must be of whole cells, inside lispsym and inside the discardable
+    /// section.  It answers how many copies there are, for `load', its
+    /// caller, to know the ones whose cells are relocated.
     #[inline(never)]
     fn relocate_copied_cells(&mut self, header: &DumpHeader) -> Result<u32, LoadError> {
         let cell = crate::lisp::alloc::SYMBOL_CELL_BYTES;

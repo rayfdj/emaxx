@@ -922,7 +922,8 @@ impl SymbolCell {
     }
 
     /// Note that the symbol was interned when its interpreter's
-    /// construction ended (`image_state' leaves it out).
+    /// construction ended (an image holds no cell of it unless it is a
+    /// lispsym entry: pdumper's dumper writes it as a record).
     pub(crate) fn mark_builtin(&self) {
         self.state.set(self.state.get() | BUILTIN);
     }
