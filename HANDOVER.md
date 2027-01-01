@@ -35125,6 +35125,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 1.56), semantic-utest-ia (2.60 against 2.16), bytecomp-tests
   (1.21 against 0.81) and multisession-tests (1.39 against 1.06).
 
+**On `98b53a7`** (round 482): the Rust gate (run 53072206593) passed on
+  its first attempt: 3,922 library tests, the eight integration targets
+  (394), the binaries' tests (63) and the doc stage, nine doctests
+  passing and thirty-one that must fail to compile, none failed; it is
+  the first Rust gate to run in 2027, and the year's test of round 482
+  passed in it. The frozen run (run 53072213987) matched all 7,928
+  outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides, 5.40
+  s and 5.47 s). Setup 50.1 s against 46.8 s (1.070), test bodies 222.2
+  s against 220.6 s (1.007), in all 1.018 (GNU's suite took 267 s);
+  process-tests' bodies took 1.41 s against 2.69 s,
+  `process-tests/multiple-threads-waiting' 0.002 s against 0.002 s,
+  round 427's wait not met in this run; without process-tests the bodies
+  read 1.013, without it and the eglot file 1.016, and over the 34 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.015. The widest body gaps are tramp-tests (14.33 s against
+  12.96 s), comp-tests (10.74 against 9.86), epg-tests (2.30 against
+  1.78), semantic-utest-ia (2.56 against 2.09), mule-tests (1.69 against
+  1.32) and package-tests (5.79 against 5.54). The macOS jobs were
+  skipped in both runs, as these dispatches leave them, so the Darwin
+  table of round 482 is as unconfirmed as before.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
