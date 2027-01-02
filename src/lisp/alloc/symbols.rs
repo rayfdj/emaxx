@@ -21,8 +21,9 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
 /// alloc.c's `struct Lisp_Symbol', in lisp.h's order: the word of its
-/// bits (the flags, the bits and the state, and four bytes of padding),
-/// then name, val, function, plist and next, six words.
+/// bits (the flags, the bits and the state, and four bytes no bit
+/// uses, `unused'), then name, val, function, plist and next, six words.
+/// Every byte of a cell lies in a Cell.
 #[repr(C)]
 pub struct SymbolCell {
     pub(crate) flags: Cell<u8>,
@@ -34,6 +35,13 @@ pub struct SymbolCell {
     /// 6 a kboard field's offset (`KBOARD_OFFSET_BITS').
     pub(crate) bits: Cell<u8>,
     pub(crate) state: Cell<u16>,
+    /// The four bytes of the first word that no bit uses, zero in every
+    /// cell (lisp.h's bit-fields leave the rest of their word so).  They
+    /// are a Cell, and not the padding the layout would put there, so
+    /// that a whole cell can be written through a shared reference:
+    /// pdumper's copy of lispsym's cells from a dump is a copy of their
+    /// bytes (`copy_lispsym_from_dump').
+    pub(crate) unused: Cell<u32>,
     /// `SYMBOL_NAME': the Lisp-visible name object.
     pub(crate) lisp_name: Cell<Value>,
     /// Lisp_Symbol.val: a value word or an alias object, selected by state.
@@ -976,12 +984,14 @@ impl SymbolCell {
 
 // The cell's layout, lisp.h's, which an image's symbol blocks hold
 // (`image_cell_words'): the flags, bits and state are one 32-bit word
-// (`SymbolCell::header') and four bytes of padding.
+// (`SymbolCell::header') and four unused bytes, so that the fields
+// leave no padding.
 const _: () = {
     use std::mem::offset_of;
     assert!(offset_of!(SymbolCell, flags) == 0);
     assert!(offset_of!(SymbolCell, bits) == 1);
     assert!(offset_of!(SymbolCell, state) == 2);
+    assert!(offset_of!(SymbolCell, unused) == 4);
     assert!(offset_of!(SymbolCell, lisp_name) == 8);
     assert!(offset_of!(SymbolCell, payload) == 16);
     assert!(offset_of!(SymbolCell, function) == 24);
@@ -1166,6 +1176,7 @@ const fn lispsym_cell(value: Value, flags: u8, state: u16) -> SymbolCell {
         flags: Cell::new(flags),
         bits: Cell::new(0),
         state: Cell::new(state),
+        unused: Cell::new(0),
         lisp_name: Cell::new(Value::Nil),
         payload: Cell::new(SymbolPayload { value }),
         function: Cell::new(Value::Nil),
@@ -1230,17 +1241,15 @@ pub(crate) fn init_lispsym() {
 }
 
 /// pdumper.c's RELOC_EMACS_COPY_FROM_DUMP of lispsym's cells
-/// (dump_do_emacs_relocation, 5544-5549): COUNT cells of a loaded dump
-/// at FROM, whole cells as `image_cell_words' lays a lispsym entry's
-/// out, copied into lispsym from its FIRSTth cell on by
-/// `copy_lispsym_contents', each whole but its mark bit.  GNU's is a
-/// memcpy of the cells, whose gcmarkbits are clear in the dump and
-/// outside a collection; this one copies the fields, a memcpy of a cell
-/// writing also the four padding bytes of its first word, which are no
-/// Cell's and so not to be written in a static that is not `mut'.  The
-/// loading editor has the cells (`types::symbols'
-/// SymbolOwner::claim_lispsym), and these are its contents of them from
-/// now on.  `Loader::copy_from_dump' of pdumper's loader is its caller.
+/// (dump_do_emacs_relocation, 5544-5549): its memcpy, one copy of the
+/// bytes of COUNT cells of a loaded dump at FROM, whole cells as
+/// `image_cell_words' lays a lispsym entry's out, into lispsym from its
+/// FIRSTth cell on.  Each cell's first word comes with the rest, its
+/// gcmarkbit the dump's, which is clear: the dumper writes it clear,
+/// and a load is outside a collection.  The loading editor has the cells
+/// (`types::symbols' SymbolOwner::claim_lispsym), and these are its
+/// contents of them from now on.  `Loader::copy_from_dump' of pdumper's
+/// loader is its caller.
 ///
 /// # Safety
 /// FROM, aligned to a word, is COUNT cells of that layout whose words
@@ -1248,10 +1257,16 @@ pub(crate) fn init_lispsym() {
 /// for the call.
 pub(crate) unsafe fn copy_lispsym_from_dump(first: usize, from: *const SymbolCell, count: usize) {
     crate::lisp::runtime::ensure_held();
-    for (index, cell) in LISPSYM.cells[first..first + count].iter().enumerate() {
-        // SAFETY: the caller's contract: the INDEXth of COUNT cells.
-        copy_lispsym_contents(unsafe { &*from.add(index) }, cell);
-    }
+    let to = LISPSYM.cells[first..first + count].as_ptr().cast_mut();
+    // SAFETY: FROM is COUNT cells by the caller's contract, and TO the
+    // COUNT cells of the slice.  The copy writes a static that is not
+    // `mut' through a pointer made from a shared reference, which is
+    // sound because every byte of a SymbolCell lies in a Cell (the
+    // fields leave no padding: `SymbolCell::unused' and the layout's
+    // assertions), so no byte written is one the reference holds
+    // unchanged; the thread holds the runtime, so no other reads the
+    // cells meanwhile.  The dump's cells are not lispsym's.
+    unsafe { std::ptr::copy_nonoverlapping(from, to, count) };
 }
 
 /// Whether WORD is the word of a symbol whose cell is lispsym's, the

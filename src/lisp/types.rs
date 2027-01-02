@@ -299,6 +299,7 @@ impl SymbolName {
                 // init_symbol's SYMBOL_UNINTERNED and its gcmarkbit of 0.
                 bits: Cell::new(0),
                 state: Cell::new(0),
+                unused: Cell::new(0),
                 lisp_name: Cell::new(name),
                 payload: Cell::new(Default::default()),
                 function: Cell::new(Value::Nil),
