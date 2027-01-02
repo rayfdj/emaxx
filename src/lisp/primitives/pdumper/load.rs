@@ -2852,8 +2852,12 @@ impl Loader<'_> {
     /// The copies are the first of the Emacs relocations, which the
     /// dumper sorts by what they set, lispsym's cells first, and each
     /// must be of whole cells, inside lispsym and inside the discardable
-    /// section.  It answers how many copies there are, for `load', its
-    /// caller, to know the ones whose cells are relocated.
+    /// section.  A cell whose first word says its symbol is interned
+    /// must have its name made a string of the blocks by one of the
+    /// relocations, as `adopt_symbol_blocks' asks of a mapped symbol:
+    /// `copy_from_dump' files such a cell under its name.  It answers
+    /// how many copies there are, for `load', its caller, to know the
+    /// ones whose cells are relocated.
     #[inline(never)]
     fn relocate_copied_cells(&mut self, header: &DumpHeader) -> Result<u32, LoadError> {
         let cell = crate::lisp::alloc::SYMBOL_CELL_BYTES;
@@ -2885,11 +2889,27 @@ impl Loader<'_> {
             let first = self.relocs.rank_from(0, start as u32);
             let last = self.relocs.rank_from(first, (start + length) as u32);
             let entries = self.relocs.entries;
-            for entry in &entries[first..last] {
-                let field = entry_offset(entry);
-                let word = (field as usize - start) % cell;
-                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
-                self.relocate_copied_word(field, entry_code(entry), slot, word)?;
+            let mut next = first;
+            for cell_start in (start..start + length).step_by(cell) {
+                let mut named = false;
+                while next < last && (entry_offset(&entries[next]) as usize) < cell_start + cell {
+                    let entry = &entries[next];
+                    let field = entry_offset(entry);
+                    let word = field as usize - cell_start;
+                    let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                    self.relocate_copied_word(field, entry_code(entry), slot, word)?;
+                    // `relocate_copied_word' takes a string's alone there.
+                    named |= word == SYMBOL_CELL_NAME;
+                    next += 1;
+                }
+                // SAFETY: the cell's first word, inside the image by the
+                // check of the copy above and aligned as the copy is.
+                let header = unsafe { self.image.at(cell_start).as_ptr().cast::<u64>().read() };
+                if !named && crate::lisp::alloc::image_header_interned(header) {
+                    return Err(LoadError::Error(format!(
+                        "the copied symbol at {cell_start} is interned and lacks its name"
+                    )));
+                }
             }
             copies += 1;
         }
@@ -2900,7 +2920,9 @@ impl Loader<'_> {
     /// One relocation of `relocate_copied_cells', of type CODE: the word
     /// at FIELD, which SLOT points at, WORD bytes into its cell, made
     /// this process's as `relocate_symbols' makes a mapped cell's words
-    /// (whose names `adopt_symbol_blocks' has made before it).
+    /// (whose names `adopt_symbol_blocks' has made before it).  A name's
+    /// relocation must be of a string of the blocks, as that function
+    /// asks of a mapped symbol's.
     fn relocate_copied_word(
         &mut self,
         field: u32,
@@ -2914,6 +2936,11 @@ impl Loader<'_> {
         if !(SYMBOL_CELL_NAME..=SYMBOL_CELL_PLIST).contains(&word) {
             return Err(LoadError::Error(format!(
                 "relocation at {field} is not a word of a symbol"
+            )));
+        }
+        if word == SYMBOL_CELL_NAME && code != STRING_LV {
+            return Err(LoadError::Error(format!(
+                "symbol name at {field} is not a string of the blocks"
             )));
         }
         // SAFETY: a word of a copied cell, inside the image by

@@ -134,6 +134,13 @@ pub(crate) fn header_kboard_offset(header: u32) -> usize {
 }
 
 /// Whether an image cell's HEADER word (`image_cell_words') says its
+/// symbol is interned, in the initial obarray or another: lisp.h's
+/// `interned' is not SYMBOL_UNINTERNED.
+pub(crate) fn image_header_interned(header: u64) -> bool {
+    (header >> 8) as u8 & INTERNED_BITS != 0
+}
+
+/// Whether an image cell's HEADER word (`image_cell_words') says its
 /// symbol forwards, to a C variable or a kboard's field.
 pub(crate) fn image_header_forwards(header: u64) -> bool {
     (header >> 16) as u16 & (FORWARD | KBOARD_FORWARD) != 0
