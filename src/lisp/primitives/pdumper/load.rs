@@ -2269,7 +2269,11 @@ impl Loader<'_> {
     /// symbol blocks by its offset, or a symbol the loader made by its
     /// number; an error for a word that names no symbol.  An alias's
     /// target (`relocate_symbols', `relocate_copied_word') and the next
-    /// symbol of a chain (`relocate_next_symbol') are read by it.
+    /// symbol of a chain (`relocate_next_symbol') are read by it.  Out
+    /// of line: inlined into `relocate_symbols', whose loop runs once a
+    /// relocation of a mapped symbol's word, it made two of that loop's
+    /// paths an instruction longer (20,433 instructions of a start).
+    #[inline(never)]
     fn symbol_ptr_target(
         &mut self,
         field: u32,
