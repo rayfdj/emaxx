@@ -926,8 +926,8 @@ impl DumpContext {
                 // state > DUMP_OBJECT_NOT_SEEN (1345-1347), which a
                 // float on the cold queue, a negative state, fails in a
                 // build with checking when a lispsym cell written in the
-                // copied drain names it; the oracle is built without
-                // checking and never runs the test.  Nothing is enqueued
+                // copied drain names it; a GNU built without checking,
+                // as the release is, never runs it.  Nothing is enqueued
                 // for such an object below, as GNU's code after the
                 // eassert enqueues none.
                 assert!(state.is_some(), "object enqueued after the scan");
