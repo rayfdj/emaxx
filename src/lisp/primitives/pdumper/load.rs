@@ -2264,36 +2264,36 @@ impl Loader<'_> {
     }
 
     /// The symbol a raw pointer of the dump at FIELD points at, by its
-    /// relocation CODE and WORD: a lispsym entry by its offset from
-    /// lispsym, a cell of the symbol blocks by its offset, or a symbol
-    /// the loader made by its number.
+    /// relocation CODE and WORD: a lispsym entry, any of them, by its
+    /// offset from lispsym (RELOC_DUMP_TO_EMACS_PTR_RAW), a cell of the
+    /// symbol blocks by its offset, or a symbol the loader made by its
+    /// number; an error for a word that names no symbol.  An alias's
+    /// target (`relocate_symbols', `relocate_copied_word') and the next
+    /// symbol of a chain (`relocate_next_symbol') are read by it.
     fn symbol_ptr_target(
         &mut self,
         field: u32,
         code: u32,
         word: u64,
     ) -> Result<SymbolName, LoadError> {
-        let value = match code {
+        let symbol = match code {
             EMACS_PTR_RAW if crate::lisp::alloc::lispsym_word_p(word as usize) => {
                 // SAFETY: the cell at WORD bytes from lispsym, whose
                 // symbol's word WORD is (lisp.h's make_lisp_symbol).
-                unsafe { Value::from_word(word as usize) }
+                unsafe { Value::from_word(word as usize) }.tagged_symbol()
             }
-            PTR_RAW => self.symbols.symbol_at(word as u32)?,
+            PTR_RAW => self.symbols.symbol_at(word as u32)?.tagged_symbol(),
             OBJECT_PTR_RAW => usize::try_from(word)
                 .ok()
                 .and_then(|number| self.object(number))
-                .unwrap_or(Value::Unbound),
-            _ => Value::Unbound,
+                .and_then(Value::tagged_symbol),
+            _ => None,
         };
-        match value.kind() {
-            Kind::Symbol(symbol) => Ok(symbol),
-            Kind::Nil => Ok(SymbolName::nil()),
-            Kind::T => Ok(SymbolName::t()),
-            _ => Err(LoadError::Error(format!(
+        symbol.ok_or_else(|| {
+            LoadError::Error(format!(
                 "the symbol pointer at {field} points at no symbol ({code}, {word})"
-            ))),
-        }
+            ))
+        })
     }
 
     /// Phase 3 for the conses: pdumper.c's relocation of the dump where it
