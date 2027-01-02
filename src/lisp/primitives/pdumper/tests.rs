@@ -5924,3 +5924,68 @@ fn a_copy_relocation_that_is_not_of_whole_cells_of_lispsym_is_refused() {
     }
     load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
+
+#[test]
+fn a_copied_cell_that_is_interned_and_has_no_string_for_its_name_is_refused() {
+    // The loader files a copied cell of lispsym whose first word says
+    // SYMBOL_INTERNED_IN_INITIAL_OBARRAY under its name, as it files a
+    // mapped symbol, and it refuses a mapped symbol whose name word no
+    // relocation makes a string of the image's blocks
+    // (`adopt_symbol_blocks': GNU reads its dump without a check; this
+    // loader reads an image as data).  It refuses a copied cell the
+    // same: nil's cell with its name's relocation taken out of the table
+    // and the word nil, and with the relocation made a cons's, are each
+    // an error of the load, and the image as written loads.  Before the
+    // check the first of the two panicked where the cell was filed
+    // ("a string name": the review's F5).
+    let mut interp = Interpreter::new();
+    let bytes = dump(&mut interp, vec![(RootSlot::LocalTimeZoneRule, Value::T)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+    // The copy is the first Emacs relocation, nil's cell its first, and
+    // a cell's name its second word.
+    let copy = header.emacs_relocs.offset as usize;
+    assert_eq!(word(copy), EmacsRelocKind::CopyFromDump.to_u32());
+    let name = word(copy + 8) + 8;
+    let table = header.dump_relocs[EARLY_RELOCS];
+    let entry_at = |index: u32| (table.offset + index * RELOC_ENTRY_LEN as u32) as usize;
+    let index = (0..table.nr_entries)
+        .find(|index| dump_reloc_offset(word(entry_at(*index))) == name)
+        .expect("the relocation of nil's name");
+    assert_eq!(
+        dump_reloc_type(word(entry_at(index))),
+        RelocType::DumpToDumpString as u32
+    );
+    let refused = |changed: &[u8], what: &str, message_start: &str| match load_image(
+        changed,
+        &mut Interpreter::for_image(),
+    ) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.starts_with(message_start), "{what}: {message}");
+        }
+        Err(other) => panic!("{what}: refused for another reason: {other:?}"),
+        Ok(_) => panic!("{what}: the image was loaded"),
+    };
+    // No relocation at the name, which is nil: the table one entry
+    // shorter, the entries after it moved down.
+    let mut unnamed = bytes.clone();
+    unnamed.copy_within(
+        entry_at(index) + RELOC_ENTRY_LEN..entry_at(table.nr_entries),
+        entry_at(index),
+    );
+    let mut shorter = validate_header(&bytes).expect("a valid header");
+    shorter.dump_relocs[EARLY_RELOCS].nr_entries -= 1;
+    unnamed[..HEADER_LEN].copy_from_slice(&shorter.to_bytes());
+    unnamed[name as usize..name as usize + 8].copy_from_slice(&0_u64.to_le_bytes());
+    refused(
+        &unnamed,
+        "no relocation at the name",
+        "the copied symbol at",
+    );
+    // A relocation of another type at the name.
+    let mut other = bytes.clone();
+    other[entry_at(index)..entry_at(index) + RELOC_ENTRY_LEN]
+        .copy_from_slice(&dump_reloc(name, RelocType::DumpToDumpCons).to_le_bytes());
+    refused(&other, "a cons for a name", "symbol name at");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
+}
