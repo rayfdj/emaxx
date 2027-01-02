@@ -1427,25 +1427,19 @@ fn queue_order_writes_referents_after_their_referrer_and_each_object_once() {
         previous = offset;
         kinds.push(DumpType::from_u32(kind).expect("a known object type"));
     }
-    // One vector, two conses and three strings, in the image's blocks,
-    // not among the starts: nothing twice.  (The strings are counted
-    // without the names of lispsym's entries that the image holds, which
-    // are no part of the root's graph.)
-    target.select_symbol_owner();
-    let names = (0..crate::lisp::alloc::LISPSYM_SIZE)
-        .filter(|&index| {
-            mapped_object(
-                crate::lisp::alloc::builtin_lisp_symbol(index)
-                    .lisp_name
-                    .get(),
-            )
-        })
-        .count() as u32;
+    // One vector, two conses and the root's three strings, in the image's
+    // blocks, not among the starts: nothing twice.  The image's strings
+    // are those three ("a", "b" and "c") and the names of lispsym's
+    // entries, which every image holds with their cells ("nil", "t" and
+    // "unbound" while the entries are three): six.
     assert!(!kinds.contains(&DumpType::Vector));
     assert!(!kinds.contains(&DumpType::Cons));
     assert!(!kinds.contains(&DumpType::String));
     assert_eq!(header.cons_blocks.nr_entries, 2);
-    assert_eq!(header.string_blocks.nr_entries - names, 3);
+    assert_eq!(
+        header.string_blocks.nr_entries as usize,
+        3 + crate::lisp::alloc::LISPSYM_SIZE
+    );
     assert_eq!(header.vector_blocks.nr_entries, 1);
     assert_eq!(header.large_vectors.nr_entries, 0);
     // The root vector starts its block, its size word the heap's.
