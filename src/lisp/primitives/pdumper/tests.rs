@@ -5989,3 +5989,47 @@ fn a_copied_cell_that_is_interned_and_has_no_string_for_its_name_is_refused() {
     refused(&other, "a cons for a name", "symbol name at");
     load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
+
+#[test]
+fn variable_aliases_of_nil_and_t_point_at_lispsym_s_cells_after_a_load() {
+    // pdumper.c's dump_symbol writes a symbol's val.alias as a raw
+    // pointer (dump_field_lv_rawptr, 2498-2502), and dump_do_fixup
+    // writes a raw pointer to a builtin symbol as the symbol's offset in
+    // Emacs with a RELOC_DUMP_TO_EMACS_PTR_RAW (4010-4013), which the
+    // load makes the cell's address (5377).  So an alias of nil and one
+    // of t, dumped and loaded, are cells of the image whose alias is
+    // lispsym's cell.  After (defvaralias 'zz-alias-nil nil) and
+    // (defvaralias 'zz-alias-t t), a dump and a load, GNU answers
+    // (nil t nil t (setting-constant zz-alias-t)) for the form below,
+    // and round 484's base (bin/h483b) too: a guard.
+    let mut source = Interpreter::new();
+    lisp_step(
+        &mut source,
+        "(progn (defvaralias 'zz-alias-nil nil) (defvaralias 'zz-alias-t t) nil)",
+    );
+    let mut target = load_whole_image(&source, "zz-aliases.pdmp");
+    target.select_symbol_owner();
+    for (name, target_cell) in [
+        ("zz-alias-nil", SymbolName::nil()),
+        ("zz-alias-t", SymbolName::t()),
+    ] {
+        let alias = SymbolName::find(name).expect("the alias is interned after the load");
+        assert!(mapped_symbol(alias), "`{name}' is a cell of the image");
+        assert_eq!(
+            alias.cell().alias(),
+            Some(target_cell),
+            "`{name}' points at lispsym's cell"
+        );
+    }
+    let answer = lisp_step(
+        &mut target,
+        "(prin1-to-string
+           (list zz-alias-nil zz-alias-t
+                 (indirect-variable 'zz-alias-nil) (indirect-variable 'zz-alias-t)
+                 (condition-case err (setq zz-alias-t 1) (error err))))",
+    );
+    assert_eq!(
+        string_like(&answer).expect("printed").text,
+        "(nil t nil t (setting-constant zz-alias-t))"
+    );
+}
