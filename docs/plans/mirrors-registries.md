@@ -2101,6 +2101,79 @@ this round.
   grep -n` of load_builtin_cells, install_lispsym_cells and
   dump_builtin_symbol_cells in src finds nothing; the image's copy
   relocation of lispsym is one, of 144 bytes.
+  *As built (round 484).*  Where this text and §6 are not what was
+  built.  (1) *The copy does not bring `next`, and the loader files the
+  copied cells.*  By dump_symbol_cell's field code, which §6 asks for, a
+  cell of the initial obarray has `next` 0 in an image: the buckets'
+  heads are the loader's until R17a8, so a dumped `next` would be
+  reached from nothing.  The loader files each copied cell whose header
+  says interned by SymbolName::file_image, the call it makes for every
+  mapped symbol, and restore_dumped_order then puts nil and t in their
+  dumped places as at B2.  Without the filing an image of explicit
+  roots, which has no obarray record, would leave a process with no nil
+  or t in its obarray.  What went is B2's step whole
+  (define_loaded_symbol: the name made at the load, init_symbol, the
+  stores of lread.c 5460-5468), and define_symbol makes lread.c 5004's
+  test itself again.  R17a8 deletes file_image for both kinds of cell.
+  (2) *The copy relocation carries a length*, the payload's high half
+  (GNU keeps type and length in the first word; here the kind word's
+  upper half names a C variable's basis), the copies are the first
+  entries of the Emacs relocation table, and the loader refuses one that
+  is not of whole cells of lispsym in the discardable section, or that
+  follows another kind's.  The library's test asserts LISPSYM_SIZE
+  cells' bytes, so B4 changes no test for the 83,280.  (3) *The loader's
+  rule for a lispsym word* (alloc::lispsym_word_p) is c_symbol_p's range
+  and a multiple of a cell's size (alloc.c 5589-5590): this loader makes
+  a symbol of an image's word, so a word inside a cell must be refused,
+  which GNU's loader, reading no word, never asks; nil's word is read
+  before the test, for cost alone (nine instructions a word).  A raw
+  pointer to a lispsym cell is read by the tag (`Value::tagged_symbol`),
+  and symbol_ptr_target is kept out of relocate_symbols
+  (`#[inline(never)]`): inlined there it lengthened two of that loop's
+  paths by an instruction and put startup 16,541 above the base.  (4)
+  *The copied drain's assertion takes an object seen, on whatever queue*
+  (the review's F1): a float that a lispsym cell names is on the cold
+  queue when the copied drain writes the cell, seen and not dumped, and
+  the first build aborted a dump after `(fset t 1.5)`.  GNU's eassert
+  there (pdumper.c 1345-1347) is of state > DUMP_OBJECT_NOT_SEEN, which
+  such a float fails in a build with checking; the release never runs it
+  and dumps.  A cli_parity test holds a dump and a load to GNU's `(1.5
+  2.5)`.  (5) *The load's copy is GNU's memcpy* (the review's F2): the
+  four unused bytes of SymbolCell's first word are declared a Cell
+  (`unused`, zero in every cell), so that every byte of a cell is
+  interior-mutable and one copy of the block's bytes is sound; the
+  gcmarkbit comes with it from the dump, where it is clear.  Three cells
+  cost 82 instructions of copy_from_dump's own and one memcpy; at 1,738
+  the memcpy reads 83,467 by callgrind's count (a `rep movsb` a byte),
+  §6's figure.  copy_lispsym_contents stays for B2's save, install and
+  reset.  (6) *Two tests of the base were restated*, each reading what
+  B3 changed the form of: the closures' round trip reads lispsym after
+  the load where it read LoadedImage::builtin_cells, and the queue
+  order's test counts three strings and LISPSYM_SIZE, an image holding
+  lispsym's names.  *What B4 meets first in this code.*
+  dump_symbol_cell calls field_lv of a forwarded symbol's value and then
+  writes the forward into the same word with a relocation of its own; no
+  cell an image holds forwards to a heap object today, and of B4's
+  entries `gc-cons-percentage` and `polling-period` hold floats in the
+  `-Q` image: settle it before B4's first dump (GNU's dump_symbol writes
+  a forward by dump_field_fixup_later alone, pdumper.c 2506-2507).  A
+  raw pointer to Qunbound's cell is read by the rule and has no test,
+  nothing reaching it today; an alias of one of B4's entries is the
+  first such pointer past nil and t, and the library's test of aliases
+  of nil and t through a dump and a load is the form to extend.
+  Qunbound is named "unbound" after a load now.  *The image's format*: a
+  lispsym symbol's word is 0, 48 or 96 (they were 0, 16 and 8); object
+  type 19 is gone; three whole cells stand at the end of the discardable
+  section; lispsym's names are strings of the image.  Nothing is bumped:
+  each of the base and the head refuses the other's image by the
+  fingerprint.  *What a Lisp program sees of B3*: nothing; the counters,
+  mapatoms' count and `(garbage-collect)`'s counts are the base's.
+  *Cost.*  Startup is 3,421 instructions lower by function: Loader::load
+  16,665 lower, pdumper_load 4,026 and Loader::value_at 3,531 higher by
+  the compiler's register allocation and alignment padding in code the
+  stage did not change in kind, and the loop over the image's obarray
+  record one padding no-op a symbol longer than the stage's first build
+  had it (17,832); startup stands below the base in every run.
 - **B4. The 1,735 entries, with the collector** (about 450; the
   Darwin table's 1,661 there).  Scope: LISPSYM_SIZE
   (alloc/symbols.rs 1118) is the table's length and the static's
