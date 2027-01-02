@@ -5736,14 +5736,6 @@ fn lispsym_s_names_after_a_load_are_strings_of_the_image() {
             "the name of `{name}' is a string of the image"
         );
         assert_eq!(cell.interned(), interned, "the `interned' of `{name}'");
-        // Bit 0 of a cell's bits is its gcmarkbit and bit 7 says a cell
-        // of the image's mapped blocks (alloc/symbols.rs): a cell of
-        // lispsym is neither marked outside a collection nor mapped.
-        assert_eq!(
-            cell.bits.get() & 0x81,
-            0,
-            "`{name}' is copied in unmarked and as no mapped cell"
-        );
     }
     assert!(
         SymbolName::find("nil").is_some_and(|symbol| symbol == SymbolName::nil())
@@ -5762,23 +5754,19 @@ fn an_image_holds_lispsym_s_cells_whole_under_one_copy_relocation() {
     // lispsym entry in the discardable section with no object start
     // (3407-3412) and a dump_emacs_reloc_copy_from_dump of the cell (3430;
     // 1510-1528), and drain_reloc_list merges the copies of adjacent cells
-    // (dump_merge_emacs_relocs, 3885-3924).  So an image has no object of
-    // the type that was the record of nil's and t's flags, function and
-    // plist (code 19), and its copies from the dump are one: into lispsym
-    // from its first byte, every cell of it (144 bytes while its entries
-    // are nil, t and Qunbound), out of the discardable section.  Round
-    // 484's base (a88e6fd7) fails at the object starts: it has two of
-    // code 19, each with a copy relocation that carries no length.
+    // (dump_merge_emacs_relocs, 3885-3924).  So an image's copies from the
+    // dump are one: into lispsym from its first byte, every cell of it
+    // (144 bytes while its entries are nil, t and Qunbound), out of the
+    // discardable section; no object start lies inside those bytes; and
+    // each cell there has its gcmarkbit clear (dump_symbol's eassert,
+    // 2485) and is marked as no cell of the image's mapped blocks, which
+    // the load's copy of the bytes brings into lispsym.  Round 484's base
+    // (a88e6fd7) fails at the copies: two, of its records of nil and t in
+    // the hot section, which carry no length.
     let source = Interpreter::new();
     let bytes = whole_image_bytes(&source);
     let header = validate_header(&bytes).expect("a valid header");
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
-    let records = (0..header.object_starts.nr_entries as usize)
-        .filter(|index| {
-            word(header.object_starts.offset as usize + index * TABLE_ENTRY_LEN + 4) == 19
-        })
-        .count();
-    assert_eq!(records, 0, "no object start is a record of lispsym's cells");
     let copies = (0..header.emacs_relocs.nr_entries as usize)
         .map(|index| header.emacs_relocs.offset as usize + index * EMACS_RELOC_LEN)
         .filter(|at| word(*at) == EmacsRelocKind::CopyFromDump.to_u32())
@@ -5796,6 +5784,26 @@ fn an_image_holds_lispsym_s_cells_whole_under_one_copy_relocation() {
         header.discardable_start <= offset && offset + length <= header.cold_start,
         "the cells are in the discardable section"
     );
+    let starts = (0..header.object_starts.nr_entries as usize)
+        .map(|index| word(header.object_starts.offset as usize + index * TABLE_ENTRY_LEN))
+        .filter(|start| (offset..offset + length).contains(start))
+        .collect::<Vec<_>>();
+    assert!(
+        starts.is_empty(),
+        "no object start lies inside the copied cells: {starts:?}"
+    );
+    // A cell's first word: its flags' byte, then its bits' byte, whose
+    // first bit (the word's bit 8) is the gcmarkbit and whose last (bit
+    // 15) says a cell of the image's mapped blocks (alloc/symbols.rs).
+    for cell in 0..crate::lisp::alloc::LISPSYM_SIZE {
+        let at = offset as usize + cell * crate::lisp::alloc::SYMBOL_CELL_BYTES;
+        let first = u64::from_le_bytes(bytes[at..at + 8].try_into().expect("a word"));
+        assert_eq!(
+            first & (1 << 8 | 1 << 15),
+            0,
+            "the image's cell {cell} is unmarked and no mapped cell: {first:#x}"
+        );
+    }
 }
 
 #[test]
