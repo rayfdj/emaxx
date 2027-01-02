@@ -24142,6 +24142,39 @@ fn lispsym_s_nil_and_t_keep_their_plists_and_function_through_a_dump() {
 }
 
 #[test]
+fn lispsym_s_cells_holding_floats_go_through_a_dump() {
+    // pdumper.c writes a lispsym entry with its contents when it drains
+    // the copied objects (dump_drain_copied_objects, 3392-3432), and a
+    // float one of its words names is by then on the cold queue, which
+    // is drained after (dump_object 3166-3178; Fdump_emacs_portable's
+    // dump_drain_cold_data): a float in t's function cell and one as
+    // nil's plist are dumped, loaded and read back.  GNU answers
+    // (1.5 2.5), and round 484's base (a88e6fd7) too.  The round's first
+    // head (54a6f27a) aborted in the dump, "object enqueued after the
+    // scan": its review's F1.
+    let corpus = Corpus::new();
+    let probe = r#"(prin1 (list (symbol-function t) (symbol-plist nil)))
+(terpri)
+"#;
+    let run = |binary: &Path, name: &str| {
+        dump_and_probe(
+            &corpus,
+            binary,
+            name,
+            "(fset t 1.5)\n(setplist nil 2.5)",
+            probe,
+        )
+    };
+    let expected = run(&oracle(), "gnu-floats");
+    assert_eq!(
+        run(emaxx(), "emaxx-floats"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for floats in nil's and t's cells after a dump"
+    );
+    assert_eq!(expected.0, "(1.5 2.5)\n");
+}
+
+#[test]
 fn grow_obarray_files_nil_and_t_like_any_symbol() {
     // lread.c's grow_obarray (5300) files every symbol of the old buckets
     // again, in bucket and chain order, each first in its new bucket
